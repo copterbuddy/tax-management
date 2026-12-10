@@ -45,6 +45,7 @@ interface DividendTabProps {
   availableYears: number[];
   onDeleteRemittance: (dividendId: string, remittanceId: string) => void;
   onSetRemittanceDocRef: (dividendId: string, remittanceId: string, docRef?: string) => void;
+  pendingEntityKeys?: string[];
 }
 
 export function DividendTab({
@@ -59,6 +60,7 @@ export function DividendTab({
   availableYears,
   onDeleteRemittance,
   onSetRemittanceDocRef,
+  pendingEntityKeys = [],
 }: DividendTabProps) {
   const { t } = useTranslation();
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -414,43 +416,54 @@ export function DividendTab({
                     ฿{fmtTHB(record.remittances.reduce((s, r) => s + r.whtCreditTHB, 0))}
                   </td>
                   <td style={{ textAlign: 'center' }}>
-                    <div className="action-buttons">
-                      {record.remainingToRemitUSD > 0 && (
-                        <button
-                          className="btn-icon btn-remit"
-                          onClick={e => { e.stopPropagation(); onRemit(record.id); }}
-                          title={t('dividend:remitBtn')}
-                          aria-label={t('dividend:remitBtn')}
-                        >
-                          <IconWallet size={15} />
-                        </button>
-                      )}
-                      {record.remittances.length === 0 && (
-                        <>
-                          <button
-                            className="btn-icon btn-edit"
-                            onClick={e => { e.stopPropagation(); onEdit(record.id); }}
-                            title={t('common:edit')}
-                            aria-label={t('common:edit')}
-                          >
-                            <IconPencil size={15} />
-                          </button>
-                          <button
-                            className="btn-icon btn-delete"
-                            onClick={e => { e.stopPropagation(); setDeleteConfirm(record.id); }}
-                            title={t('common:delete')}
-                            aria-label={t('common:delete')}
-                          >
-                            <IconTrash size={15} />
-                          </button>
-                        </>
-                      )}
-                      {expandedId === record.id ? (
-                        <IconChevronDown size={15} />
-                      ) : (
-                        <IconChevronRight size={15} />
-                      )}
-                    </div>
+                    {(() => {
+                      const isPending = pendingEntityKeys.includes(`dividend:${record.id}`);
+                      return (
+                        <div className="action-buttons">
+                          {isPending && (
+                            <span className="row-sync-pill">{t('common:syncRowPending')}</span>
+                          )}
+                          {record.remainingToRemitUSD > 0 && (
+                            <button
+                              className="btn-icon btn-remit"
+                              disabled={isPending}
+                              onClick={e => { e.stopPropagation(); onRemit(record.id); }}
+                              title={t('dividend:remitBtn')}
+                              aria-label={t('dividend:remitBtn')}
+                            >
+                              <IconWallet size={15} />
+                            </button>
+                          )}
+                          {record.remittances.length === 0 && (
+                            <>
+                              <button
+                                className="btn-icon btn-edit"
+                                disabled={isPending}
+                                onClick={e => { e.stopPropagation(); onEdit(record.id); }}
+                                title={t('common:edit')}
+                                aria-label={t('common:edit')}
+                              >
+                                <IconPencil size={15} />
+                              </button>
+                              <button
+                                className="btn-icon btn-delete"
+                                disabled={isPending}
+                                onClick={e => { e.stopPropagation(); setDeleteConfirm(record.id); }}
+                                title={t('common:delete')}
+                                aria-label={t('common:delete')}
+                              >
+                                <IconTrash size={15} />
+                              </button>
+                            </>
+                          )}
+                          {expandedId === record.id ? (
+                            <IconChevronDown size={15} />
+                          ) : (
+                            <IconChevronRight size={15} />
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                 </tr>
                 {renderRemittanceHistory(record)}

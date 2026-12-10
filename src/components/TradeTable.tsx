@@ -17,6 +17,7 @@ interface TradeTableProps {
   onEdit: (trade: TradeTransaction) => void;
   onDelete: (id: string) => void;
   onAddNew: () => void;
+  pendingEntityKeys?: string[];
 }
 
 type SortField = 'date' | 'symbol' | 'provider';
@@ -36,7 +37,15 @@ function tradeTotalUSD(trade: TradeTransaction): number {
   return trade.type === 'BUY' ? calculateBuyCostUSD(trade) : calculateSellRevenueUSD(trade);
 }
 
-export function TradeTable({ trades, gains, selectedYear, onEdit, onDelete, onAddNew }: TradeTableProps) {
+export function TradeTable({
+  trades,
+  gains,
+  selectedYear,
+  onEdit,
+  onDelete,
+  onAddNew,
+  pendingEntityKeys = [],
+}: TradeTableProps) {
   const { t } = useTranslation();
   const [sortField, setSortField] = useState<SortField>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -277,16 +286,25 @@ export function TradeTable({ trades, gains, selectedYear, onEdit, onDelete, onAd
                 const gain = trade.type === 'SELL' ? gainMap.get(trade.id) : null;
                 const isExpanded = expandedId === trade.id;
 
+                const isPending = pendingEntityKeys.includes(`trade:${trade.id}`);
+
                 return (
                   <Fragment key={trade.id}>
                     <tr
-                      className={`trade-row-clickable ${trade.type === 'SELL' ? 'row-sell' : 'row-buy'}`}
+                      className={`trade-row-clickable ${trade.type === 'SELL' ? 'row-sell' : 'row-buy'}${isPending ? ' row-pending-sync' : ''}`}
                       onClick={() => setExpandedId(isExpanded ? null : trade.id)}
                     >
                       <td>{trade.date}</td>
                       <td>
                         <div className="cell-stack">
-                          <span className="symbol-badge">{trade.symbol}</span>
+                          <span className="symbol-badge">
+                            {trade.symbol}
+                            {isPending && (
+                              <span className="row-sync-pill" title={t('common:rowSyncingTooltip')}>
+                                {t('common:rowSyncing')}
+                              </span>
+                            )}
+                          </span>
                           <span className="cell-sub">{trade.provider}</span>
                         </div>
                       </td>
@@ -341,7 +359,8 @@ export function TradeTable({ trades, gains, selectedYear, onEdit, onDelete, onAd
                           <button
                             className="btn-icon btn-edit"
                             onClick={e => { e.stopPropagation(); onEdit(trade); }}
-                            title={t('common:edit')}
+                            disabled={isPending}
+                            title={isPending ? t('common:rowSyncingTooltip') : t('common:edit')}
                             aria-label={t('common:edit')}
                           >
                             <IconPencil size={15} />
@@ -349,7 +368,8 @@ export function TradeTable({ trades, gains, selectedYear, onEdit, onDelete, onAd
                           <button
                             className="btn-icon btn-delete"
                             onClick={e => { e.stopPropagation(); onDelete(trade.id); }}
-                            title={t('common:delete')}
+                            disabled={isPending}
+                            title={isPending ? t('common:rowSyncingTooltip') : t('common:delete')}
                             aria-label={t('common:delete')}
                           >
                             <IconTrash size={15} />
@@ -377,18 +397,26 @@ export function TradeTable({ trades, gains, selectedYear, onEdit, onDelete, onAd
                 : undefined;
 
               const gain = trade.type === 'SELL' ? gainMap.get(trade.id) : null;
+              const isPending = pendingEntityKeys.includes(`trade:${trade.id}`);
 
               return (
-                <div key={trade.id} className={`trade-card ${trade.type === 'SELL' ? 'card-sell' : 'card-buy'}`}>
+                <div key={trade.id} className={`trade-card ${trade.type === 'SELL' ? 'card-sell' : 'card-buy'}${isPending ? ' row-pending-sync' : ''}`}>
                   <div className="trade-card-header">
-                    <span className="symbol-badge">{trade.symbol}</span>
+                    <span className="symbol-badge">
+                      {trade.symbol}
+                      {isPending && (
+                        <span className="row-sync-pill" title={t('common:rowSyncingTooltip')}>
+                          {t('common:rowSyncing')}
+                        </span>
+                      )}
+                    </span>
                     <span className={`trade-type-badge ${trade.type.toLowerCase()}`}>
                       {translateTradeType(trade.type)}
                     </span>
                     <span className="trade-card-provider">{trade.provider}</span>
                     <div className="trade-card-actions">
-                      <button className="btn-icon btn-edit" onClick={() => onEdit(trade)} title={t('common:edit')} aria-label={t('common:edit')}><IconPencil size={15} /></button>
-                      <button className="btn-icon btn-delete" onClick={() => onDelete(trade.id)} title={t('common:delete')} aria-label={t('common:delete')}><IconTrash size={15} /></button>
+                      <button className="btn-icon btn-edit" onClick={() => onEdit(trade)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:edit')} aria-label={t('common:edit')}><IconPencil size={15} /></button>
+                      <button className="btn-icon btn-delete" onClick={() => onDelete(trade.id)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:delete')} aria-label={t('common:delete')}><IconTrash size={15} /></button>
                     </div>
                   </div>
                   <div className="trade-card-body">

@@ -649,4 +649,28 @@ describe('dividendSlice — hydration & async persistence thunks', () => {
     expect(store.getState().auth.status).toBe('unauthenticated');
     expect(store.getState().dividend.records).toEqual([]);
   });
+
+  it('preserves displayYear when hydrateDividends is called with preserveYear: true', () => {
+    const store = configureStore({
+      reducer: { dividend: dividendReducer },
+    });
+    store.dispatch(
+      hydrateDividends({
+        dividends: [makeDividend({ id: 'd1', date: '2025-05-01' })],
+        dividendRemits: [],
+      }),
+    );
+    store.dispatch(setDividendDisplayYear(2024));
+    expect(store.getState().dividend.displayYear).toBe(2024);
+
+    store.dispatch(
+      hydrateDividends({
+        dividends: [makeDividend({ id: 'd2', date: '2026-01-10' })],
+        dividendRemits: [],
+        preserveYear: true,
+      }),
+    );
+    expect(store.getState().dividend.displayYear).toBe(2024);
+    expect(store.getState().dividend.records.map((r) => r.id)).toEqual(['d2']);
+  });
 });

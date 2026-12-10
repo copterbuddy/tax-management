@@ -12,14 +12,25 @@ interface FilingSummarySheetProps {
   onUnlock: () => void;
   onExport: () => void;
   onClose: () => void;
+  pendingEntityKeys?: string[];
 }
 
 /**
  * Year-end view: the figures a return asks for, what blocks filing, and one
  * export action. Presentational only — numbers and flags arrive as props.
  */
-export function FilingSummarySheet({ figures, issues, locked, onLock, onUnlock, onExport, onClose }: FilingSummarySheetProps) {
+export function FilingSummarySheet({
+  figures,
+  issues,
+  locked,
+  onLock,
+  onUnlock,
+  onExport,
+  onClose,
+  pendingEntityKeys = [],
+}: FilingSummarySheetProps) {
   const { t } = useTranslation();
+  const isLockPending = pendingEntityKeys.includes(`yearLock:${figures.year}`);
   const [copied, setCopied] = useState(false);
   const fmt = (n: number) =>
     n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -121,13 +132,25 @@ export function FilingSummarySheet({ figures, issues, locked, onLock, onUnlock, 
                     })}
                   </p>
                 )}
-                <button type="button" className="btn btn-secondary" onClick={onUnlock}>
-                  {t('common:filingUnlock')}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={onUnlock}
+                  disabled={isLockPending}
+                  title={isLockPending ? t('common:rowSyncingTooltip') : undefined}
+                >
+                  {isLockPending ? t('common:rowSyncing') : t('common:filingUnlock')}
                 </button>
               </>
             ) : (
-              <button type="button" className="btn btn-secondary" onClick={onLock}>
-                {t('common:filingLock')}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onLock}
+                disabled={isLockPending}
+                title={isLockPending ? t('common:rowSyncingTooltip') : undefined}
+              >
+                {isLockPending ? t('common:rowSyncing') : t('common:filingLock')}
               </button>
             )}
           </div>

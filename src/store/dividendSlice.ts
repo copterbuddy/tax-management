@@ -68,6 +68,7 @@ export interface DividendState {
 export interface HydrateDividendsPayload {
   dividends: RawDividendRecord[];
   dividendRemits: RawDividendRemittance[];
+  preserveYear?: boolean;
 }
 
 function buildInitialState(): DividendState {
@@ -427,12 +428,15 @@ export const dividendSlice = createSlice({
       );
       const availableYears = getDividendYears(records);
       const currentYear = new Date().getFullYear();
+      const defaultDisplayYear = availableYears.includes(currentYear)
+        ? currentYear
+        : availableYears[0] || currentYear;
 
       state.records = records;
       state.availableYears = availableYears;
-      state.displayYear = availableYears.includes(currentYear)
-        ? currentYear
-        : availableYears[0] || currentYear;
+      state.displayYear = action.payload.preserveYear
+        ? state.displayYear
+        : defaultDisplayYear;
       state.saving = false;
       state.apiError = null;
     },

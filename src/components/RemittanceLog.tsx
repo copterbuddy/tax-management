@@ -11,9 +11,17 @@ interface RemittanceLogProps {
   onEditRemittance: (remittance: RemittanceRecord) => void;
   onDeleteRemittance: (remittance: RemittanceRecord) => void;
   onSetDocRef: (sellTradeId: string, remittanceId: string, docRef?: string) => void;
+  pendingEntityKeys?: string[];
 }
 
-export function RemittanceLog({ gains, onRecordRemit, onEditRemittance, onDeleteRemittance, onSetDocRef }: RemittanceLogProps) {
+export function RemittanceLog({
+  gains,
+  onRecordRemit,
+  onEditRemittance,
+  onDeleteRemittance,
+  onSetDocRef,
+  pendingEntityKeys = [],
+}: RemittanceLogProps) {
   const { t } = useTranslation();
   const [remitYear, setRemitYear] = useState<number>(new Date().getFullYear());
   const [searchQuery, setSearchQuery] = useState('');
@@ -202,55 +210,66 @@ export function RemittanceLog({ gains, onRecordRemit, onEditRemittance, onDelete
                   </td>
                   <td>{r.notes || '-'}</td>
                   <td className="actions-cell">
-                    <div className="action-buttons">
-                      <button
-                        className={`btn-icon doc-link${r.docRef ? ' has-doc' : ''}`}
-                        onClick={() => setDocTarget({
-                          sellTradeId: r.sellTradeId,
-                          remittanceId: r.id,
-                          label: `${r.symbol} · ${r.remitDate}`,
-                          value: r.docRef,
-                        })}
-                        title={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
-                        aria-label={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
-                      >
-                        <IconPaperclip size={15} />
-                      </button>
-                      <button
-                        className="btn-icon btn-edit"
-                        onClick={() => onEditRemittance({
-                          id: r.id,
-                          sellTradeId: r.sellTradeId,
-                          amountUSD: r.amountUSD,
-                          remitDate: r.remitDate,
-                          fxRateTHB: r.fxRateTHB,
-                          notes: r.notes,
-                          ...(r.docRef ? { docRef: r.docRef } : {}),
-                          unapplied: r.unapplied,
-                        })}
-                        title={t('remittance:editRemit')}
-                        aria-label={t('remittance:editRemit')}
-                      >
-                        <IconPencil size={15} />
-                      </button>
-                      <button
-                        className="btn-icon btn-delete"
-                        onClick={() => onDeleteRemittance({
-                          id: r.id,
-                          sellTradeId: r.sellTradeId,
-                          amountUSD: r.amountUSD,
-                          remitDate: r.remitDate,
-                          fxRateTHB: r.fxRateTHB,
-                          notes: r.notes,
-                          ...(r.docRef ? { docRef: r.docRef } : {}),
-                          unapplied: r.unapplied,
-                        })}
-                        title={t('remittance:deleteRemit')}
-                        aria-label={t('remittance:deleteRemit')}
-                      >
-                        <IconTrash size={15} />
-                      </button>
-                    </div>
+                    {(() => {
+                      const isPending = pendingEntityKeys.includes(`remit:${r.id}`);
+                      return (
+                        <div className="action-buttons">
+                          {isPending && (
+                            <span className="row-sync-pill">{t('common:syncRowPending')}</span>
+                          )}
+                          <button
+                            className={`btn-icon doc-link${r.docRef ? ' has-doc' : ''}`}
+                            disabled={isPending}
+                            onClick={() => setDocTarget({
+                              sellTradeId: r.sellTradeId,
+                              remittanceId: r.id,
+                              label: `${r.symbol} · ${r.remitDate}`,
+                              value: r.docRef,
+                            })}
+                            title={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
+                            aria-label={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
+                          >
+                            <IconPaperclip size={15} />
+                          </button>
+                          <button
+                            className="btn-icon btn-edit"
+                            disabled={isPending}
+                            onClick={() => onEditRemittance({
+                              id: r.id,
+                              sellTradeId: r.sellTradeId,
+                              amountUSD: r.amountUSD,
+                              remitDate: r.remitDate,
+                              fxRateTHB: r.fxRateTHB,
+                              notes: r.notes,
+                              ...(r.docRef ? { docRef: r.docRef } : {}),
+                              unapplied: r.unapplied,
+                            })}
+                            title={t('remittance:editRemit')}
+                            aria-label={t('remittance:editRemit')}
+                          >
+                            <IconPencil size={15} />
+                          </button>
+                          <button
+                            className="btn-icon btn-delete"
+                            disabled={isPending}
+                            onClick={() => onDeleteRemittance({
+                              id: r.id,
+                              sellTradeId: r.sellTradeId,
+                              amountUSD: r.amountUSD,
+                              remitDate: r.remitDate,
+                              fxRateTHB: r.fxRateTHB,
+                              notes: r.notes,
+                              ...(r.docRef ? { docRef: r.docRef } : {}),
+                              unapplied: r.unapplied,
+                            })}
+                            title={t('remittance:deleteRemit')}
+                            aria-label={t('remittance:deleteRemit')}
+                          >
+                            <IconTrash size={15} />
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))}

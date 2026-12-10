@@ -2,7 +2,7 @@
 // Modal form for adding/editing dividend records.
 // Uses react-hook-form + zodResolver (pattern matches TradeForm).
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   COUNTRY_WHT_INFO,
@@ -27,6 +27,15 @@ export function DividendForm({
 }: DividendFormProps) {
   const { t } = useTranslation();
   const isEdit = !!editRecord;
+  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
+  const submittedRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      submittedRef.current = false;
+      setDraftId(crypto.randomUUID());
+    }
+  }, [open, editRecord?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -83,6 +92,7 @@ export function DividendForm({
   };
 
   const handleSubmit = () => {
+    if (submittedRef.current) return;
     setError('');
 
     if (!date) { setError(t('dividend:formDate') + ' required'); return; }
@@ -99,7 +109,7 @@ export function DividendForm({
     const netAmt = grossAmountUSD - whtAmt;
 
     const record: DividendRecord = {
-      id: editRecord?.id ?? crypto.randomUUID(),
+      id: editRecord?.id ?? draftId,
       date,
       symbol: symbol.toUpperCase(),
       country,
@@ -117,6 +127,7 @@ export function DividendForm({
       notes: notes || undefined,
     };
 
+    submittedRef.current = true;
     onSave(record);
     if (!isEdit) {
       setDate('');

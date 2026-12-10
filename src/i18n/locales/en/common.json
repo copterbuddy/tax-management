@@ -94,5 +94,20 @@
   "switchToCompact": "Switch to compact density",
   "switchToComfortable": "Switch to comfortable density",
   "deployBadgeTitle": "Environment: {{env}} · Deployed at {{time}} (UTC+7)",
-  "deployBadgeNoTime": "Environment: {{env}}"
+  "deployBadgeNoTime": "Environment: {{env}}",
+  "syncing": "Syncing...",
+  "syncingCount": "Syncing ({{count}})...",
+  "syncSaved": "Saved",
+  "rowSyncing": "Saving",
+  "rowSyncingTooltip": "Saving this record to Google Sheets — please wait a moment",
+  "syncErrorTitle": "Could not save changes",
+  "syncErrorQueueCount": "{{current}} / {{total}}",
+  "syncRollbackRemoved": "Could not save \"{{item}}\" to Google Sheets. The item has been removed from your screen.",
+  "syncRollbackRestoredEdit": "Could not update \"{{item}}\" in Google Sheets. The previous value has been restored.",
+  "syncRollbackRestoredDelete": "Could not delete \"{{item}}\" from Google Sheets. The original item has been restored.",
+  "syncRollbackRestoredLock": "Could not update lock status for \"{{item}}\". The previous status has been restored.",
+  "syncErrorReason": "Reason: {{reason}}",
+  "syncErrorCascadedTitle": "Related queued items also cancelled:",
+  "syncErrorRetry": "Retry saving",
+  "syncUnsavedExpired": "Session expired with {{count}} unsaved change(s). Please sign in again."
 }

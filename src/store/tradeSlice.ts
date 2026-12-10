@@ -133,6 +133,7 @@ export interface HydrateTradesPayload {
   trades: TradeTransaction[];
   remittances: RemittanceRecord[];
   saleMetadata: SaleMetadata[];
+  preserveYear?: boolean;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -637,16 +638,22 @@ export const tradeSlice = createSlice({
 
       const years = getAvailableYears(migratedTrades, hydratedGains);
       const currentYear = new Date().getFullYear();
-      const selectedTaxYear = years.includes(currentYear)
+      const defaultSelectedYear = years.includes(currentYear)
         ? currentYear
         : years[0] || currentYear;
+      const selectedTaxYear = action.payload.preserveYear
+        ? state.selectedTaxYear
+        : defaultSelectedYear;
+      const displayTaxYear = action.payload.preserveYear
+        ? state.displayTaxYear
+        : defaultSelectedYear;
 
       state.trades = migratedTrades;
       state.gains = hydratedGains;
       state.remainingLots = remainingLots;
       state.taxSummaries = recomputeSummaries(migratedTrades, hydratedGains);
       state.selectedTaxYear = selectedTaxYear;
-      state.displayTaxYear = selectedTaxYear;
+      state.displayTaxYear = displayTaxYear;
       state.ledgerError = null;
       state.saving = false;
       state.apiError = null;

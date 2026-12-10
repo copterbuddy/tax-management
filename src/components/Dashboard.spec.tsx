@@ -658,8 +658,8 @@ describe('authenticated account controls and wait-for-server feedback', () => {
     const { store } = await import('../store');
     const { hydrateTrades } = await import('../store/tradeSlice');
 
-    let resolveDelete!: (value: { ok: false; error: { code: 'LOCK_TIMEOUT'; message: string } }) => void;
-    const deletePromise = new Promise<{ ok: false; error: { code: 'LOCK_TIMEOUT'; message: string } }>(
+    let resolveDelete!: (value: { ok: false; error: { code: 'INTERNAL_ERROR'; message: string } }) => void;
+    const deletePromise = new Promise<{ ok: false; error: { code: 'INTERNAL_ERROR'; message: string } }>(
       resolve => {
         resolveDelete = resolve;
       },
@@ -696,6 +696,8 @@ describe('authenticated account controls and wait-for-server feedback', () => {
       yearLocksUnlock: jest.fn().mockResolvedValue({ ok: true, data: {} }),
     });
 
+    // Seed confirmed snapshot so rollback restores TRADES cleanly
+    const { seedConfirmedSnapshot } = await import('../store/syncSlice');
     await act(async () => {
       store.dispatch(
         hydrateTrades({
@@ -704,35 +706,45 @@ describe('authenticated account controls and wait-for-server feedback', () => {
           saleMetadata: [],
         }),
       );
+      store.dispatch(
+        seedConfirmedSnapshot({
+          trades: TRADES,
+          remittances: [],
+          saleMetadata: [],
+          dividends: [],
+          dividendRemits: [],
+          yearLocks: {},
+        }),
+      );
     });
 
     const { container } = await renderDashboard();
     const initialCount = store.getState().trade.trades.length;
 
-    // Trigger delete on first trade row
-    const deleteBtn = container.querySelector('tbody tr .btn-delete') as HTMLButtonElement;
+    // Trigger delete on last trade row (NVDA SELL — valid FIFO delete without breaking matched BUY lots)
+    const deleteBtns = container.querySelectorAll('tbody tr .btn-delete');
+    const deleteBtn = deleteBtns[deleteBtns.length - 1] as HTMLButtonElement;
     expect(deleteBtn).not.toBeNull();
     fireEvent.click(deleteBtn);
     fireEvent.click(container.querySelector('.trade-form-modal .btn-danger') as HTMLButtonElement);
 
+    // Modal closes immediately (0ms), row is optimistically removed, and SyncStatusBadge shows syncing
+    expect(container.querySelector('.trade-form-modal')).toBeNull();
+    expect(store.getState().trade.trades).toHaveLength(initialCount - 1);
     await waitFor(() => {
-      expect(container.querySelector('.saving-indicator')?.textContent).toBe(
-        i18next.t('auth:saving'),
-      );
+      expect(container.querySelector('.sync-status-badge.sync-status-syncing')).not.toBeNull();
     });
 
     await act(async () => {
-      resolveDelete({ ok: false, error: { code: 'LOCK_TIMEOUT', message: 'Busy' } });
+      resolveDelete({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'Sheet write failed' } });
     });
 
     await waitFor(() => {
-      expect(container.querySelector('.saving-indicator')).toBeNull();
-      expect(container.querySelector('.toast-banner[role="alert"]')?.textContent).toContain(
-        i18next.t('auth:errorLockTimeout'),
-      );
+      expect(container.querySelector('.sync-status-badge.sync-status-syncing')).toBeNull();
+      expect(container.querySelector('[role="alertdialog"] .sync-error-modal')).not.toBeNull();
     });
 
-    // Previous Redux state remained intact
+    // Previous Redux state was restored by rollback
     expect(store.getState().trade.trades).toHaveLength(initialCount);
   });
 

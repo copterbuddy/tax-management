@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 interface DocRefDialogProps {
@@ -19,6 +19,7 @@ export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogPr
   const { t } = useTranslation();
   const [url, setUrl] = useState(value ?? '');
   const [error, setError] = useState<string | null>(null);
+  const submittedRef = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -28,17 +29,23 @@ export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogPr
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
+  const submitOnce = (next: string | null) => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    onSave(next);
+  };
+
   const handleSave = () => {
     const trimmed = url.trim();
     if (!trimmed) {
-      onSave(null);
+      submitOnce(null);
       return;
     }
     if (!isWebUrl(trimmed)) {
       setError(t('remittance:docInvalid'));
       return;
     }
-    onSave(trimmed);
+    submitOnce(trimmed);
   };
 
   return (
@@ -85,7 +92,7 @@ export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogPr
               {t('common:cancel')}
             </button>
             {value && (
-              <button type="button" className="btn btn-secondary" onClick={() => onSave(null)}>
+              <button type="button" className="btn btn-secondary" onClick={() => submitOnce(null)}>
                 {t('remittance:docRemove')}
               </button>
             )}

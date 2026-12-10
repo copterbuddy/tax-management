@@ -275,6 +275,7 @@ export class GasApiClient extends BaseApiClient {
               error: {
                 code: 'INTERNAL_ERROR',
                 message,
+                details: { transport: true },
               },
             });
           })
@@ -285,6 +286,7 @@ export class GasApiClient extends BaseApiClient {
           error: {
             code: 'INTERNAL_ERROR',
             message: err instanceof Error ? err.message : String(err),
+            details: { transport: true },
           },
         });
       }

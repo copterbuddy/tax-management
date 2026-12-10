@@ -3,6 +3,7 @@ import authReducer from './authSlice';
 import tradeReducer from './tradeSlice';
 import dividendReducer from './dividendSlice';
 import filingReducer from './filingSlice';
+import syncReducer from './syncSlice';
 
 export const store = configureStore({
   reducer: {
@@ -10,6 +11,7 @@ export const store = configureStore({
     trade: tradeReducer,
     dividend: dividendReducer,
     filing: filingReducer,
+    sync: syncReducer,
   },
 });
 

@@ -39,6 +39,7 @@ interface TradesTabProps {
   onMarkReinvested: (row: OutstandingProceedsRow) => void;
     ledgerError: LedgerError | null;
     onDismissLedgerError: () => void;
+  pendingEntityKeys?: string[];
 }
 
 export function TradesTab({
@@ -56,6 +57,7 @@ export function TradesTab({
   onMarkReinvested,
     ledgerError,
     onDismissLedgerError,
+  pendingEntityKeys = [],
 }: TradesTabProps) {
   const { t } = useTranslation();
 
@@ -214,6 +216,7 @@ export function TradesTab({
         onEdit={onEdit}
         onDelete={onDelete}
         onAddNew={onAddNew}
+        pendingEntityKeys={pendingEntityKeys}
       />
     </div>
   );

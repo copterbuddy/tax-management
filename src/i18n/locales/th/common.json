@@ -94,5 +94,20 @@
   "switchToCompact": "สลับเป็นโหมดกะทัดรัด",
   "switchToComfortable": "สลับเป็นโหมดสบายตา",
   "deployBadgeTitle": "สภาพแวดล้อม: {{env}} · Deploy เมื่อ {{time}} (UTC+7)",
-  "deployBadgeNoTime": "สภาพแวดล้อม: {{env}}"
+  "deployBadgeNoTime": "สภาพแวดล้อม: {{env}}",
+  "syncing": "กำลังซิงค์...",
+  "syncingCount": "กำลังซิงค์ ({{count}})...",
+  "syncSaved": "บันทึกแล้ว",
+  "rowSyncing": "กำลังบันทึก",
+  "rowSyncingTooltip": "กำลังบันทึกรายการนี้ลง Google Sheet กรุณารอสักครู่",
+  "syncErrorTitle": "บันทึกข้อมูลไม่สำเร็จ",
+  "syncErrorQueueCount": "{{current}} / {{total}}",
+  "syncRollbackRemoved": "ไม่สามารถบันทึก \"{{item}}\" ลง Google Sheet ได้ ระบบได้นำรายการนี้ออกจากหน้าจอแล้ว",
+  "syncRollbackRestoredEdit": "ไม่สามารถอัปเดต \"{{item}}\" ลง Google Sheet ได้ ระบบได้คืนค่าเดิมกลับมาแล้ว",
+  "syncRollbackRestoredDelete": "ไม่สามารถลบ \"{{item}}\" ออกจาก Google Sheet ได้ ระบบได้คืนรายการเดิมกลับมาแล้ว",
+  "syncRollbackRestoredLock": "ไม่สามารถเปลี่ยนสถานะล็อก \"{{item}}\" ได้ ระบบได้คืนสถานะเดิมกลับมาแล้ว",
+  "syncErrorReason": "สาเหตุ: {{reason}}",
+  "syncErrorCascadedTitle": "รายการที่เกี่ยวข้องซึ่งถูกยกเลิกไปด้วย:",
+  "syncErrorRetry": "ลองบันทึกอีกครั้ง",
+  "syncUnsavedExpired": "เซสชันหมดอายุ มี {{count}} รายการที่ยังไม่ได้บันทึก กรุณาเข้าสู่ระบบใหม่"
 }

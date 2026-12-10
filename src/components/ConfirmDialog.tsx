@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 interface ConfirmDialogProps {
   message: string;
@@ -17,6 +17,8 @@ export function ConfirmDialog({
   onCancel,
   danger = false,
 }: ConfirmDialogProps) {
+  const confirmedRef = useRef(false);
+
   // Close on ESC
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -25,6 +27,12 @@ export function ConfirmDialog({
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
   }, [onCancel]);
+
+  const handleConfirm = () => {
+    if (confirmedRef.current) return;
+    confirmedRef.current = true;
+    onConfirm();
+  };
 
   return (
     <div className="trade-form-overlay" onClick={onCancel}>
@@ -39,7 +47,7 @@ export function ConfirmDialog({
             </button>
             <button
               className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
-              onClick={onConfirm}
+              onClick={handleConfirm}
               autoFocus
             >
               {confirmLabel}

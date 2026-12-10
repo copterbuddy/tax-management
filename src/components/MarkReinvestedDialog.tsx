@@ -3,7 +3,7 @@
 // purchase instead of being returned to Thailand. Prefilled with the gain's
 // outstanding balance and editable down, never up.
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -29,6 +29,7 @@ function toCents(n: number): number {
 export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvestedDialogProps) {
   const { t } = useTranslation();
   const balance = toCents(row.availableBalanceUSD);
+  const submittedRef = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -62,6 +63,8 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
   });
 
   const onFormSubmit = (data: { amountUSD: number }) => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
     onSubmit({ sellTradeId: row.sellTradeId, amountUSD: Number(data.amountUSD) });
   };
 

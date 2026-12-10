@@ -5,28 +5,27 @@ import { useActiveTab } from '../hooks/useActiveTab';
 import { useDensity } from '../hooks/useDensity';
 import { TabNav } from './TabNav';
 import { FilingSummarySheet } from './FilingSummarySheet';
-import { lockYearAsync, unlockYearAsync } from '../store/filingSlice';
 import {
-  addTradeAsync,
-  updateTradeAsync,
-  deleteTradeAsync,
-  addRemittanceAsync,
-  setRemittanceDocRefAsync,
-  updateRemittanceAsync,
-  deleteRemittanceAsync,
-  setReinvestedAmountAsync,
   clearLedgerError,
   setSelectedTaxYear,
 } from '../store/tradeSlice';
 import {
-  addDividendAsync,
-  updateDividendAsync,
-  deleteDividendAsync,
-  addDividendRemittanceAsync,
-  removeDividendRemittanceAsync,
-  setDividendRemittanceDocRefAsync,
   setDividendDisplayYear,
 } from '../store/dividendSlice';
+import {
+  dismissSyncError,
+  makeEntityKey,
+  selectBulkBusy,
+  selectLastSavedAt,
+  selectPendingCount,
+  selectPendingEntityKeys,
+  selectSyncErrorQueue,
+} from '../store/syncSlice';
+import {
+  drainSyncQueue,
+  enqueueOptimisticOp,
+  retryFailedSyncOp,
+} from '../store/syncQueue';
 import {
   changeUserPassword,
   clearAuthError,
@@ -57,6 +56,8 @@ import { ChangePasswordDialog, type ChangePasswordInput } from './ChangePassword
 import { IconMoon, IconSliders, IconSun } from './Icons';
 import { Toast, type ToastNotice } from './Toast';
 import { DeployBadge } from './DeployBadge';
+import { SyncStatusBadge } from './SyncStatusBadge';
+import { SyncErrorDialog } from './SyncErrorDialog';
 
 export function Dashboard() {
   const dispatch = useAppDispatch();
@@ -79,6 +80,11 @@ export function Dashboard() {
   const dividendSaving = useAppSelector(state => state.dividend.saving);
   const filingSaving = useAppSelector(state => state.filing.saving);
   const isSaving = tradeSaving || dividendSaving || filingSaving;
+  const pendingCount = useAppSelector(selectPendingCount);
+  const bulkBusy = useAppSelector(selectBulkBusy);
+  const lastSavedAt = useAppSelector(selectLastSavedAt);
+  const pendingEntityKeys = useAppSelector(selectPendingEntityKeys);
+  const syncErrorQueue = useAppSelector(selectSyncErrorQueue);
 
   const [showFiling, setShowFiling] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -98,12 +104,6 @@ export function Dashboard() {
     setToast({ message, variant });
   }, []);
 
-  const handleMutationError = useCallback((err: unknown) => {
-    const apiErr = err as { code?: string; message?: string } | null | undefined;
-    if (apiErr?.code === 'UNAUTHORIZED') return;
-    showToast(formatApiError(apiErr, t), 'error');
-  }, [showToast, t]);
-
   const handleOpenChangePassword = useCallback(() => {
     dispatch(clearAuthError());
     setShowChangePassword(true);
@@ -121,8 +121,20 @@ export function Dashboard() {
   }, [dispatch, showToast, t]);
 
   const handleSignOut = useCallback(() => {
-    void dispatch(logoutUser());
+    void dispatch(drainSyncQueue()).finally(() => {
+      void dispatch(logoutUser());
+    });
   }, [dispatch]);
+
+  useEffect(() => {
+    if (pendingCount === 0 && !bulkBusy) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [pendingCount, bulkBusy]);
 
   useEffect(() => {
     if (!toast) return;
@@ -152,22 +164,30 @@ export function Dashboard() {
     : [...availableYears, selectedTaxYear].sort((a, b) => b - a);
 
   const handleAddTrade = useCallback((trade: TradeTransaction) => {
-    void dispatch(addTradeAsync(trade))
-      .unwrap()
-      .then(() => {
-        setShowForm(false);
-      })
-      .catch(handleMutationError);
-  }, [dispatch, handleMutationError]);
+    setShowForm(false);
+    dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.create',
+        entityKey: makeEntityKey('trade', trade.id),
+        entityId: trade.id,
+        label: `${trade.type} ${trade.symbol} (${trade.date})`,
+        payload: trade,
+      }),
+    );
+  }, [dispatch]);
 
   const handleUpdateTrade = useCallback((trade: TradeTransaction) => {
-    void dispatch(updateTradeAsync(trade))
-      .unwrap()
-      .then(() => {
-        setEditingTrade(null);
-      })
-      .catch(handleMutationError);
-  }, [dispatch, handleMutationError]);
+    setEditingTrade(null);
+    dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.update',
+        entityKey: makeEntityKey('trade', trade.id),
+        entityId: trade.id,
+        label: `${trade.type} ${trade.symbol} (${trade.date})`,
+        payload: trade,
+      }),
+    );
+  }, [dispatch]);
 
   const handleDeleteTrade = useCallback((id: string) => {
     setDeleteConfirmId(id);
@@ -176,14 +196,19 @@ export function Dashboard() {
   const confirmDelete = useCallback(() => {
     if (deleteConfirmId) {
       const targetId = deleteConfirmId;
-      void dispatch(deleteTradeAsync(targetId))
-        .unwrap()
-        .then(() => {
-          setDeleteConfirmId(null);
-        })
-        .catch(handleMutationError);
+      const target = trades.find(tr => tr.id === targetId);
+      setDeleteConfirmId(null);
+      dispatch(
+        enqueueOptimisticOp({
+          kind: 'trade.delete',
+          entityKey: makeEntityKey('trade', targetId),
+          entityId: targetId,
+          label: target ? `${target.type} ${target.symbol} (${target.date})` : targetId,
+          payload: { id: targetId },
+        }),
+      );
     }
-  }, [dispatch, deleteConfirmId, handleMutationError]);
+  }, [dispatch, deleteConfirmId, trades]);
 
   const handleEditTrade = useCallback((trade: TradeTransaction) => {
     // R1: Remittance guard — SELL ที่มี remittance ต้องลบก่อนถึงจะแก้ได้
@@ -227,15 +252,19 @@ export function Dashboard() {
     const gain = gains.find(g => g.sellTradeId === remit.sellTradeId);
     if (!gain || !validateRemittance(gain, remit).valid) return false;
 
-    void dispatch(addRemittanceAsync(remit))
-      .unwrap()
-      .then(() => {
-        setShowRemitForm(false);
-        setRemittingGainId(null);
-      })
-      .catch(handleMutationError);
+    setShowRemitForm(false);
+    setRemittingGainId(null);
+    dispatch(
+      enqueueOptimisticOp({
+        kind: 'remit.create',
+        entityKey: makeEntityKey('remit', remit.id),
+        entityId: remit.id,
+        label: `${gain.symbol} $${remit.amountUSD.toFixed(2)} (${remit.remitDate})`,
+        payload: remit,
+      }),
+    );
     return true;
-  }, [dispatch, gains, handleMutationError]);
+  }, [dispatch, gains]);
 
   const handleRemitGain = useCallback((sellTradeId: string) => {
     setRemittingGainId(sellTradeId);
@@ -247,16 +276,22 @@ export function Dashboard() {
   }, []);
 
   const handleSubmitReinvested = useCallback((input: ReinvestedAmountInput) => {
-    void dispatch(setReinvestedAmountAsync(input))
-      .unwrap()
-      .then(() => {
-        // Closing is safe even if the record is refused: the outstanding row is
-        // unchanged, so reopening the dialog prefills the same balance, and the
-        // refusal surfaces inline on the list instead of trapping the user.
-        setReinvestedTarget(null);
-      })
-      .catch(handleMutationError);
-  }, [dispatch, handleMutationError]);
+    const gain = gains.find(g => g.sellTradeId === input.sellTradeId);
+    setReinvestedTarget(null);
+    dispatch(
+      enqueueOptimisticOp({
+        kind: 'saleMeta.reinvested',
+        entityKey: makeEntityKey('trade', input.sellTradeId),
+        entityId: input.sellTradeId,
+        label: gain ? `${gain.symbol} $${input.amountUSD.toFixed(2)}` : input.sellTradeId,
+        payload: {
+          sellTradeId: input.sellTradeId,
+          amountUSD: input.amountUSD,
+          ...(gain?.note !== undefined ? { note: gain.note } : {}),
+        },
+      }),
+    );
+  }, [dispatch, gains]);
 
   const handleEditRemittance = useCallback((remit: RemittanceRecord) => {
     setEditingRemittance(remit);
@@ -268,14 +303,18 @@ export function Dashboard() {
     const exists = gains.some(g => g.remittances.some(r => r.id === remit.id));
     if (!exists) return false;
 
-    void dispatch(updateRemittanceAsync(remit))
-      .unwrap()
-      .then(() => {
-        setEditingRemittance(null);
-      })
-      .catch(handleMutationError);
+    setEditingRemittance(null);
+    dispatch(
+      enqueueOptimisticOp({
+        kind: 'remit.update',
+        entityKey: makeEntityKey('remit', remit.id),
+        entityId: remit.id,
+        label: `$${remit.amountUSD.toFixed(2)} (${remit.remitDate})`,
+        payload: remit,
+      }),
+    );
     return true;
-  }, [dispatch, gains, handleMutationError]);
+  }, [dispatch, gains]);
 
   const handleDeleteRemittance = useCallback((remit: RemittanceRecord) => {
     setDeleteRemitConfirm(remit);
@@ -284,14 +323,18 @@ export function Dashboard() {
   const confirmDeleteRemittance = useCallback(() => {
     if (deleteRemitConfirm) {
       const target = deleteRemitConfirm;
-      void dispatch(deleteRemittanceAsync({ id: target.id, sellTradeId: target.sellTradeId }))
-        .unwrap()
-        .then(() => {
-          setDeleteRemitConfirm(null);
-        })
-        .catch(handleMutationError);
+      setDeleteRemitConfirm(null);
+      dispatch(
+        enqueueOptimisticOp({
+          kind: 'remit.delete',
+          entityKey: makeEntityKey('remit', target.id),
+          entityId: target.id,
+          label: `$${target.amountUSD.toFixed(2)} (${target.remitDate})`,
+          payload: { id: target.id, sellTradeId: target.sellTradeId },
+        }),
+      );
     }
-  }, [dispatch, deleteRemitConfirm, handleMutationError]);
+  }, [dispatch, deleteRemitConfirm]);
 
   // ─── Dividend Handlers ────────────────────────────────────────────
 
@@ -343,22 +386,30 @@ export function Dashboard() {
   );
 
   const handleAddDividend = useCallback((record: DividendRecord) => {
-    void dispatch(addDividendAsync(record))
-      .unwrap()
-      .then(() => {
-        setShowDividendForm(false);
-      })
-      .catch(handleMutationError);
-  }, [dispatch, handleMutationError]);
+    setShowDividendForm(false);
+    void dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividend.create',
+        entityKey: makeEntityKey('dividend', record.id),
+        entityId: record.id,
+        label: record.symbol,
+        payload: record,
+      }),
+    );
+  }, [dispatch]);
 
   const handleUpdateDividend = useCallback((record: DividendRecord) => {
-    void dispatch(updateDividendAsync(record))
-      .unwrap()
-      .then(() => {
-        setEditingDividend(null);
-      })
-      .catch(handleMutationError);
-  }, [dispatch, handleMutationError]);
+    setEditingDividend(null);
+    void dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividend.update',
+        entityKey: makeEntityKey('dividend', record.id),
+        entityId: record.id,
+        label: record.symbol,
+        payload: record,
+      }),
+    );
+  }, [dispatch]);
 
   const handleDeleteDividend = useCallback((id: string) => {
     const record = dividendRecords.find(r => r.id === id);
@@ -372,14 +423,19 @@ export function Dashboard() {
   const confirmDeleteDividend = useCallback(() => {
     if (dividendDeleteConfirm) {
       const targetId = dividendDeleteConfirm;
-      void dispatch(deleteDividendAsync(targetId))
-        .unwrap()
-        .then(() => {
-          setDividendDeleteConfirm(null);
-        })
-        .catch(handleMutationError);
+      const target = dividendRecords.find(r => r.id === targetId);
+      setDividendDeleteConfirm(null);
+      void dispatch(
+        enqueueOptimisticOp({
+          kind: 'dividend.delete',
+          entityKey: makeEntityKey('dividend', targetId),
+          entityId: targetId,
+          label: target?.symbol ?? targetId,
+          payload: { id: targetId },
+        }),
+      );
     }
-  }, [dispatch, dividendDeleteConfirm, handleMutationError]);
+  }, [dispatch, dividendDeleteConfirm, dividendRecords]);
 
   const handleEditDividend = useCallback((id: string) => {
     const record = dividendRecords.find(r => r.id === id);
@@ -401,21 +457,34 @@ export function Dashboard() {
   const handleAddDividendRemittance = useCallback((remittance: DividendRemittance) => {
     const record = dividendRecords.find(r => r.id === remittance.dividendId);
     if (!record || !validateDividendRemittance(record, remittance.amountUSD).valid) return false;
-    void dispatch(addDividendRemittanceAsync(remittance))
-      .unwrap()
-      .then(() => {
-        setShowDividendRemitForm(false);
-        setRemittingDividend(null);
-      })
-      .catch(handleMutationError);
+    setShowDividendRemitForm(false);
+    setRemittingDividend(null);
+    void dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividendRemit.create',
+        entityKey: makeEntityKey('dividendRemit', remittance.id),
+        relatedKeys: [makeEntityKey('dividend', remittance.dividendId)],
+        entityId: remittance.id,
+        label: `${record.symbol} $${remittance.amountUSD.toFixed(2)}`,
+        payload: remittance,
+      }),
+    );
     return true;
-  }, [dispatch, dividendRecords, handleMutationError]);
+  }, [dispatch, dividendRecords]);
 
   const handleDeleteDividendRemittance = useCallback((dividendId: string, remittanceId: string) => {
-    void dispatch(removeDividendRemittanceAsync({ dividendId, remittanceId }))
-      .unwrap()
-      .catch(handleMutationError);
-  }, [dispatch, handleMutationError]);
+    const record = dividendRecords.find(r => r.id === dividendId);
+    void dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividendRemit.delete',
+        entityKey: makeEntityKey('dividendRemit', remittanceId),
+        relatedKeys: [makeEntityKey('dividend', dividendId)],
+        entityId: remittanceId,
+        label: record?.symbol ?? remittanceId,
+        payload: { dividendId, remittanceId },
+      }),
+    );
+  }, [dispatch, dividendRecords]);
 
   const handleDividendYearChange = useCallback((year: number) => {
     dispatch(setDividendDisplayYear(year));
@@ -444,11 +513,12 @@ export function Dashboard() {
           <p className="header-subtitle">{t('common:appSubtitle')}</p>
         </div>
         <div className="header-right">
-          {isSaving && (
-            <span className="saving-indicator" role="status" aria-live="polite">
-              {t('auth:saving')}
-            </span>
-          )}
+          <SyncStatusBadge
+            pendingCount={pendingCount}
+            bulkBusy={bulkBusy || isSaving}
+            lastSavedAt={lastSavedAt}
+            errorCount={syncErrorQueue.length}
+          />
 
           <button className="btn btn-secondary" onClick={() => setShowFiling(true)}>
             {t('common:filingSummary', { year: selectedTaxYear })}
@@ -542,8 +612,9 @@ export function Dashboard() {
           onAddNew={() => setShowForm(true)}
           onRemitGain={handleRemitGain}
           onMarkReinvested={handleMarkReinvested}
-                    ledgerError={ledgerError}
-                    onDismissLedgerError={() => dispatch(clearLedgerError())}
+          ledgerError={ledgerError}
+          onDismissLedgerError={() => dispatch(clearLedgerError())}
+          pendingEntityKeys={pendingEntityKeys}
         />
       ) : activeTab === 'dividends' ? (
         <DividendTab
@@ -558,22 +629,38 @@ export function Dashboard() {
           availableYears={dividendAvailableYears}
           onDeleteRemittance={handleDeleteDividendRemittance}
           onSetRemittanceDocRef={(dividendId, remittanceId, docRef) => {
-            void dispatch(setDividendRemittanceDocRefAsync({ dividendId, remittanceId, docRef }))
-              .unwrap()
-              .catch(handleMutationError);
+            void dispatch(
+              enqueueOptimisticOp({
+                kind: 'dividendRemit.setDocRef',
+                entityKey: makeEntityKey('dividendRemit', remittanceId),
+                relatedKeys: [makeEntityKey('dividend', dividendId)],
+                entityId: remittanceId,
+                label: docRef || remittanceId,
+                payload: { dividendId, remittanceId, docRef },
+              }),
+            );
           }}
+          pendingEntityKeys={pendingEntityKeys}
         />
       ) : (
         <RemittanceLog
           gains={gains}
           onSetDocRef={(sellTradeId, remittanceId, docRef) => {
-            void dispatch(setRemittanceDocRefAsync({ sellTradeId, remittanceId, docRef }))
-              .unwrap()
-              .catch(handleMutationError);
+            void dispatch(
+              enqueueOptimisticOp({
+                kind: 'remit.setDocRef',
+                entityKey: makeEntityKey('remit', remittanceId),
+                relatedKeys: [makeEntityKey('trade', sellTradeId)],
+                entityId: remittanceId,
+                label: docRef || remittanceId,
+                payload: { sellTradeId, remittanceId, docRef },
+              }),
+            );
           }}
           onRecordRemit={() => setShowRemitForm(true)}
           onEditRemittance={handleEditRemittance}
           onDeleteRemittance={handleDeleteRemittance}
+          pendingEntityKeys={pendingEntityKeys}
         />
       )}
       </main>
@@ -583,15 +670,32 @@ export function Dashboard() {
           figures={filingFigures}
           issues={filingIssues}
           locked={yearLock}
+          pendingEntityKeys={pendingEntityKeys}
           onLock={() => {
-            void dispatch(lockYearAsync({ year: selectedTaxYear, figures: filingFigures }))
-              .unwrap()
-              .catch(handleMutationError);
+            void dispatch(
+              enqueueOptimisticOp({
+                kind: 'yearLock.lock',
+                entityKey: makeEntityKey('yearLock', String(selectedTaxYear)),
+                entityId: String(selectedTaxYear),
+                label: String(selectedTaxYear),
+                payload: {
+                  year: selectedTaxYear,
+                  lockedAt: new Date().toISOString(),
+                  figures: filingFigures,
+                },
+              }),
+            );
           }}
           onUnlock={() => {
-            void dispatch(unlockYearAsync(selectedTaxYear))
-              .unwrap()
-              .catch(handleMutationError);
+            void dispatch(
+              enqueueOptimisticOp({
+                kind: 'yearLock.unlock',
+                entityKey: makeEntityKey('yearLock', String(selectedTaxYear)),
+                entityId: String(selectedTaxYear),
+                label: String(selectedTaxYear),
+                payload: { year: selectedTaxYear },
+              }),
+            );
           }}
           onExport={handleExportFiling}
           onClose={() => setShowFiling(false)}
@@ -707,6 +811,15 @@ export function Dashboard() {
           error={authError ? formatApiError(authError, t) : null}
         />
       )}
+
+      {/* Blocking Sync Error Dialog */}
+      <SyncErrorDialog
+        errors={syncErrorQueue}
+        onRetry={(id) => {
+          void dispatch(retryFailedSyncOp(id));
+        }}
+        onDismiss={(id) => dispatch(dismissSyncError(id))}
+      />
 
       {/* Non-blocking Toast Notification */}
       {toast && <Toast notice={toast} onDismiss={() => setToast(null)} />}

@@ -1,7 +1,7 @@
 // ─── Dividend Remittance Form ───────────────────────────────────────────────
 // Modal for recording a dividend remittance into Thailand.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DividendRecord, DividendRemittance } from '../types/trade';
 import { calculateWhtCredit, validateRemittance } from '../engine/dividendEngine';
@@ -21,6 +21,15 @@ export function DividendRemitForm({
   dividend,
 }: DividendRemitFormProps) {
   const { t } = useTranslation();
+  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
+  const submittedRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      submittedRef.current = false;
+      setDraftId(crypto.randomUUID());
+    }
+  }, [open, dividend.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,6 +83,7 @@ export function DividendRemitForm({
     };
 
     const handleSubmit = () => {
+    if (submittedRef.current) return;
     setError('');
 
       if (!remitDate) { setError(t('dividend:remitDateRequired')); return; }
@@ -81,7 +91,7 @@ export function DividendRemitForm({
       if (!validation.valid) { setError(rejectionMessage(validation.message)); return; }
 
     const remittance: DividendRemittance = {
-      id: crypto.randomUUID(),
+      id: draftId,
       dividendId: dividend.id,
       amountUSD,
       remitDate,
@@ -92,7 +102,9 @@ export function DividendRemitForm({
       notes: notes || undefined,
     };
 
+      submittedRef.current = true;
       if (onRemit(remittance) === false) {
+        submittedRef.current = false;
         setError(t('remittance:remitRejected'));
         return;
       }

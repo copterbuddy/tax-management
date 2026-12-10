@@ -237,7 +237,7 @@ describe('GasApiClient', () => {
     expect(res).toEqual({ ok: true, data: { loggedOut: true } });
   });
 
-  it('converts failureHandler errors into structured INTERNAL_ERROR responses', async () => {
+  it('converts failureHandler errors into structured INTERNAL_ERROR responses tagged as transport', async () => {
     setGasGlobal((_req, _onSuccess, onFailure) => {
       onFailure(new Error('Network timeout'));
     });
@@ -246,8 +246,31 @@ describe('GasApiClient', () => {
     const res = await client.bootstrapLoadAll();
     expect(res).toEqual({
       ok: false,
-      error: { code: 'INTERNAL_ERROR', message: 'Network timeout' },
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: 'Network timeout',
+        details: { transport: true },
+      },
     });
+  });
+
+  it('does not tag server-returned JSON errors as transport failures', async () => {
+    setGasGlobal((_req, onSuccess) => {
+      onSuccess({
+        ok: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid field' },
+      });
+    });
+
+    const client = new GasApiClient();
+    const res = await client.tradesCreate({} as never);
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Invalid field' },
+    });
+    if (isApiError(res)) {
+      expect(res.error.details?.transport).toBeUndefined();
+    }
   });
 
   it('returns INTERNAL_ERROR when GAS runtime is unavailable', async () => {

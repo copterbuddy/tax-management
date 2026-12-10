@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -39,6 +39,8 @@ function generateId(): string {
 export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onCancel }: RemitFormProps) {
   const { t } = useTranslation();
   const isEdit = !!remittance;
+  const [draftId] = useState(() => generateId());
+  const submittedRef = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -89,6 +91,7 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
   };
 
   const onFormSubmit = (data: RemitFormData) => {
+    if (submittedRef.current) return;
     const amount = Number(data.amountUSD);
 
     // When editing, the old remittance still counts toward totalRemitted,
@@ -99,7 +102,7 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
       : 0;
 
     const remittanceRecord: RemittanceRecord = {
-      id: remittance?.id || generateId(),
+      id: remittance?.id || draftId,
       sellTradeId: data.sellTradeId,
       amountUSD: amount,
       remitDate: data.remitDate,
@@ -123,7 +126,9 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
       }
           }
 
+          submittedRef.current = true;
           if (onSubmit(remittanceRecord) === false) {
+            submittedRef.current = false;
             setError('root', { message: t('remittance:remitRejected') });
           }
   };

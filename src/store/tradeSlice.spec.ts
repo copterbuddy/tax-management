@@ -1028,4 +1028,30 @@ describe('tradeSlice — hydration & async persistence thunks', () => {
     expect(store.getState().auth.status).toBe('unauthenticated');
     expect(store.getState().trade.trades).toEqual([]);
   });
+
+  it('preserves selectedTaxYear and displayTaxYear when hydrateTrades is called with preserveYear: true', () => {
+    const store = configureStore({
+      reducer: { trade: tradeReducer },
+    });
+    store.dispatch(
+      hydrateTrades({
+        trades: [makeTrade({ id: 't1', date: '2025-05-01' })],
+        remittances: [],
+        saleMetadata: [],
+      }),
+    );
+    store.dispatch(setSelectedTaxYear(2024));
+    expect(store.getState().trade.selectedTaxYear).toBe(2024);
+
+    store.dispatch(
+      hydrateTrades({
+        trades: [makeTrade({ id: 't2', date: '2026-01-10' })],
+        remittances: [],
+        saleMetadata: [],
+        preserveYear: true,
+      }),
+    );
+    expect(store.getState().trade.selectedTaxYear).toBe(2024);
+    expect(store.getState().trade.trades.map((t) => t.id)).toEqual(['t2']);
+  });
 });

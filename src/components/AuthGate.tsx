@@ -80,13 +80,19 @@ export function AuthGate({ children, forceGasRuntime }: AuthGateProps) {
   }
 
   if (status !== 'authenticated') {
+    const authErrorText = error
+      ? error.code === 'UNAUTHORIZED' && error.unsavedCount && error.unsavedCount > 0
+        ? t('common:syncUnsavedExpired', { count: error.unsavedCount })
+        : formatApiError(error, t)
+      : null;
+
     return (
       <AuthScreen
         onLogin={handleLogin}
         onSignup={handleSignup}
         onResetPassword={handleResetPassword}
         loading={loading}
-        error={error ? formatApiError(error, t) : null}
+        error={authErrorText}
         onClearError={handleClearError}
       />
     );

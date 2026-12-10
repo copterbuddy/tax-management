@@ -17,12 +17,14 @@ import { clearStoredToken, getStoredToken, setStoredToken } from '../services/to
 import { hydrateTrades, resetTradeState } from './tradeSlice';
 import { hydrateDividends, resetDividendState } from './dividendSlice';
 import { hydrateLocks, resetFilingState } from './filingSlice';
+import { resetSyncState, seedConfirmedSnapshot } from './syncSlice';
 
 export type AuthStatus = 'idle' | 'checking' | 'authenticated' | 'unauthenticated';
 
 export interface AuthError {
   code: string;
   message: string;
+  unsavedCount?: number;
 }
 
 export interface AuthState {
@@ -42,6 +44,7 @@ function resetAllLedgers(dispatch: (action: unknown) => unknown): void {
   dispatch(resetTradeState());
   dispatch(resetDividendState());
   dispatch(resetFilingState());
+  dispatch(resetSyncState());
 }
 
 async function loadBootstrapAndHydrate(
@@ -52,6 +55,16 @@ async function loadBootstrapAndHydrate(
     return { ok: false, error: bootRes.error };
   }
 
+  dispatch(
+    seedConfirmedSnapshot({
+      trades: bootRes.data.trades,
+      remittances: bootRes.data.remittances,
+      saleMetadata: bootRes.data.saleMetadata,
+      dividends: bootRes.data.dividends,
+      dividendRemits: bootRes.data.dividendRemits,
+      yearLocks: bootRes.data.yearLocks,
+    }),
+  );
   dispatch(
     hydrateTrades({
       trades: bootRes.data.trades,

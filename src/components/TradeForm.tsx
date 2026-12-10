@@ -49,6 +49,8 @@ function generateId(): string {
 
 export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots = [] }: TradeFormProps) {
   const { t } = useTranslation();
+  const [draftId] = useState(() => generateId());
+  const submittedRef = useRef(false);
 
   const dateConstraints = useMemo(() => {
     const today = new Date().toISOString().substring(0, 10);
@@ -281,9 +283,10 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   // ─── On Submit ───────────────────────────────────────────────────────────
 
   const onFormSubmit = (data: TradeFormData) => {
+    if (submittedRef.current) return;
     const slipGrossUSD = data.grossAmountUSD;
     const tradeData: TradeTransaction = {
-      id: trade?.id || generateId(),
+      id: trade?.id || draftId,
       date: data.date,
       symbol: data.symbol.trim().toUpperCase(),
       type: data.type as TradeType,
@@ -328,6 +331,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       }
     }
 
+    submittedRef.current = true;
     onSubmit(tradeData);
   };
 

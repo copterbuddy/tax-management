@@ -41,7 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GAS_SHEET_ID: ${{ vars.DEV_SHEET_ID }}
-      GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
+      GAS_SCRIPT_ID: ${{ vars.DEV_SCRIPT_ID }}
+      GAS_DEPLOYMENT_ID: ${{ vars.DEV_DEPLOYMENT_ID }}
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
     steps:
       - name: Preflight validation
@@ -51,7 +52,11 @@ jobs:
             exit 1
           fi
           if [ -z "$GAS_SCRIPT_ID" ]; then
-            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Repository Variables)."
+            echo "::error::DEV_SCRIPT_ID is required (set in GitHub Repository Variables)."
+            exit 1
+          fi
+          if [ -z "$GAS_DEPLOYMENT_ID" ]; then
+            echo "::error::DEV_DEPLOYMENT_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$CLASPRC_JSON" ]; then
@@ -92,9 +97,11 @@ jobs:
             fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
           '
 
-      - name: Push GAS HEAD (/dev)
+      - name: Push and deploy GAS dev (/dev and /exec)
         working-directory: gas-deploy
-        run: npx @google/clasp push --force
+        run: |
+          npx @google/clasp push --force
+          npx @google/clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "DEV deploy ($GITHUB_SHA)"
 
   deploy-prd:
     needs: verify
@@ -102,8 +109,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GAS_SHEET_ID: ${{ vars.PRD_SHEET_ID }}
-      GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
-      GAS_DEPLOYMENT_ID: ${{ vars.GAS_DEPLOYMENT_ID }}
+      GAS_SCRIPT_ID: ${{ vars.PRD_SCRIPT_ID }}
+      GAS_DEPLOYMENT_ID: ${{ vars.PRD_DEPLOYMENT_ID }}
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
     steps:
       - name: Preflight validation
@@ -113,11 +120,11 @@ jobs:
             exit 1
           fi
           if [ -z "$GAS_SCRIPT_ID" ]; then
-            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Repository Variables)."
+            echo "::error::PRD_SCRIPT_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$GAS_DEPLOYMENT_ID" ]; then
-            echo "::error::GAS_DEPLOYMENT_ID is required (set in GitHub Repository Variables)."
+            echo "::error::PRD_DEPLOYMENT_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$CLASPRC_JSON" ]; then

@@ -9,22 +9,22 @@ This directory contains the deployable Google Apps Script (GAS) bundle:
 
 ## Environments & Central Spreadsheets
 
-The backend uses one private Google Spreadsheet owned by the script deployer (**never share the Sheet with end users**). Row-level authorization isolates each signed-up user via `user_id`.
+The backend uses one private Google Spreadsheet per environment owned by the script deployer (**never share the Sheet with end users**). Row-level authorization isolates each signed-up user via `user_id`.
 
-| Environment | Branch | Spreadsheet ID (`GAS_SHEET_ID`) |
-| --- | --- | --- |
-| **Dev (`tax-management-dev`)** (`/dev` HEAD) | `dev` | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
-| **Production (`tax-management-prd`)** (`/exec` Web App) | `main` | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
+| Environment | Branch | Apps Script Project (`Script ID`) | Spreadsheet ID (`GAS_SHEET_ID`) |
+| --- | --- | --- | --- |
+| **Dev (`tax-management-dev`)** (`/dev` + `/exec`) | `dev` | `1_rJ8NQFrGDWuqGfWYegD1rzZlod0J-HwRUgKfsAuT0gcw8FxEpg8bVNu` | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
+| **Production (`tax-management-prd`)** (`/exec` Web App) | `main` | `1EWggjN1WGr6s0JEeelG8HDNFnFub62HM4lbOsMa9oY2qxGyx_Uq8JE4N` | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
 
-> **Note:** `GAS_SHEET_ID` is injected at build time into `gas-deploy/server.js` via `vite.gas.config.ts` (with no fallback to `ScriptProperties`). This keeps `/dev` and `/exec` isolated on a single Apps Script project.
+> **Note:** `GAS_SHEET_ID` is injected at build time into `gas-deploy/server.js` via `vite.gas.config.ts` (with no fallback to `ScriptProperties`), and DEV and PRD deploy to separate Apps Script projects (`DEV_SCRIPT_ID` vs `PRD_SCRIPT_ID`) so pushing or deploying one environment never overwrites the other.
 
 ## 1. Automated Deployment (GitHub Actions CI/CD)
 
 Pushes to `dev` and `main` trigger [`.github/workflows/deploy-gas.yml`](../.github/workflows/deploy-gas.yml):
 
 1. **`verify` job**: Runs `npm ci`, `npm test`, `npm run lint`, and `npm run build`.
-2. **`deploy-dev` job** (`dev` branch): Injects `DEV_SHEET_ID`, builds the GAS bundle, and runs `clasp push --force` to update the `/dev` HEAD endpoint (without updating `/exec`).
-3. **`deploy-prd` job** (`main` branch): Injects `PRD_SHEET_ID`, builds the GAS bundle, runs `clasp push --force`, and runs `clasp deploy -i "$GAS_DEPLOYMENT_ID"` to publish a new version to `/exec`.
+2. **`deploy-dev` job** (`dev` branch): Injects `DEV_SHEET_ID` and `VITE_APP_ENV=DEV`, builds the GAS bundle, pushes to `DEV_SCRIPT_ID` (`clasp push --force`), and runs `clasp deploy -i "$DEV_DEPLOYMENT_ID"` to publish the DEV `/exec` Web App.
+3. **`deploy-prd` job** (`main` branch): Injects `PRD_SHEET_ID` and `VITE_APP_ENV=PRD`, builds the GAS bundle, pushes to `PRD_SCRIPT_ID` (`clasp push --force`), and runs `clasp deploy -i "$PRD_DEPLOYMENT_ID"` to publish a new Production version to `/exec`.
 
 ### Required GitHub Secrets & Variables
 
@@ -33,10 +33,12 @@ Configure these in **GitHub Repository → Settings → Secrets and variables �
 | Name | Type | Description |
 | --- | --- | --- |
 | `CLASPRC_JSON` | **Repository Secret** | Full contents of `~/.clasprc.json` from a local `clasp login` session. |
-| `DEV_SHEET_ID` | **Repository Variable** | Google Spreadsheet ID for `tax-management-dev` (`/dev` HEAD). |
-| `PRD_SHEET_ID` | **Repository Variable** | Google Spreadsheet ID for `tax-management-prd` (`/exec`). |
-| `GAS_SCRIPT_ID` | **Repository Variable** | Apps Script project ID (same `scriptId` as `gas-deploy/.clasp.json`). |
-| `GAS_DEPLOYMENT_ID` | **Repository Variable** | Existing Web App deployment ID (`-i` target for `clasp deploy` on `main`). |
+| `DEV_SHEET_ID` | **Repository Variable** | Google Spreadsheet ID for `tax-management-dev`. |
+| `DEV_SCRIPT_ID` | **Repository Variable** | Apps Script project ID for `tax-management-dev`. |
+| `DEV_DEPLOYMENT_ID` | **Repository Variable** | Web App deployment ID for `tax-management-dev` (`-i` target on `dev`). |
+| `PRD_SHEET_ID` | **Repository Variable** | Google Spreadsheet ID for `tax-management-prd`. |
+| `PRD_SCRIPT_ID` | **Repository Variable** | Apps Script project ID for `tax-management-prd`. |
+| `PRD_DEPLOYMENT_ID` | **Repository Variable** | Web App deployment ID for `tax-management-prd` (`-i` target on `main`). |
 
 ### Refreshing `CLASPRC_JSON`
 

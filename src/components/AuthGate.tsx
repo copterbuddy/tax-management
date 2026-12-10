@@ -41,8 +41,41 @@ export function AuthGate({ children, forceGasRuntime }: AuthGateProps) {
     }
   }, [dispatch, gasEnv, status]);
 
+  useEffect(() => {
+    if (!gasEnv || status !== 'authenticated') return;
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
+    const resetScroll = () => {
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      try {
+        window.scrollTo?.(0, 0);
+      } catch {
+        // jsdom may not implement window.scrollTo
+      }
+    };
+
+    resetScroll();
+    const frame =
+      typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame(resetScroll)
+        : null;
+
+    return () => {
+      if (frame !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [gasEnv, status]);
+
   const handleLogin = useCallback(
     async (input: LoginInput) => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       await dispatch(loginUser(input)).unwrap();
     },
     [dispatch],
@@ -50,6 +83,9 @@ export function AuthGate({ children, forceGasRuntime }: AuthGateProps) {
 
   const handleSignup = useCallback(
     async (input: SignupInput) => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       await dispatch(signupUser(input)).unwrap();
     },
     [dispatch],

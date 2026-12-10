@@ -72,7 +72,11 @@ jobs:
         run: npm ci
 
       - name: Build GAS bundle
-        run: npm run build:gas
+        env:
+          VITE_APP_ENV: DEV
+        run: |
+          export VITE_DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          npm run build:gas
 
       - name: Configure clasp credentials and project
         run: |
@@ -134,7 +138,11 @@ jobs:
         run: npm ci
 
       - name: Build GAS bundle
-        run: npm run build:gas
+        env:
+          VITE_APP_ENV: PRD
+        run: |
+          export VITE_DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          npm run build:gas
 
       - name: Configure clasp credentials and project
         run: |

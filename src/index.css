@@ -2423,6 +2423,7 @@ a:hover {
   width: 100%;
   max-width: 440px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
@@ -2662,6 +2663,62 @@ a:hover {
     justify-content: flex-end;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Top-Right Environment & Deployed Time Badge
+   ═══════════════════════════════════════════════════════════════════════════ */
+.deploy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  min-height: 28px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.deploy-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-tertiary);
+  flex-shrink: 0;
+}
+
+.deploy-badge-env {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.deploy-badge-time {
+  font-weight: 500;
+}
+
+.deploy-badge-dev {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+.deploy-badge-dev .deploy-badge-dot {
+  background: var(--color-warning);
+}
+
+.deploy-badge-prd .deploy-badge-dot {
+  background: var(--color-success);
+}
+
+.deploy-badge-local .deploy-badge-dot {
+  background: var(--color-primary);
+}
+
 
 
 

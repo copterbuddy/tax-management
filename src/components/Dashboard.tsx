@@ -56,6 +56,7 @@ import { DividendRemitForm } from './DividendRemitForm';
 import { ChangePasswordDialog, type ChangePasswordInput } from './ChangePasswordDialog';
 import { IconMoon, IconSliders, IconSun } from './Icons';
 import { Toast, type ToastNotice } from './Toast';
+import { DeployBadge } from './DeployBadge';
 
 export function Dashboard() {
   const dispatch = useAppDispatch();
@@ -519,6 +520,8 @@ export function Dashboard() {
               EN
             </button>
           </div>
+
+          <DeployBadge />
         </div>
       </header>
 

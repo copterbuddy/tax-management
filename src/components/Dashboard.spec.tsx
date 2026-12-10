@@ -735,4 +735,11 @@ describe('authenticated account controls and wait-for-server feedback', () => {
     // Previous Redux state remained intact
     expect(store.getState().trade.trades).toHaveLength(initialCount);
   });
+
+  it('displays the environment deploy badge in the top-right header', async () => {
+    const { container } = await renderDashboard();
+    const badge = container.querySelector('.dashboard-header .header-right .deploy-badge');
+    expect(badge).not.toBeNull();
+    expect(badge!.textContent).toContain('LOCAL');
+  });
 });

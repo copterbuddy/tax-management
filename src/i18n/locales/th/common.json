@@ -92,5 +92,7 @@
   "filingCopy": "คัดลอกตัวเลข",
   "filingCopied": "คัดลอกแล้ว",
   "switchToCompact": "สลับเป็นโหมดกะทัดรัด",
-  "switchToComfortable": "สลับเป็นโหมดสบายตา"
+  "switchToComfortable": "สลับเป็นโหมดสบายตา",
+  "deployBadgeTitle": "สภาพแวดล้อม: {{env}} · Deploy เมื่อ {{time}} (UTC+7)",
+  "deployBadgeNoTime": "สภาพแวดล้อม: {{env}}"
 }

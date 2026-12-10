@@ -92,5 +92,7 @@
   "filingCopy": "Copy figures",
   "filingCopied": "Copied",
   "switchToCompact": "Switch to compact density",
-  "switchToComfortable": "Switch to comfortable density"
+  "switchToComfortable": "Switch to comfortable density",
+  "deployBadgeTitle": "Environment: {{env}} · Deployed at {{time}} (UTC+7)",
+  "deployBadgeNoTime": "Environment: {{env}}"
 }

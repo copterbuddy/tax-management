@@ -253,5 +253,12 @@ describe('AuthScreen', () => {
     expect(submit).toBeDisabled();
     expect(submit.textContent).toBe(i18next.t('auth:submitting'));
   });
+
+  it('displays the environment deploy badge in the top-right auth toolbar', () => {
+    const { container } = renderAuthScreen();
+    const badge = container.querySelector('.auth-toolbar .deploy-badge');
+    expect(badge).not.toBeNull();
+    expect(badge!.textContent).toContain('LOCAL');
+  });
 });
 

@@ -7,6 +7,7 @@ import i18next from 'i18next';
 import { persistLanguage, type SupportedLang } from '../i18n/index';
 import { useTheme } from '../context/ThemeContext';
 import { IconInfo, IconMoon, IconSun } from './Icons';
+import { DeployBadge } from './DeployBadge';
 
 export type AuthMode = 'login' | 'signup' | 'forgot';
 
@@ -465,6 +466,8 @@ export function AuthScreen({
             EN
           </button>
         </div>
+
+        <DeployBadge />
       </div>
 
       <div className="auth-card">

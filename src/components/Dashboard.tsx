@@ -5,28 +5,36 @@ import { useActiveTab } from '../hooks/useActiveTab';
 import { useDensity } from '../hooks/useDensity';
 import { TabNav } from './TabNav';
 import { FilingSummarySheet } from './FilingSummarySheet';
-import { lockYear, unlockYear } from '../store/filingSlice';
+import { lockYearAsync, unlockYearAsync } from '../store/filingSlice';
 import {
-  addTrade,
-  updateTrade,
-  deleteTrade,
-  addRemittance,
-  setRemittanceDocRef,
-  updateRemittance,
-  deleteRemittance,
-  setReinvestedAmount,
-    clearLedgerError,
+  addTradeAsync,
+  updateTradeAsync,
+  deleteTradeAsync,
+  addRemittanceAsync,
+  setRemittanceDocRefAsync,
+  updateRemittanceAsync,
+  deleteRemittanceAsync,
+  setReinvestedAmountAsync,
+  clearLedgerError,
   setSelectedTaxYear,
 } from '../store/tradeSlice';
 import {
-  addDividend,
-  updateDividend,
-  deleteDividend,
-  addDividendRemittance,
-  removeDividendRemittance,
-  setDividendRemittanceDocRef,
+  addDividendAsync,
+  updateDividendAsync,
+  deleteDividendAsync,
+  addDividendRemittanceAsync,
+  removeDividendRemittanceAsync,
+  setDividendRemittanceDocRefAsync,
   setDividendDisplayYear,
 } from '../store/dividendSlice';
+import {
+  changeUserPassword,
+  clearAuthError,
+  logoutUser,
+  selectAuthError,
+  selectAuthLoading,
+  selectAuthUser,
+} from '../store/authSlice';
 import { validateSellLots, computeAllRealizedGains, validateRemittance } from '../engine/fifoEngine';
 import { computeDividendSummary, getAvailableSymbols, validateRemittance as validateDividendRemittance } from '../engine/dividendEngine';
 import { buildFilingCsv, buildFilingFigures, findFilingIssues } from '../engine/filingSummary';
@@ -34,7 +42,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import type { SupportedLang } from '../i18n/index';
 import i18next from 'i18next';
-import { persistLanguage } from '../i18n/index';
+import { persistLanguage, formatApiError } from '../i18n/index';
 import { TradeForm } from './TradeForm';
 import { TradesTab } from './TradesTab';
 import { RemitForm } from './RemitForm';
@@ -45,6 +53,7 @@ import { RemittanceLog } from './RemittanceLog';
 import { DividendTab } from './DividendTab';
 import { DividendForm } from './DividendForm';
 import { DividendRemitForm } from './DividendRemitForm';
+import { ChangePasswordDialog, type ChangePasswordInput } from './ChangePasswordDialog';
 import { IconMoon, IconSliders, IconSun } from './Icons';
 import { Toast, type ToastNotice } from './Toast';
 
@@ -59,10 +68,19 @@ export function Dashboard() {
     remainingLots,
     selectedTaxYear,
     taxSummaries,
-        ledgerError,
+    ledgerError,
+    saving: tradeSaving,
   } = useAppSelector(state => state.trade);
 
+  const authUser = useAppSelector(selectAuthUser);
+  const authLoading = useAppSelector(selectAuthLoading);
+  const authError = useAppSelector(selectAuthError);
+  const dividendSaving = useAppSelector(state => state.dividend.saving);
+  const filingSaving = useAppSelector(state => state.filing.saving);
+  const isSaving = tradeSaving || dividendSaving || filingSaving;
+
   const [showFiling, setShowFiling] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showRemitForm, setShowRemitForm] = useState(false);
   const [remittingGainId, setRemittingGainId] = useState<string | null>(null);
@@ -78,6 +96,32 @@ export function Dashboard() {
   const showToast = useCallback((message: string, variant: ToastNotice['variant'] = 'warning') => {
     setToast({ message, variant });
   }, []);
+
+  const handleMutationError = useCallback((err: unknown) => {
+    const apiErr = err as { code?: string; message?: string } | null | undefined;
+    if (apiErr?.code === 'UNAUTHORIZED') return;
+    showToast(formatApiError(apiErr, t), 'error');
+  }, [showToast, t]);
+
+  const handleOpenChangePassword = useCallback(() => {
+    dispatch(clearAuthError());
+    setShowChangePassword(true);
+  }, [dispatch]);
+
+  const handleCloseChangePassword = useCallback(() => {
+    dispatch(clearAuthError());
+    setShowChangePassword(false);
+  }, [dispatch]);
+
+  const handleChangePassword = useCallback(async (input: ChangePasswordInput) => {
+    await dispatch(changeUserPassword(input)).unwrap();
+    setShowChangePassword(false);
+    showToast(t('auth:changePasswordSuccess'), 'info');
+  }, [dispatch, showToast, t]);
+
+  const handleSignOut = useCallback(() => {
+    void dispatch(logoutUser());
+  }, [dispatch]);
 
   useEffect(() => {
     if (!toast) return;
@@ -107,20 +151,22 @@ export function Dashboard() {
     : [...availableYears, selectedTaxYear].sort((a, b) => b - a);
 
   const handleAddTrade = useCallback((trade: TradeTransaction) => {
-    dispatch(addTrade(trade));
-    setShowForm(false);
-  }, [dispatch]);
+    void dispatch(addTradeAsync(trade))
+      .unwrap()
+      .then(() => {
+        setShowForm(false);
+      })
+      .catch(handleMutationError);
+  }, [dispatch, handleMutationError]);
 
   const handleUpdateTrade = useCallback((trade: TradeTransaction) => {
-      // Backstop: the pre-flight in handleValidate should already have caught this
-      try {
-        dispatch(updateTrade(trade));
-      } catch {
-        showToast(t('trade:fifoLotsConflict') ?? 'This change leaves a later SELL trade without enough lots to match', 'error');
-        return;
-      }
-    setEditingTrade(null);
-    }, [dispatch, showToast, t]);
+    void dispatch(updateTradeAsync(trade))
+      .unwrap()
+      .then(() => {
+        setEditingTrade(null);
+      })
+      .catch(handleMutationError);
+  }, [dispatch, handleMutationError]);
 
   const handleDeleteTrade = useCallback((id: string) => {
     setDeleteConfirmId(id);
@@ -128,17 +174,22 @@ export function Dashboard() {
 
   const confirmDelete = useCallback(() => {
     if (deleteConfirmId) {
-      dispatch(deleteTrade(deleteConfirmId));
-      setDeleteConfirmId(null);
+      const targetId = deleteConfirmId;
+      void dispatch(deleteTradeAsync(targetId))
+        .unwrap()
+        .then(() => {
+          setDeleteConfirmId(null);
+        })
+        .catch(handleMutationError);
     }
-  }, [dispatch, deleteConfirmId]);
+  }, [dispatch, deleteConfirmId, handleMutationError]);
 
   const handleEditTrade = useCallback((trade: TradeTransaction) => {
     // R1: Remittance guard — SELL ที่มี remittance ต้องลบก่อนถึงจะแก้ได้
     if (trade.type === 'SELL') {
       const sellGain = gains.find(g => g.sellTradeId === trade.id);
       if (sellGain && sellGain.remittances.length > 0) {
-        showToast(t('trade:remitBeforeEdit') ?? '⚠️ กรุณาลบรายการนำเงินเข้าก่อนแก้ไขรายการขายนี้', 'warning');
+        showToast(t('trade:remitBeforeEdit'), 'warning');
         return;
       }
     }
@@ -164,22 +215,26 @@ export function Dashboard() {
       try {
         computeAllRealizedGains(candidateSet);
       } catch {
-        return t('trade:fifoLotsConflict') ?? 'This change leaves a later SELL trade without enough lots to match';
+        return t('trade:fifoLotsConflict');
       }
       return null;
     }, [trades, t]);
 
   // Last gate before the slice: the form already validated, but state may have
-    // moved since it rendered, so report the outcome and let the form stay open.
-    const handleAddRemittance = useCallback((remit: RemittanceRecord): boolean => {
-      const gain = gains.find(g => g.sellTradeId === remit.sellTradeId);
-      if (!gain || !validateRemittance(gain, remit).valid) return false;
+  // moved since it rendered, so report the outcome and let the form stay open.
+  const handleAddRemittance = useCallback((remit: RemittanceRecord): boolean => {
+    const gain = gains.find(g => g.sellTradeId === remit.sellTradeId);
+    if (!gain || !validateRemittance(gain, remit).valid) return false;
 
-    dispatch(addRemittance(remit));
-    setShowRemitForm(false);
-    setRemittingGainId(null);
-      return true;
-    }, [dispatch, gains]);
+    void dispatch(addRemittanceAsync(remit))
+      .unwrap()
+      .then(() => {
+        setShowRemitForm(false);
+        setRemittingGainId(null);
+      })
+      .catch(handleMutationError);
+    return true;
+  }, [dispatch, gains, handleMutationError]);
 
   const handleRemitGain = useCallback((sellTradeId: string) => {
     setRemittingGainId(sellTradeId);
@@ -191,27 +246,35 @@ export function Dashboard() {
   }, []);
 
   const handleSubmitReinvested = useCallback((input: ReinvestedAmountInput) => {
-    dispatch(setReinvestedAmount(input));
-      // Closing is safe even if the record is refused: the outstanding row is
-      // unchanged, so reopening the dialog prefills the same balance, and the
-      // refusal surfaces inline on the list instead of trapping the user.
-    setReinvestedTarget(null);
-  }, [dispatch]);
+    void dispatch(setReinvestedAmountAsync(input))
+      .unwrap()
+      .then(() => {
+        // Closing is safe even if the record is refused: the outstanding row is
+        // unchanged, so reopening the dialog prefills the same balance, and the
+        // refusal surfaces inline on the list instead of trapping the user.
+        setReinvestedTarget(null);
+      })
+      .catch(handleMutationError);
+  }, [dispatch, handleMutationError]);
 
   const handleEditRemittance = useCallback((remit: RemittanceRecord) => {
     setEditingRemittance(remit);
   }, []);
 
   // An edit is always applied: the slice re-replays the sale's records and flags
-    // any that no longer fit, so there is nothing to refuse here.
-    const handleUpdateRemittance = useCallback((remit: RemittanceRecord): boolean => {
-      const exists = gains.some(g => g.remittances.some(r => r.id === remit.id));
-      if (!exists) return false;
+  // any that no longer fit, so there is nothing to refuse here.
+  const handleUpdateRemittance = useCallback((remit: RemittanceRecord): boolean => {
+    const exists = gains.some(g => g.remittances.some(r => r.id === remit.id));
+    if (!exists) return false;
 
-    dispatch(updateRemittance(remit));
-    setEditingRemittance(null);
-      return true;
-    }, [dispatch, gains]);
+    void dispatch(updateRemittanceAsync(remit))
+      .unwrap()
+      .then(() => {
+        setEditingRemittance(null);
+      })
+      .catch(handleMutationError);
+    return true;
+  }, [dispatch, gains, handleMutationError]);
 
   const handleDeleteRemittance = useCallback((remit: RemittanceRecord) => {
     setDeleteRemitConfirm(remit);
@@ -219,10 +282,15 @@ export function Dashboard() {
 
   const confirmDeleteRemittance = useCallback(() => {
     if (deleteRemitConfirm) {
-      dispatch(deleteRemittance({ id: deleteRemitConfirm.id, sellTradeId: deleteRemitConfirm.sellTradeId }));
-      setDeleteRemitConfirm(null);
+      const target = deleteRemitConfirm;
+      void dispatch(deleteRemittanceAsync({ id: target.id, sellTradeId: target.sellTradeId }))
+        .unwrap()
+        .then(() => {
+          setDeleteRemitConfirm(null);
+        })
+        .catch(handleMutationError);
     }
-  }, [dispatch, deleteRemitConfirm]);
+  }, [dispatch, deleteRemitConfirm, handleMutationError]);
 
   // ─── Dividend Handlers ────────────────────────────────────────────
 
@@ -274,14 +342,22 @@ export function Dashboard() {
   );
 
   const handleAddDividend = useCallback((record: DividendRecord) => {
-    dispatch(addDividend(record));
-    setShowDividendForm(false);
-  }, [dispatch]);
+    void dispatch(addDividendAsync(record))
+      .unwrap()
+      .then(() => {
+        setShowDividendForm(false);
+      })
+      .catch(handleMutationError);
+  }, [dispatch, handleMutationError]);
 
   const handleUpdateDividend = useCallback((record: DividendRecord) => {
-    dispatch(updateDividend(record));
-    setEditingDividend(null);
-  }, [dispatch]);
+    void dispatch(updateDividendAsync(record))
+      .unwrap()
+      .then(() => {
+        setEditingDividend(null);
+      })
+      .catch(handleMutationError);
+  }, [dispatch, handleMutationError]);
 
   const handleDeleteDividend = useCallback((id: string) => {
     const record = dividendRecords.find(r => r.id === id);
@@ -294,10 +370,15 @@ export function Dashboard() {
 
   const confirmDeleteDividend = useCallback(() => {
     if (dividendDeleteConfirm) {
-      dispatch(deleteDividend(dividendDeleteConfirm));
-      setDividendDeleteConfirm(null);
+      const targetId = dividendDeleteConfirm;
+      void dispatch(deleteDividendAsync(targetId))
+        .unwrap()
+        .then(() => {
+          setDividendDeleteConfirm(null);
+        })
+        .catch(handleMutationError);
     }
-  }, [dispatch, dividendDeleteConfirm]);
+  }, [dispatch, dividendDeleteConfirm, handleMutationError]);
 
   const handleEditDividend = useCallback((id: string) => {
     const record = dividendRecords.find(r => r.id === id);
@@ -317,17 +398,23 @@ export function Dashboard() {
   }, [dividendRecords]);
 
   const handleAddDividendRemittance = useCallback((remittance: DividendRemittance) => {
-      const record = dividendRecords.find(r => r.id === remittance.dividendId);
-      if (!record || !validateDividendRemittance(record, remittance.amountUSD).valid) return false;
-    dispatch(addDividendRemittance(remittance));
-    setShowDividendRemitForm(false);
-    setRemittingDividend(null);
-      return true;
-    }, [dispatch, dividendRecords]);
+    const record = dividendRecords.find(r => r.id === remittance.dividendId);
+    if (!record || !validateDividendRemittance(record, remittance.amountUSD).valid) return false;
+    void dispatch(addDividendRemittanceAsync(remittance))
+      .unwrap()
+      .then(() => {
+        setShowDividendRemitForm(false);
+        setRemittingDividend(null);
+      })
+      .catch(handleMutationError);
+    return true;
+  }, [dispatch, dividendRecords, handleMutationError]);
 
   const handleDeleteDividendRemittance = useCallback((dividendId: string, remittanceId: string) => {
-    dispatch(removeDividendRemittance({ dividendId, remittanceId }));
-  }, [dispatch]);
+    void dispatch(removeDividendRemittanceAsync({ dividendId, remittanceId }))
+      .unwrap()
+      .catch(handleMutationError);
+  }, [dispatch, handleMutationError]);
 
   const handleDividendYearChange = useCallback((year: number) => {
     dispatch(setDividendDisplayYear(year));
@@ -356,9 +443,42 @@ export function Dashboard() {
           <p className="header-subtitle">{t('common:appSubtitle')}</p>
         </div>
         <div className="header-right">
+          {isSaving && (
+            <span className="saving-indicator" role="status" aria-live="polite">
+              {t('auth:saving')}
+            </span>
+          )}
+
           <button className="btn btn-secondary" onClick={() => setShowFiling(true)}>
             {t('common:filingSummary', { year: selectedTaxYear })}
           </button>
+
+          {authUser && (
+            <div className="header-account" aria-label={t('auth:accountMenuLabel')}>
+              <span
+                className="header-account-name"
+                title={t('auth:signedInAs', { name: authUser.displayName })}
+              >
+                {authUser.displayName}
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost header-account-btn"
+                onClick={handleOpenChangePassword}
+                disabled={authLoading}
+              >
+                {t('auth:changePassword')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary header-account-btn"
+                onClick={handleSignOut}
+                disabled={authLoading}
+              >
+                {authLoading ? t('auth:signingOut') : t('auth:signOut')}
+              </button>
+            </div>
+          )}
 
           {/* Display Density Toggle */}
           <button
@@ -434,12 +554,20 @@ export function Dashboard() {
           onYearChange={handleDividendYearChange}
           availableYears={dividendAvailableYears}
           onDeleteRemittance={handleDeleteDividendRemittance}
-          onSetRemittanceDocRef={(dividendId, remittanceId, docRef) => dispatch(setDividendRemittanceDocRef({ dividendId, remittanceId, docRef }))}
+          onSetRemittanceDocRef={(dividendId, remittanceId, docRef) => {
+            void dispatch(setDividendRemittanceDocRefAsync({ dividendId, remittanceId, docRef }))
+              .unwrap()
+              .catch(handleMutationError);
+          }}
         />
       ) : (
         <RemittanceLog
           gains={gains}
-          onSetDocRef={(sellTradeId, remittanceId, docRef) => dispatch(setRemittanceDocRef({ sellTradeId, remittanceId, docRef }))}
+          onSetDocRef={(sellTradeId, remittanceId, docRef) => {
+            void dispatch(setRemittanceDocRefAsync({ sellTradeId, remittanceId, docRef }))
+              .unwrap()
+              .catch(handleMutationError);
+          }}
           onRecordRemit={() => setShowRemitForm(true)}
           onEditRemittance={handleEditRemittance}
           onDeleteRemittance={handleDeleteRemittance}
@@ -452,8 +580,16 @@ export function Dashboard() {
           figures={filingFigures}
           issues={filingIssues}
           locked={yearLock}
-          onLock={() => dispatch(lockYear({ year: selectedTaxYear, figures: filingFigures }))}
-          onUnlock={() => dispatch(unlockYear(selectedTaxYear))}
+          onLock={() => {
+            void dispatch(lockYearAsync({ year: selectedTaxYear, figures: filingFigures }))
+              .unwrap()
+              .catch(handleMutationError);
+          }}
+          onUnlock={() => {
+            void dispatch(unlockYearAsync(selectedTaxYear))
+              .unwrap()
+              .catch(handleMutationError);
+          }}
           onExport={handleExportFiling}
           onClose={() => setShowFiling(false)}
         />
@@ -556,6 +692,16 @@ export function Dashboard() {
           onConfirm={confirmDeleteDividend}
           onCancel={() => setDividendDeleteConfirm(null)}
           danger
+        />
+      )}
+
+      {/* Change Password Dialog */}
+      {showChangePassword && (
+        <ChangePasswordDialog
+          onSubmit={handleChangePassword}
+          onCancel={handleCloseChangePassword}
+          loading={authLoading}
+          error={authError ? formatApiError(authError, t) : null}
         />
       )}
 

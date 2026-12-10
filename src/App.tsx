@@ -1,8 +1,13 @@
+import { AuthGate } from './components/AuthGate';
 import { Dashboard } from './components/Dashboard';
 import './App.css';
 
 function App() {
-  return <Dashboard />;
+  return (
+    <AuthGate>
+      <Dashboard />
+    </AuthGate>
+  );
 }
 
 export default App;

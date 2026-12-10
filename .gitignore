@@ -115,3 +115,7 @@ Thumbs.db
 *.sln
 *.sw?
 graphify-out/
+
+# Google Apps Script deploy
+gas-deploy/index.html
+gas-deploy/.clasp.json

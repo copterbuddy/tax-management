@@ -2,12 +2,13 @@ import '@testing-library/jest-dom';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import i18next from '../i18n/index';
+import type { TradeTransaction } from '../types/trade';
 
 // ─── Seed data ──────────────────────────────────────────────────────────────
 // Written to localStorage before the store module is first imported, because
 // the trade slice builds its initial state (and taxSummaries) on import.
 
-const TRADES = [
+const TRADES: TradeTransaction[] = [
   { id: 't1', date: '2026-01-15', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 180, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0.1 },
   { id: 't2', date: '2026-03-10', symbol: 'AAPL', type: 'SELL', provider: 'Dime', quantity: 10, priceUSD: 250, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0.02, commissionRebateUSD: 0, vatUSD: 0.1 },
   { id: 't3', date: '2026-02-01', symbol: 'MSFT', type: 'BUY', provider: 'Liberator', quantity: 5, priceUSD: 400, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0.1 },
@@ -538,5 +539,200 @@ describe('display density toggle & semantic landmark', () => {
     expect(document.documentElement.getAttribute('data-density')).toBe('compact');
     expect(localStorage.getItem('tax_tracker_density')).toBe('compact');
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('authenticated account controls and wait-for-server feedback', () => {
+  afterEach(async () => {
+    const { resetApiClient } = await import('../services/apiClient');
+    const { clearStoredToken } = await import('../services/tokenStorage');
+    const { store } = await import('../store');
+    const { logoutUser } = await import('../store/authSlice');
+    resetApiClient();
+    clearStoredToken();
+    await act(async () => {
+      await store.dispatch(logoutUser());
+    });
+  });
+
+  it('shows user display name, supports Change Password dialog, and signs out', async () => {
+    const { setApiClient } = await import('../services/apiClient');
+    const { store } = await import('../store');
+    const { loginUser } = await import('../store/authSlice');
+    const authChangePassword = jest.fn().mockResolvedValue({ ok: true, data: { changed: true } });
+    const authLogout = jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } });
+
+    setApiClient({
+      call: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authSignup: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authLogin: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          token: 'tok-123',
+          expiresAt: '2099-01-01T00:00:00Z',
+          user: { userId: 'u1', email: 'alice@example.com', displayName: 'Alice Tax', role: 'USER' },
+        },
+      }),
+      authMe: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authLogout,
+      authChangePassword,
+      authResetPassword: jest.fn().mockResolvedValue({ ok: true, data: { reset: true } }),
+      bootstrapLoadAll: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          trades: TRADES,
+          remittances: [],
+          saleMetadata: [],
+          dividends: [],
+          dividendRemits: [],
+          yearLocks: {},
+        },
+      }),
+      tradesCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesImportBulk: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesClearAll: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesSetDocRef: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      saleMetaUpsert: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsImportBulk: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsClearAll: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsSetDocRef: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      yearLocksLock: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      yearLocksUnlock: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+    });
+
+    await act(async () => {
+      await store.dispatch(loginUser({ email: 'alice@example.com', password: 'password123' }));
+    });
+
+    const { container } = await renderDashboard();
+    expect(container.querySelector('.header-account-name')?.textContent).toBe('Alice Tax');
+
+    // Open Change Password dialog
+    const accountButtons = container.querySelectorAll('.header-account button');
+    expect(accountButtons).toHaveLength(2);
+    fireEvent.click(accountButtons[0]);
+
+    expect(container.querySelector('#change-current-password')).not.toBeNull();
+    fireEvent.change(container.querySelector('#change-current-password')!, {
+      target: { value: 'password123' },
+    });
+    fireEvent.change(container.querySelector('#change-new-password')!, {
+      target: { value: 'newpassword456' },
+    });
+    fireEvent.change(container.querySelector('#change-confirm-password')!, {
+      target: { value: 'newpassword456' },
+    });
+    fireEvent.click(container.querySelector('.auth-dialog button[type="submit"]')!);
+
+    await waitFor(() => {
+      expect(authChangePassword).toHaveBeenCalledWith({
+        currentPassword: 'password123',
+        newPassword: 'newpassword456',
+      });
+      expect(container.querySelector('#change-current-password')).toBeNull();
+      expect(container.querySelector('.toast-banner')?.textContent).toContain(
+        i18next.t('auth:changePasswordSuccess'),
+      );
+    });
+
+    // Click Sign Out
+    fireEvent.click(container.querySelectorAll('.header-account button')[1]);
+    await waitFor(() => {
+      expect(authLogout).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('.header-account')).toBeNull();
+    });
+  });
+
+  it('shows saving indicator while pending and error toast without mutating state on LOCK_TIMEOUT', async () => {
+    const { setApiClient } = await import('../services/apiClient');
+    const { store } = await import('../store');
+    const { hydrateTrades } = await import('../store/tradeSlice');
+
+    let resolveDelete!: (value: { ok: false; error: { code: 'LOCK_TIMEOUT'; message: string } }) => void;
+    const deletePromise = new Promise<{ ok: false; error: { code: 'LOCK_TIMEOUT'; message: string } }>(
+      resolve => {
+        resolveDelete = resolve;
+      },
+    );
+
+    setApiClient({
+      call: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authSignup: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authLogin: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authMe: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authLogout: jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } }),
+      authChangePassword: jest.fn().mockResolvedValue({ ok: true, data: { changed: true } }),
+      authResetPassword: jest.fn().mockResolvedValue({ ok: true, data: { reset: true } }),
+      bootstrapLoadAll: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesDelete: jest.fn().mockReturnValue(deletePromise),
+      tradesImportBulk: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesClearAll: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesSetDocRef: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      saleMetaUpsert: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsImportBulk: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsClearAll: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsSetDocRef: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      yearLocksLock: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      yearLocksUnlock: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+    });
+
+    await act(async () => {
+      store.dispatch(
+        hydrateTrades({
+          trades: TRADES,
+          remittances: [],
+          saleMetadata: [],
+        }),
+      );
+    });
+
+    const { container } = await renderDashboard();
+    const initialCount = store.getState().trade.trades.length;
+
+    // Trigger delete on first trade row
+    const deleteBtn = container.querySelector('tbody tr .btn-delete') as HTMLButtonElement;
+    expect(deleteBtn).not.toBeNull();
+    fireEvent.click(deleteBtn);
+    fireEvent.click(container.querySelector('.trade-form-modal .btn-danger') as HTMLButtonElement);
+
+    await waitFor(() => {
+      expect(container.querySelector('.saving-indicator')?.textContent).toBe(
+        i18next.t('auth:saving'),
+      );
+    });
+
+    await act(async () => {
+      resolveDelete({ ok: false, error: { code: 'LOCK_TIMEOUT', message: 'Busy' } });
+    });
+
+    await waitFor(() => {
+      expect(container.querySelector('.saving-indicator')).toBeNull();
+      expect(container.querySelector('.toast-banner[role="alert"]')?.textContent).toContain(
+        i18next.t('auth:errorLockTimeout'),
+      );
+    });
+
+    // Previous Redux state remained intact
+    expect(store.getState().trade.trades).toHaveLength(initialCount);
   });
 });

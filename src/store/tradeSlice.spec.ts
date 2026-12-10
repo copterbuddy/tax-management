@@ -18,7 +18,23 @@ import tradeReducer, {
   setSelectedTaxYear,
   setDisplayTaxYear,
   clearAllTrades,
+  hydrateTrades,
+  resetTradeState,
+  addTradeAsync,
+  updateTradeAsync,
+  deleteTradeAsync,
+  importTradesAsync,
+  clearAllTradesAsync,
+  addRemittanceAsync,
+  updateRemittanceAsync,
+  deleteRemittanceAsync,
+  setRemittanceDocRefAsync,
+  setReinvestedAmountAsync,
 } from './tradeSlice';
+import authReducer from './authSlice';
+import { resetApiClient, setApiClient } from '../services/apiClient';
+import { clearStoredToken, getStoredToken, setStoredToken } from '../services/tokenStorage';
+import type { ApiClient } from '../services/apiTypes';
 import type { RealizedGainResult, TradeTransaction } from '../types/trade';
 import type { TradeState } from './tradeSlice';
 
@@ -877,5 +893,139 @@ describe('tradeSlice — remittance document link', () => {
     const before = JSON.stringify(store.getState().trade.gains);
     store.dispatch(setRemittanceDocRef({ sellTradeId: 's1', remittanceId: 'nope', docRef: 'https://example.com/x' }));
     expect(JSON.stringify(store.getState().trade.gains)).toBe(before);
+  });
+});
+
+// ─── Hydration & Wait-for-Server Async Thunks ──────────────────────────────
+
+describe('tradeSlice — hydration & async persistence thunks', () => {
+  beforeEach(() => {
+    localStorageMock.clear();
+    localStorageMock.setItem.mockClear();
+    clearStoredToken();
+    resetApiClient();
+  });
+
+  afterEach(() => {
+    clearStoredToken();
+    resetApiClient();
+  });
+
+  it('hydrates trades, remittances, and saleMetadata cleanly and resets via resetTradeState', () => {
+    const store = createTestStore();
+    const buy = makeTrade({ id: 'b1', date: '2026-01-02', type: 'BUY', quantity: 10, priceUSD: 150 });
+    const sell = makeTrade({ id: 's1', date: '2026-02-13', type: 'SELL', quantity: 5, priceUSD: 200 });
+
+    store.dispatch(
+      hydrateTrades({
+        trades: [buy, sell],
+        remittances: [
+          { id: 'r1', sellTradeId: 's1', amountUSD: 200, remitDate: '2026-03-09', fxRateTHB: 33 },
+        ],
+        saleMetadata: [{ sellTradeId: 's1', reinvestedUSD: 100, note: 'Reinvested' }],
+      }),
+    );
+
+    const state = store.getState().trade;
+    expect(state.trades).toHaveLength(2);
+    expect(state.gains).toHaveLength(1);
+    expect(state.gains[0].totalRemittedUSD).toBeCloseTo(200, 2);
+    expect(state.gains[0].reinvestedUSD).toBeCloseTo(100, 2);
+    expect(state.gains[0].note).toBe('Reinvested');
+    expect(localStorageMock.setItem).not.toHaveBeenCalled();
+
+    store.dispatch(resetTradeState());
+    expect(store.getState().trade.trades).toEqual([]);
+    expect(store.getState().trade.gains).toEqual([]);
+    expect(store.getState().trade.taxSummaries).toEqual({});
+  });
+
+  it('delegates async thunks cleanly in local runtime without an injected ApiClient', async () => {
+    const store = createTestStore();
+    const buy = makeTrade({ id: 'b1', date: '2026-01-02', type: 'BUY', quantity: 10, priceUSD: 150 });
+    const sell = makeTrade({ id: 's1', date: '2026-02-13', type: 'SELL', quantity: 5, priceUSD: 200 });
+
+    await store.dispatch(addTradeAsync(buy));
+    await store.dispatch(addTradeAsync(sell));
+    await store.dispatch(
+      addRemittanceAsync({ id: 'r1', sellTradeId: 's1', amountUSD: 150, remitDate: '2026-03-01', fxRateTHB: 32 }),
+    );
+    await store.dispatch(setReinvestedAmountAsync({ sellTradeId: 's1', amountUSD: 50 }));
+    await store.dispatch(
+      setRemittanceDocRefAsync({ sellTradeId: 's1', remittanceId: 'r1', docRef: 'https://example.com/r1.pdf' }),
+    );
+    await store.dispatch(
+      updateRemittanceAsync({ id: 'r1', sellTradeId: 's1', amountUSD: 160, remitDate: '2026-03-02', fxRateTHB: 33 }),
+    );
+
+    expect(store.getState().trade.gains[0].totalRemittedUSD).toBeCloseTo(160, 2);
+    expect(store.getState().trade.gains[0].reinvestedUSD).toBeCloseTo(50, 2);
+    expect(store.getState().trade.saving).toBe(false);
+
+    await store.dispatch(deleteRemittanceAsync({ id: 'r1', sellTradeId: 's1' }));
+    expect(store.getState().trade.gains[0].remittances).toHaveLength(0);
+
+    await store.dispatch(updateTradeAsync({ ...buy, priceUSD: 140 }));
+    expect(store.getState().trade.trades[0].priceUSD).toBe(140);
+
+    await store.dispatch(importTradesAsync([buy, sell]));
+    expect(store.getState().trade.trades).toHaveLength(2);
+
+    await store.dispatch(deleteTradeAsync('s1'));
+    expect(store.getState().trade.trades).toHaveLength(1);
+
+    await store.dispatch(clearAllTradesAsync());
+    expect(store.getState().trade.trades).toEqual([]);
+  });
+
+  it('preserves previous Redux state and sets apiError when remote write fails with LOCK_TIMEOUT', async () => {
+    const mockClient = {
+      tradesCreate: jest.fn().mockResolvedValue({
+        ok: false,
+        error: { code: 'LOCK_TIMEOUT', message: 'Server busy, please retry' },
+      }),
+    } as unknown as ApiClient;
+    setApiClient(mockClient);
+
+    const store = createTestStore();
+    const buy = makeTrade({ id: 'b1' });
+    const action = await store.dispatch(addTradeAsync(buy));
+
+    expect(addTradeAsync.rejected.match(action)).toBe(true);
+    expect(store.getState().trade.trades).toEqual([]);
+    expect(store.getState().trade.saving).toBe(false);
+    expect(store.getState().trade.apiError).toEqual({
+      code: 'LOCK_TIMEOUT',
+      message: 'Server busy, please retry',
+    });
+  });
+
+  it('clears session token and resets auth + trade state when remote thunk receives UNAUTHORIZED', async () => {
+    setStoredToken('expired-token');
+    const mockClient = {
+      tradesCreate: jest.fn().mockResolvedValue({
+        ok: false,
+        error: { code: 'UNAUTHORIZED', message: 'Session expired' },
+      }),
+    } as unknown as ApiClient;
+    setApiClient(mockClient);
+
+    const store = configureStore({
+      reducer: { auth: authReducer, trade: tradeReducer },
+    });
+    store.dispatch(
+      hydrateTrades({
+        trades: [makeTrade({ id: 'existing' })],
+        remittances: [],
+        saleMetadata: [],
+      }),
+    );
+    expect(store.getState().trade.trades).toHaveLength(1);
+
+    await store.dispatch(addTradeAsync(makeTrade({ id: 'new_trade' })));
+
+    expect(getStoredToken()).toBeNull();
+    expect(store.getState().auth.status).toBe('unauthenticated');
+    expect(store.getState().trade.trades).toEqual([]);
   });
 });

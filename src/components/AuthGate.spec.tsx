@@ -1,0 +1,220 @@
+import '@testing-library/jest-dom';
+import { render, fireEvent, waitFor, act } from '@testing-library/react';
+import { configureStore } from '@reduxjs/toolkit';
+import { Provider } from 'react-redux';
+import i18next from '../i18n/index';
+import { ThemeProvider } from '../context/ThemeContext';
+import authReducer, { handleUnauthorized } from '../store/authSlice';
+import tradeReducer from '../store/tradeSlice';
+import dividendReducer from '../store/dividendSlice';
+import filingReducer from '../store/filingSlice';
+import { resetApiClient, setApiClient } from '../services/apiClient';
+import { clearStoredToken, setStoredToken } from '../services/tokenStorage';
+import type { ApiClient, AuthUser, BootstrapData } from '../services/apiTypes';
+import { AuthGate } from './AuthGate';
+
+const EMPTY_BOOTSTRAP: BootstrapData = {
+  trades: [],
+  remittances: [],
+  saleMetadata: [],
+  dividends: [],
+  dividendRemits: [],
+  yearLocks: {},
+};
+
+const TEST_USER: AuthUser = {
+  userId: 'u1',
+  email: 'alice@example.com',
+  displayName: 'Alice',
+  role: 'USER',
+};
+
+function createTestStore() {
+  return configureStore({
+    reducer: {
+      auth: authReducer,
+      trade: tradeReducer,
+      dividend: dividendReducer,
+      filing: filingReducer,
+    },
+  });
+}
+
+function createMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
+  const notImplemented = jest.fn().mockResolvedValue({ ok: true, data: {} });
+  return {
+    call: notImplemented,
+    authSignup: jest.fn().mockResolvedValue({
+      ok: true,
+      data: { token: 'tok-signup', expiresAt: '2099-01-01T00:00:00Z', user: TEST_USER },
+    }),
+    authLogin: jest.fn().mockResolvedValue({
+      ok: true,
+      data: { token: 'tok-login', expiresAt: '2099-01-01T00:00:00Z', user: TEST_USER },
+    }),
+    authMe: jest.fn().mockResolvedValue({ ok: true, data: { user: TEST_USER } }),
+    authLogout: jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } }),
+    authChangePassword: jest.fn().mockResolvedValue({ ok: true, data: { changed: true } }),
+    authResetPassword: jest.fn().mockResolvedValue({ ok: true, data: { reset: true } }),
+    bootstrapLoadAll: jest.fn().mockResolvedValue({ ok: true, data: EMPTY_BOOTSTRAP }),
+    tradesCreate: notImplemented,
+    tradesUpdate: notImplemented,
+    tradesDelete: notImplemented,
+    tradesImportBulk: notImplemented,
+    tradesClearAll: notImplemented,
+    remittancesCreate: notImplemented,
+    remittancesUpdate: notImplemented,
+    remittancesDelete: notImplemented,
+    remittancesSetDocRef: notImplemented,
+    saleMetaUpsert: notImplemented,
+    dividendsCreate: notImplemented,
+    dividendsUpdate: notImplemented,
+    dividendsDelete: notImplemented,
+    dividendsImportBulk: notImplemented,
+    dividendsClearAll: notImplemented,
+    dividendRemitsCreate: notImplemented,
+    dividendRemitsDelete: notImplemented,
+    dividendRemitsSetDocRef: notImplemented,
+    yearLocksLock: notImplemented,
+    yearLocksUnlock: notImplemented,
+    ...overrides,
+  };
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  clearStoredToken();
+  resetApiClient();
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
+});
+
+afterEach(() => {
+  resetApiClient();
+  clearStoredToken();
+});
+
+describe('AuthGate', () => {
+  it('renders children directly in local non-GAS runtime without blocking on auth', () => {
+    const mockClient = createMockApiClient();
+    setApiClient(mockClient);
+    const store = createTestStore();
+
+    const { getByTestId } = render(
+      <ThemeProvider>
+        <Provider store={store}>
+          <AuthGate forceGasRuntime={false}>
+            <div data-testid="protected-content">Dashboard Content</div>
+          </AuthGate>
+        </Provider>
+      </ThemeProvider>,
+    );
+
+    expect(getByTestId('protected-content')).toBeInTheDocument();
+    expect(mockClient.authMe).not.toHaveBeenCalled();
+  });
+
+  it('shows AuthScreen in GAS runtime when no session token is stored', async () => {
+    const mockClient = createMockApiClient();
+    setApiClient(mockClient);
+    const store = createTestStore();
+
+    const { container, queryByTestId } = render(
+      <ThemeProvider>
+        <Provider store={store}>
+          <AuthGate forceGasRuntime={true}>
+            <div data-testid="protected-content">Dashboard Content</div>
+          </AuthGate>
+        </Provider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('#auth-login-email')).not.toBeNull();
+    });
+    expect(queryByTestId('protected-content')).toBeNull();
+  });
+
+  it('shows loading state while verifying token in GAS runtime, then reveals children', async () => {
+    let resolveAuthMe!: (value: { ok: true; data: { user: AuthUser } }) => void;
+    const authMePromise = new Promise<{ ok: true; data: { user: AuthUser } }>(resolve => {
+      resolveAuthMe = resolve;
+    });
+
+    const mockClient = createMockApiClient({
+      authMe: jest.fn().mockReturnValue(authMePromise),
+    });
+    setApiClient(mockClient);
+    setStoredToken('existing-token');
+    const store = createTestStore();
+
+    const { container, queryByTestId } = render(
+      <ThemeProvider>
+        <Provider store={store}>
+          <AuthGate forceGasRuntime={true}>
+            <div data-testid="protected-content">Dashboard Content</div>
+          </AuthGate>
+        </Provider>
+      </ThemeProvider>,
+    );
+
+    expect(container.querySelector('.auth-gate-loading[role="status"]')).not.toBeNull();
+    expect(queryByTestId('protected-content')).toBeNull();
+
+    await act(async () => {
+      resolveAuthMe({ ok: true, data: { user: TEST_USER } });
+    });
+
+    await waitFor(() => {
+      expect(queryByTestId('protected-content')).toBeInTheDocument();
+    });
+    expect(mockClient.bootstrapLoadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('authenticates via AuthScreen login and returns to AuthScreen on UNAUTHORIZED', async () => {
+    const mockClient = createMockApiClient();
+    setApiClient(mockClient);
+    const store = createTestStore();
+
+    const { container, queryByTestId } = render(
+      <ThemeProvider>
+        <Provider store={store}>
+          <AuthGate forceGasRuntime={true}>
+            <div data-testid="protected-content">Dashboard Content</div>
+          </AuthGate>
+        </Provider>
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('#auth-login-email')).not.toBeNull();
+    });
+
+    fireEvent.change(container.querySelector('#auth-login-email')!, {
+      target: { value: 'alice@example.com' },
+    });
+    fireEvent.change(container.querySelector('#auth-login-password')!, {
+      target: { value: 'password123' },
+    });
+    fireEvent.click(container.querySelector('button[type="submit"]')!);
+
+    await waitFor(() => {
+      expect(queryByTestId('protected-content')).toBeInTheDocument();
+    });
+
+    // Simulate an expired session during a protected call
+    await act(async () => {
+      await store.dispatch(handleUnauthorized({ code: 'UNAUTHORIZED', message: 'Expired' }));
+    });
+
+    await waitFor(() => {
+      expect(queryByTestId('protected-content')).toBeNull();
+      expect(container.querySelector('#auth-login-email')).not.toBeNull();
+      expect(container.querySelector('.validation-error[role="alert"]')?.textContent).toBe(
+        i18next.t('auth:errorUnauthorized'),
+      );
+    });
+  });
+});
+

@@ -9,7 +9,21 @@ import dividendReducer, {
   setDividendDisplayYear,
   importDividends,
   clearAllDividends,
+  hydrateDividends,
+  resetDividendState,
+  addDividendAsync,
+  updateDividendAsync,
+  deleteDividendAsync,
+  importDividendsAsync,
+  clearAllDividendsAsync,
+  addDividendRemittanceAsync,
+  removeDividendRemittanceAsync,
+  setDividendRemittanceDocRefAsync,
 } from './dividendSlice';
+import authReducer from './authSlice';
+import { resetApiClient, setApiClient } from '../services/apiClient';
+import { clearStoredToken, getStoredToken, setStoredToken } from '../services/tokenStorage';
+import type { ApiClient } from '../services/apiTypes';
 import { STORAGE_KEYS_DIVIDEND } from '../constants';
 import { calculateWhtCredit } from '../engine/dividendEngine';
 import type { DividendRecord, DividendRemittance } from '../types/trade';
@@ -504,5 +518,135 @@ describe('dividendSlice — remittance document link', () => {
     store.dispatch(setDividendRemittanceDocRef({ dividendId: 'div_1', remittanceId: 'rem_1' }));
 
     expect(store.getState().dividend.records[0].remittances[0].docRef).toBeUndefined();
+  });
+});
+
+// ─── Hydration & Wait-for-Server Async Thunks ──────────────────────────────
+
+describe('dividendSlice — hydration & async persistence thunks', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    clearStoredToken();
+    resetApiClient();
+  });
+
+  afterEach(() => {
+    clearStoredToken();
+    resetApiClient();
+  });
+
+  it('hydrates raw dividend & remittance rows and recomputes THB and WHT credits', () => {
+    const store = createTestStore();
+    store.dispatch(
+      hydrateDividends({
+        dividends: [
+          {
+            id: 'div_1',
+            date: '2026-01-15',
+            symbol: 'AAPL',
+            country: 'US',
+            grossAmountUSD: 1000,
+            whtRate: 15,
+            whtAmountUSD: 150,
+            netAmountUSD: 850,
+            dividendFxRate: 35,
+          },
+        ],
+        dividendRemits: [
+          {
+            id: 'rem_1',
+            dividendId: 'div_1',
+            amountUSD: 500,
+            remitDate: '2026-06-01',
+            remitFxRate: 31,
+            docRef: 'https://example.com/slip.pdf',
+          },
+        ],
+      }),
+    );
+
+    const rec = store.getState().dividend.records[0];
+    expect(rec.grossAmountTHB).toBe(35000);
+    expect(rec.netAmountTHB).toBe(29750);
+    expect(rec.totalRemittedUSD).toBe(500);
+    expect(rec.remainingToRemitUSD).toBe(350);
+    expect(rec.remittances[0].remitTHB).toBe(15500);
+    expect(rec.remittances[0].reportableIncomeTHB).toBe(15500);
+    expect(rec.remittances[0].whtCreditTHB).toBeCloseTo(calculateWhtCredit(500, 850, 150, 31), 4);
+    expect(rec.remittances[0].docRef).toBe('https://example.com/slip.pdf');
+
+    store.dispatch(resetDividendState());
+    expect(store.getState().dividend.records).toEqual([]);
+  });
+
+  it('executes async dividend thunks locally without failing', async () => {
+    const store = createTestStore();
+    const div = makeDividend();
+    const rem = makeRemittance();
+
+    await store.dispatch(addDividendAsync(div));
+    await store.dispatch(addDividendRemittanceAsync(rem));
+    await store.dispatch(
+      setDividendRemittanceDocRefAsync({
+        dividendId: 'div_1',
+        remittanceId: 'rem_1',
+        docRef: 'https://example.com/wht.pdf',
+      }),
+    );
+    expect(store.getState().dividend.records[0].remittances[0].docRef).toBe(
+      'https://example.com/wht.pdf',
+    );
+
+    await store.dispatch(removeDividendRemittanceAsync({ dividendId: 'div_1', remittanceId: 'rem_1' }));
+    expect(store.getState().dividend.records[0].remittances).toHaveLength(0);
+
+    await store.dispatch(updateDividendAsync(makeDividend({ symbol: 'MSFT' })));
+    expect(store.getState().dividend.records[0].symbol).toBe('MSFT');
+
+    await store.dispatch(importDividendsAsync([makeDividend({ id: 'div_2' })]));
+    expect(store.getState().dividend.records[0].id).toBe('div_2');
+
+    await store.dispatch(deleteDividendAsync('div_2'));
+    expect(store.getState().dividend.records).toHaveLength(0);
+
+    await store.dispatch(addDividendAsync(makeDividend()));
+    await store.dispatch(clearAllDividendsAsync());
+    expect(store.getState().dividend.records).toEqual([]);
+  });
+
+  it('preserves state on LOCK_TIMEOUT and clears session on UNAUTHORIZED', async () => {
+    const mockClient = {
+      dividendsCreate: jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'LOCK_TIMEOUT', message: 'Lock timeout' },
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'UNAUTHORIZED', message: 'Expired' },
+        }),
+    } as unknown as ApiClient;
+    setApiClient(mockClient);
+
+    const store = configureStore({
+      reducer: { auth: authReducer, dividend: dividendReducer },
+    });
+    store.dispatch(
+      hydrateDividends({
+        dividends: [makeDividend({ id: 'existing' })],
+        dividendRemits: [],
+      }),
+    );
+
+    await store.dispatch(addDividendAsync(makeDividend({ id: 'new_1' })));
+    expect(store.getState().dividend.records.map((r) => r.id)).toEqual(['existing']);
+    expect(store.getState().dividend.apiError?.code).toBe('LOCK_TIMEOUT');
+
+    setStoredToken('tok_expired');
+    await store.dispatch(addDividendAsync(makeDividend({ id: 'new_2' })));
+    expect(getStoredToken()).toBeNull();
+    expect(store.getState().auth.status).toBe('unauthenticated');
+    expect(store.getState().dividend.records).toEqual([]);
   });
 });

@@ -12,10 +12,12 @@ import thCommon from './locales/th/common.json';
 import thTrade from './locales/th/trade.json';
 import thRemittance from './locales/th/remittance.json';
 import thDividend from './locales/th/dividend.json';
+import thAuth from './locales/th/auth.json';
 import enCommon from './locales/en/common.json';
 import enTrade from './locales/en/trade.json';
 import enRemittance from './locales/en/remittance.json';
 import enDividend from './locales/en/dividend.json';
+import enAuth from './locales/en/auth.json';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -25,8 +27,8 @@ export const FALLBACK_LANG: SupportedLang = 'th';
 // ─── Resources ─────────────────────────────────────────────────────────────
 
 const resources = {
-  th: { common: thCommon, trade: thTrade, remittance: thRemittance, dividend: thDividend },
-  en: { common: enCommon, trade: enTrade, remittance: enRemittance, dividend: enDividend },
+  th: { common: thCommon, trade: thTrade, remittance: thRemittance, dividend: thDividend, auth: thAuth },
+  en: { common: enCommon, trade: enTrade, remittance: enRemittance, dividend: enDividend, auth: enAuth },
 } as const;
 
 // ─── Language Detection ────────────────────────────────────────────────────
@@ -47,7 +49,7 @@ i18next.use(initReactI18next).init({
   resources,
   lng: detectLanguage(),
   fallbackLng: FALLBACK_LANG,
-  ns: ['common', 'trade', 'remittance', 'dividend'],
+  ns: ['common', 'trade', 'remittance', 'dividend', 'auth'],
   defaultNS: 'common',
   interpolation: {
     escapeValue: false, // React already escapes
@@ -62,6 +64,28 @@ export function persistLanguage(lang: SupportedLang): void {
     localStorage.setItem(STORAGE_KEYS.LANGUAGE, lang);
   } catch {
     // Silently fail — app still works
+  }
+}
+
+export function formatApiError(
+  error: { code?: string; message?: string } | null | undefined,
+  t: (key: string) => string,
+): string {
+  switch (error?.code) {
+    case 'UNAUTHORIZED':
+      return t('auth:errorUnauthorized');
+    case 'CONFLICT':
+      return t('auth:errorConflict');
+    case 'NOT_FOUND':
+      return t('auth:errorNotFound');
+    case 'FORBIDDEN':
+      return t('auth:errorForbidden');
+    case 'LOCK_TIMEOUT':
+      return t('auth:errorLockTimeout');
+    case 'VALIDATION_ERROR':
+      return t('auth:errorValidation');
+    default:
+      return t('auth:errorGeneric');
   }
 }
 

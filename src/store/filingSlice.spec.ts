@@ -1,6 +1,18 @@
+import { configureStore } from '@reduxjs/toolkit';
 import { STORAGE_KEYS_YEAR_LOCKS } from '../constants';
 import type { FilingFigures } from '../engine/filingSummary';
-import reducer, { lockYear, unlockYear } from './filingSlice';
+import reducer, {
+  hydrateLocks,
+  lockYear,
+  lockYearAsync,
+  resetFilingState,
+  unlockYear,
+  unlockYearAsync,
+} from './filingSlice';
+import authReducer from './authSlice';
+import { resetApiClient, setApiClient } from '../services/apiClient';
+import { clearStoredToken, getStoredToken, setStoredToken } from '../services/tokenStorage';
+import type { ApiClient } from '../services/apiTypes';
 
 const figures: FilingFigures = {
   year: 2026,
@@ -51,5 +63,61 @@ describe('filingSlice', () => {
       const state = fresh.default(undefined, { type: '@@INIT' });
       expect(state.locks[2026].figures.totalAssessableTHB).toBeCloseTo(10974.19, 2);
     });
+  });
+
+  it('hydrates and resets locks via hydrateLocks and resetFilingState', () => {
+    let state = reducer(
+      undefined,
+      hydrateLocks({
+        2026: { lockedAt: '2026-12-31T00:00:00.000Z', figures },
+      }),
+    );
+    expect(state.locks[2026].figures).toEqual(figures);
+
+    state = reducer(state, resetFilingState());
+    expect(state.locks).toEqual({});
+  });
+
+  it('supports lockYearAsync and unlockYearAsync locally and handles remote errors / UNAUTHORIZED', async () => {
+    resetApiClient();
+    const localStore = configureStore({ reducer: { filing: reducer } });
+    await localStore.dispatch(lockYearAsync({ year: 2026, figures }));
+    expect(localStore.getState().filing.locks[2026].figures).toEqual(figures);
+
+    await localStore.dispatch(unlockYearAsync(2026));
+    expect(localStore.getState().filing.locks[2026]).toBeUndefined();
+
+    const mockClient = {
+      yearLocksLock: jest.fn().mockResolvedValue({
+        ok: false,
+        error: { code: 'LOCK_TIMEOUT', message: 'Busy' },
+      }),
+      yearLocksUnlock: jest.fn().mockResolvedValue({
+        ok: false,
+        error: { code: 'UNAUTHORIZED', message: 'Expired' },
+      }),
+    } as unknown as ApiClient;
+    setApiClient(mockClient);
+    setStoredToken('tok_123');
+
+    const remoteStore = configureStore({
+      reducer: { auth: authReducer, filing: reducer },
+    });
+    remoteStore.dispatch(
+      hydrateLocks({ 2025: { lockedAt: '2025-12-31T00:00:00.000Z', figures } }),
+    );
+
+    await remoteStore.dispatch(lockYearAsync({ year: 2026, figures }));
+    expect(remoteStore.getState().filing.locks[2026]).toBeUndefined();
+    expect(remoteStore.getState().filing.locks[2025]).toBeDefined();
+    expect(remoteStore.getState().filing.apiError?.code).toBe('LOCK_TIMEOUT');
+
+    await remoteStore.dispatch(unlockYearAsync(2025));
+    expect(getStoredToken()).toBeNull();
+    expect(remoteStore.getState().auth.status).toBe('unauthenticated');
+    expect(remoteStore.getState().filing.locks).toEqual({});
+
+    resetApiClient();
+    clearStoredToken();
   });
 });

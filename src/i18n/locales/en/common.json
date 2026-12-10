@@ -109,5 +109,14 @@
   "syncErrorReason": "Reason: {{reason}}",
   "syncErrorCascadedTitle": "Related queued items also cancelled:",
   "syncErrorRetry": "Retry saving",
-  "syncUnsavedExpired": "Session expired with {{count}} unsaved change(s). Please sign in again."
+  "syncUnsavedExpired": "Session expired with {{count}} unsaved change(s). Please sign in again.",
+  "openMenu": "Open menu",
+  "mobileMenuTitle": "Menu & Settings",
+  "preferencesSection": "Preferences",
+  "accountSection": "Account",
+  "themeLabel": "Theme",
+  "densityLabel": "Density",
+  "densityComfortable": "Comfortable",
+  "densityCompact": "Compact",
+  "filingSummaryShort": "Filing {{year}}"
 }

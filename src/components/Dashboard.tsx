@@ -53,11 +53,12 @@ import { DividendTab } from './DividendTab';
 import { DividendForm } from './DividendForm';
 import { DividendRemitForm } from './DividendRemitForm';
 import { ChangePasswordDialog, type ChangePasswordInput } from './ChangePasswordDialog';
-import { IconMoon, IconSliders, IconSun } from './Icons';
+import { IconMenu, IconMoon, IconReceipt, IconSliders, IconSun } from './Icons';
 import { Toast, type ToastNotice } from './Toast';
 import { DeployBadge } from './DeployBadge';
 import { SyncStatusBadge } from './SyncStatusBadge';
 import { SyncErrorDialog } from './SyncErrorDialog';
+import { MobileHeaderSheet } from './MobileHeaderSheet';
 
 export function Dashboard() {
   const dispatch = useAppDispatch();
@@ -87,6 +88,7 @@ export function Dashboard() {
   const syncErrorQueue = useAppSelector(selectSyncErrorQueue);
 
   const [showFiling, setShowFiling] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showRemitForm, setShowRemitForm] = useState(false);
@@ -125,6 +127,16 @@ export function Dashboard() {
       void dispatch(logoutUser());
     });
   }, [dispatch]);
+
+  const handleMobileChangePassword = useCallback(() => {
+    setShowMobileMenu(false);
+    handleOpenChangePassword();
+  }, [handleOpenChangePassword]);
+
+  const handleMobileSignOut = useCallback(() => {
+    setShowMobileMenu(false);
+    handleSignOut();
+  }, [handleSignOut]);
 
   useEffect(() => {
     if (pendingCount === 0 && !bulkBusy) return;
@@ -520,78 +532,101 @@ export function Dashboard() {
             errorCount={syncErrorQueue.length}
           />
 
-          <button className="btn btn-secondary" onClick={() => setShowFiling(true)}>
-            {t('common:filingSummary', { year: selectedTaxYear })}
-          </button>
-
-          {authUser && (
-            <div className="header-account" aria-label={t('auth:accountMenuLabel')}>
-              <span
-                className="header-account-name"
-                title={t('auth:signedInAs', { name: authUser.displayName })}
-              >
-                {authUser.displayName}
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost header-account-btn"
-                onClick={handleOpenChangePassword}
-                disabled={authLoading}
-              >
-                {t('auth:changePassword')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary header-account-btn"
-                onClick={handleSignOut}
-                disabled={authLoading}
-              >
-                {authLoading ? t('auth:signingOut') : t('auth:signOut')}
-              </button>
-            </div>
-          )}
-
-          {/* Display Density Toggle */}
           <button
             type="button"
-            className="theme-toggle density-toggle"
-            onClick={toggleDensity}
-            aria-pressed={density === 'compact'}
-            title={density === 'comfortable' ? t('common:switchToCompact') : t('common:switchToComfortable')}
-            aria-label={density === 'comfortable' ? t('common:switchToCompact') : t('common:switchToComfortable')}
+            className="btn btn-secondary filing-summary-btn"
+            onClick={() => setShowFiling(true)}
           >
-            <IconSliders size={17} />
+            <IconReceipt size={16} />
+            <span className="filing-label-full">
+              {t('common:filingSummary', { year: selectedTaxYear })}
+            </span>
+            <span className="filing-label-short">
+              {t('common:filingSummaryShort', { year: selectedTaxYear })}
+            </span>
           </button>
 
-          {/* Theme Toggle */}
-          <button
-            className="theme-toggle"
-            onClick={toggleTheme}
-            title={theme === 'light' ? t('common:switchToDark') : t('common:switchToLight')}
-            aria-label={theme === 'light' ? t('common:switchToDark') : t('common:switchToLight')}
-          >
-            {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
-          </button>
+          <div className="header-secondary-controls">
+            {authUser && (
+              <div className="header-account" aria-label={t('auth:accountMenuLabel')}>
+                <span
+                  className="header-account-name"
+                  title={t('auth:signedInAs', { name: authUser.displayName })}
+                >
+                  {authUser.displayName}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost header-account-btn"
+                  onClick={handleOpenChangePassword}
+                  disabled={authLoading}
+                >
+                  {t('auth:changePassword')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary header-account-btn"
+                  onClick={handleSignOut}
+                  disabled={authLoading}
+                >
+                  {authLoading ? t('auth:signingOut') : t('auth:signOut')}
+                </button>
+              </div>
+            )}
 
-          {/* Language Switcher */}
-          <div className="lang-switcher">
+            {/* Display Density Toggle */}
             <button
-              className={`lang-btn${currentLang === 'th' ? ' active' : ''}`}
-              onClick={() => handleLangSwitch('th')}
-              title={t('common:thaiLabel')}
+              type="button"
+              className="theme-toggle density-toggle"
+              onClick={toggleDensity}
+              aria-pressed={density === 'compact'}
+              title={density === 'comfortable' ? t('common:switchToCompact') : t('common:switchToComfortable')}
+              aria-label={density === 'comfortable' ? t('common:switchToCompact') : t('common:switchToComfortable')}
             >
-              TH
+              <IconSliders size={17} />
             </button>
+
+            {/* Theme Toggle */}
             <button
-              className={`lang-btn${currentLang === 'en' ? ' active' : ''}`}
-              onClick={() => handleLangSwitch('en')}
-              title={t('common:englishLabel')}
+              className="theme-toggle"
+              onClick={toggleTheme}
+              title={theme === 'light' ? t('common:switchToDark') : t('common:switchToLight')}
+              aria-label={theme === 'light' ? t('common:switchToDark') : t('common:switchToLight')}
             >
-              EN
+              {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
             </button>
+
+            {/* Language Switcher */}
+            <div className="lang-switcher">
+              <button
+                className={`lang-btn${currentLang === 'th' ? ' active' : ''}`}
+                onClick={() => handleLangSwitch('th')}
+                title={t('common:thaiLabel')}
+              >
+                TH
+              </button>
+              <button
+                className={`lang-btn${currentLang === 'en' ? ' active' : ''}`}
+                onClick={() => handleLangSwitch('en')}
+                title={t('common:englishLabel')}
+              >
+                EN
+              </button>
+            </div>
+
+            <DeployBadge />
           </div>
 
-          <DeployBadge />
+          <button
+            type="button"
+            className="theme-toggle header-menu-btn"
+            onClick={() => setShowMobileMenu(true)}
+            aria-label={t('common:openMenu')}
+            aria-haspopup="dialog"
+            aria-expanded={showMobileMenu}
+          >
+            <IconMenu size={18} />
+          </button>
         </div>
       </header>
 
@@ -799,6 +834,23 @@ export function Dashboard() {
           onConfirm={confirmDeleteDividend}
           onCancel={() => setDividendDeleteConfirm(null)}
           danger
+        />
+      )}
+
+      {/* Mobile Header Bottom Sheet */}
+      {showMobileMenu && (
+        <MobileHeaderSheet
+          authUser={authUser}
+          authLoading={authLoading}
+          theme={theme}
+          density={density}
+          currentLang={currentLang}
+          onToggleTheme={toggleTheme}
+          onToggleDensity={toggleDensity}
+          onLangChange={handleLangSwitch}
+          onChangePassword={handleMobileChangePassword}
+          onSignOut={handleMobileSignOut}
+          onClose={() => setShowMobileMenu(false)}
         />
       )}
 

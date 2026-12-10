@@ -95,21 +95,21 @@ export class GasCacheProvider implements CacheProvider {
 
 export class GasSheetStore implements SheetStore {
   private spreadsheet: GasSpreadsheet | null = null;
-  private readonly config: ConfigProvider;
   private readonly explicitSpreadsheetId?: string;
 
-  constructor(config: ConfigProvider = new GasConfigProvider(), spreadsheetId?: string) {
-    this.config = config;
+  constructor(_config: ConfigProvider = new GasConfigProvider(), spreadsheetId?: string) {
     this.explicitSpreadsheetId = spreadsheetId;
   }
 
   private getSpreadsheet(): GasSpreadsheet {
     if (this.spreadsheet) return this.spreadsheet;
-    const sheetId = this.explicitSpreadsheetId ?? this.config.getProperty('SHEET_ID');
+    const sheetId =
+      this.explicitSpreadsheetId ??
+      (typeof __GAS_SHEET_ID__ !== 'undefined' ? __GAS_SHEET_ID__ : '');
     if (!sheetId || !sheetId.trim()) {
       throw new ApiError(
         'INTERNAL_ERROR',
-        'Spreadsheet ID is not configured. Set SHEET_ID in Script Properties.',
+        'Spreadsheet ID is not configured at build time (GAS_SHEET_ID).',
       );
     }
     this.spreadsheet = SpreadsheetApp.openById(sheetId.trim());

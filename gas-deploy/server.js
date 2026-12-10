@@ -2032,17 +2032,15 @@ var __GasBackend = (function(exports) {
 		}
 	};
 	var GasSheetStore = class {
-		constructor(config = new GasConfigProvider(), spreadsheetId) {
+		constructor(_config = new GasConfigProvider(), spreadsheetId) {
 			_defineProperty(this, "spreadsheet", null);
-			_defineProperty(this, "config", void 0);
 			_defineProperty(this, "explicitSpreadsheetId", void 0);
-			this.config = config;
 			this.explicitSpreadsheetId = spreadsheetId;
 		}
 		getSpreadsheet() {
 			if (this.spreadsheet) return this.spreadsheet;
-			const sheetId = this.explicitSpreadsheetId ?? this.config.getProperty("SHEET_ID");
-			if (!sheetId || !sheetId.trim()) throw new ApiError("INTERNAL_ERROR", "Spreadsheet ID is not configured. Set SHEET_ID in Script Properties.");
+			const sheetId = this.explicitSpreadsheetId ?? "1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw";
+			if (!sheetId || !sheetId.trim()) throw new ApiError("INTERNAL_ERROR", "Spreadsheet ID is not configured at build time (GAS_SHEET_ID).");
 			this.spreadsheet = SpreadsheetApp.openById(sheetId.trim());
 			return this.spreadsheet;
 		}

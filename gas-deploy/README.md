@@ -11,33 +11,65 @@ This directory contains the deployable Google Apps Script (GAS) bundle:
 
 The backend uses one private Google Spreadsheet owned by the script deployer (**never share the Sheet with end users**). Row-level authorization isolates each signed-up user via `user_id`.
 
-| Environment | Spreadsheet ID (`SHEET_ID`) |
-| --- | --- |
-| **Test** | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
-| **Production** | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
+| Environment | Branch | Spreadsheet ID (`GAS_SHEET_ID`) |
+| --- | --- | --- |
+| **Test / Dev** (`/dev` HEAD) | `dev` | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
+| **Production** (`/exec` Web App) | `main` | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
 
-## 1. Configure Script Properties
+> **Note:** `GAS_SHEET_ID` is injected at build time into `gas-deploy/server.js` via `vite.gas.config.ts` (with no fallback to `ScriptProperties`). This keeps `/dev` and `/exec` isolated on a single Apps Script project.
+
+## 1. Automated Deployment (GitHub Actions CI/CD)
+
+Pushes to `dev` and `main` trigger [`.github/workflows/deploy-gas.yml`](../.github/workflows/deploy-gas.yml):
+
+1. **`verify` job**: Runs `npm ci`, `npm test`, `npm run lint`, and `npm run build`.
+2. **`deploy-dev` job** (`dev` branch): Injects `DEV_SHEET_ID`, builds the GAS bundle, and runs `clasp push --force` to update the `/dev` HEAD endpoint (without updating `/exec`).
+3. **`deploy-prd` job** (`main` branch): Injects `PRD_SHEET_ID`, builds the GAS bundle, runs `clasp push --force`, and runs `clasp deploy -i "$GAS_DEPLOYMENT_ID"` to publish a new version to `/exec`.
+
+### Required GitHub Secrets & Variables
+
+Configure these in **GitHub Repository → Settings → Secrets and variables → Actions**:
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `CLASPRC_JSON` | **Secret** | Full contents of `~/.clasprc.json` from a local `clasp login` session. |
+| `DEV_SHEET_ID` | Secret or Variable | Google Spreadsheet ID for the `dev` environment (`/dev` HEAD). |
+| `PRD_SHEET_ID` | Secret or Variable | Google Spreadsheet ID for the `main` production environment (`/exec`). |
+| `GAS_SCRIPT_ID` | Secret or Variable | Apps Script project ID (same `scriptId` as `gas-deploy/.clasp.json`). |
+| `GAS_DEPLOYMENT_ID` | Secret or Variable | Existing Web App deployment ID (`-i` target for `clasp deploy` on `main`). |
+
+### Refreshing `CLASPRC_JSON`
+
+If your GCP OAuth consent screen is in **Testing** mode, the refresh token in `~/.clasprc.json` expires every **7 days** (or you can publish the OAuth app in Google Cloud Console to avoid weekly expiry). To refresh `CLASPRC_JSON`:
+
+```bash
+npx @google/clasp login
+cat ~/.clasprc.json
+```
+
+Copy the updated JSON output into the `CLASPRC_JSON` GitHub Actions secret.
+
+## 2. Configure Script Properties
 
 In the Apps Script Editor, go to **Project Settings → Script Properties** and add:
 
 | Property | Value | Notes |
 | --- | --- | --- |
-| `SHEET_ID` | `<Spreadsheet ID from table above>` | Required. Private central Google Sheet ID. |
 | `PASSWORD_RESET_MODE` | `DIRECT` | Dev phase default. Switch to `EMAIL_OTP` before production launch with real users. |
 
-## 2. Build Frontend & Backend Bundles
+## 3. Manual Build & Push (Local)
 
-From the repository root, run:
+From the repository root, pass `GAS_SHEET_ID` explicitly when building locally:
 
 ```bash
-npm run build:gas
+GAS_SHEET_ID=<Spreadsheet ID from table above> npm run build:gas
 ```
 
 This command:
 1. Builds `dist/index.html` with `vite-plugin-singlefile` and copies it to `gas-deploy/index.html`.
-2. Compiles `gas-backend/src/index.ts` to `gas-deploy/server.js` and verifies top-level `doGet()`, `api(req)`, and `setupSheets()` declarations.
+2. Compiles `gas-backend/src/index.ts` to `gas-deploy/server.js` (embedding `GAS_SHEET_ID`) and verifies top-level `doGet()`, `api(req)`, and `setupSheets()` declarations.
 
-## 3. Push to Google Apps Script (`clasp`)
+Then push from `gas-deploy/`:
 
 ```bash
 cd gas-deploy

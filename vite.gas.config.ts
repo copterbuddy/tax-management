@@ -52,8 +52,16 @@ function gasDeploySyncPlugin(): Plugin {
   };
 }
 
+const gasSheetId = (process.env.GAS_SHEET_ID ?? '').trim();
+if (process.env.CI === 'true' && !gasSheetId) {
+  throw new Error('GAS_SHEET_ID environment variable is required when CI=true.');
+}
+
 export default defineConfig({
   publicDir: false,
+  define: {
+    __GAS_SHEET_ID__: JSON.stringify(gasSheetId),
+  },
   build: {
     outDir: 'gas-deploy',
     emptyOutDir: false,

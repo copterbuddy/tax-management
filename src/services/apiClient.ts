@@ -258,7 +258,7 @@ export class GasApiClient extends BaseApiClient {
         runner
           .withSuccessHandler((raw: unknown) => {
             const normalized = normalizeGasResponse<TData>(raw);
-            if (!normalized.ok) {
+            if ('error' in normalized) {
               console.error('[GasApiClient]', action, normalized.error);
             }
             resolve(normalized);

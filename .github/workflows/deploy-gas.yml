@@ -1,0 +1,153 @@
+name: Deploy GAS
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+
+concurrency:
+  group: gas-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Build web app
+        run: npm run build
+
+  deploy-dev:
+    needs: verify
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    env:
+      GAS_SHEET_ID: ${{ secrets.DEV_SHEET_ID || vars.DEV_SHEET_ID }}
+      GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+    steps:
+      - name: Preflight validation
+        run: |
+          if [ -z "$GAS_SHEET_ID" ]; then
+            echo "::error::DEV_SHEET_ID is required (set in GitHub Secrets or Variables)."
+            exit 1
+          fi
+          if [ -z "$GAS_SCRIPT_ID" ]; then
+            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Secrets or Variables)."
+            exit 1
+          fi
+          if [ -z "$CLASPRC_JSON" ]; then
+            echo "::error::CLASPRC_JSON is required (set in GitHub Secrets)."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build GAS bundle
+        run: npm run build:gas
+
+      - name: Configure clasp credentials and project
+        run: |
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          chmod 600 ~/.clasprc.json
+          node -e '
+            const fs = require("fs");
+            const path = "gas-deploy/.clasp.json";
+            const cfg = JSON.parse(fs.readFileSync(path, "utf8"));
+            cfg.scriptId = process.env.GAS_SCRIPT_ID;
+            fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
+          '
+
+      - name: Push GAS HEAD (/dev)
+        working-directory: gas-deploy
+        run: npx @google/clasp push --force
+
+  deploy-prd:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GAS_SHEET_ID: ${{ secrets.PRD_SHEET_ID || vars.PRD_SHEET_ID }}
+      GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
+      GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID || vars.GAS_DEPLOYMENT_ID }}
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+    steps:
+      - name: Preflight validation
+        run: |
+          if [ -z "$GAS_SHEET_ID" ]; then
+            echo "::error::PRD_SHEET_ID is required (set in GitHub Secrets or Variables)."
+            exit 1
+          fi
+          if [ -z "$GAS_SCRIPT_ID" ]; then
+            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Secrets or Variables)."
+            exit 1
+          fi
+          if [ -z "$GAS_DEPLOYMENT_ID" ]; then
+            echo "::error::GAS_DEPLOYMENT_ID is required (set in GitHub Secrets or Variables)."
+            exit 1
+          fi
+          if [ -z "$CLASPRC_JSON" ]; then
+            echo "::error::CLASPRC_JSON is required (set in GitHub Secrets)."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build GAS bundle
+        run: npm run build:gas
+
+      - name: Configure clasp credentials and project
+        run: |
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          chmod 600 ~/.clasprc.json
+          node -e '
+            const fs = require("fs");
+            const path = "gas-deploy/.clasp.json";
+            const cfg = JSON.parse(fs.readFileSync(path, "utf8"));
+            cfg.scriptId = process.env.GAS_SCRIPT_ID;
+            fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
+          '
+
+      - name: Push and deploy GAS production (/exec)
+        working-directory: gas-deploy
+        run: |
+          npx @google/clasp push --force
+          npx @google/clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "PRD deploy ($GITHUB_SHA)"

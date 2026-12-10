@@ -1,4 +1,5 @@
 import {
+  GasSheetStore,
   InMemorySheetStore,
   InMemoryLockProvider,
   InMemoryCacheProvider,
@@ -115,5 +116,77 @@ describe('sheetRepo (InMemorySheetStore, LockProvider, CacheProvider)', () => {
     const cfg = new InMemoryConfigProvider({ SHEET_ID: 'abc123' });
     expect(cfg.getProperty('SHEET_ID')).toBe('abc123');
     expect(cfg.getProperty('MISSING')).toBeNull();
+  });
+});
+
+describe('GasSheetStore build-time __GAS_SHEET_ID__ resolution', () => {
+  const g = globalThis as Record<string, unknown>;
+  const origSheetId = g.__GAS_SHEET_ID__;
+  const origSpreadsheetApp = g.SpreadsheetApp;
+
+  afterEach(() => {
+    if (origSheetId === undefined) {
+      delete g.__GAS_SHEET_ID__;
+    } else {
+      g.__GAS_SHEET_ID__ = origSheetId;
+    }
+    if (origSpreadsheetApp === undefined) {
+      delete g.SpreadsheetApp;
+    } else {
+      g.SpreadsheetApp = origSpreadsheetApp;
+    }
+  });
+
+  it('throws ApiError(INTERNAL_ERROR) when __GAS_SHEET_ID__ is missing even if SHEET_ID is in ConfigProvider', () => {
+    delete g.__GAS_SHEET_ID__;
+    const cfg = new InMemoryConfigProvider({ SHEET_ID: 'legacy-script-prop-id' });
+    const store = new GasSheetStore(cfg);
+
+    let caught: unknown;
+    try {
+      store.setupSheets();
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).code).toBe('INTERNAL_ERROR');
+    expect((caught as ApiError).message).toContain('GAS_SHEET_ID');
+  });
+
+  it('throws ApiError(INTERNAL_ERROR) when __GAS_SHEET_ID__ is empty/whitespace even if SHEET_ID is in ConfigProvider', () => {
+    g.__GAS_SHEET_ID__ = '   ';
+    const cfg = new InMemoryConfigProvider({ SHEET_ID: 'legacy-script-prop-id' });
+    const store = new GasSheetStore(cfg);
+
+    let caught: unknown;
+    try {
+      store.readAllRows(SHEET_NAMES.USERS);
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).code).toBe('INTERNAL_ERROR');
+  });
+
+  it('opens spreadsheet using build-time __GAS_SHEET_ID__ when set', () => {
+    g.__GAS_SHEET_ID__ = 'injected-sheet-id';
+    const openById = jest.fn().mockReturnValue({
+      getSheetByName: () => ({
+        getLastRow: () => 1,
+      }),
+      insertSheet: jest.fn(),
+      getSpreadsheetTimeZone: () => 'Asia/Taipei',
+    });
+    g.SpreadsheetApp = { openById };
+
+    const cfg = new InMemoryConfigProvider({ SHEET_ID: 'ignored-script-prop-id' });
+    const store = new GasSheetStore(cfg);
+    const rows = store.readAllRows(SHEET_NAMES.USERS);
+
+    expect(rows).toEqual([]);
+    expect(openById).toHaveBeenCalledTimes(1);
+    expect(openById).toHaveBeenCalledWith('injected-sheet-id');
   });
 });

@@ -104,4 +104,5 @@ declare global {
   const HtmlService: GasHtmlServiceStatic;
   const Utilities: GasUtilitiesStatic;
   const Session: GasSessionStatic;
+  const __GAS_SHEET_ID__: string | undefined;
 }

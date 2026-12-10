@@ -13,8 +13,8 @@ The backend uses one private Google Spreadsheet owned by the script deployer (**
 
 | Environment | Spreadsheet ID (`SHEET_ID`) |
 | --- | --- |
-| **Dev (`tax-management-dev`)** | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
-| **Production (`tax-management-prd`)** | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
+| **Test** | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
+| **Production** | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
 
 ## 1. Configure Script Properties
 

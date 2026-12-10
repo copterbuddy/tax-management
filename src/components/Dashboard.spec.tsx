@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import '@testing-library/jest-dom';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
@@ -753,5 +755,261 @@ describe('authenticated account controls and wait-for-server feedback', () => {
     const badge = container.querySelector('.dashboard-header .header-right .deploy-badge');
     expect(badge).not.toBeNull();
     expect(badge!.textContent).toContain('LOCAL');
+  });
+});
+
+// ─── Requirement: Mobile compact header & MobileHeaderSheet ─────────────────
+
+describe('mobile compact header and MobileHeaderSheet', () => {
+  beforeEach(() => {
+    localStorage.removeItem('theme');
+    localStorage.removeItem('tax_tracker_density');
+  });
+
+  afterEach(async () => {
+    const { resetApiClient } = await import('../services/apiClient');
+    const { clearStoredToken } = await import('../services/tokenStorage');
+    const { store } = await import('../store');
+    const { logoutUser } = await import('../store/authSlice');
+    resetApiClient();
+    clearStoredToken();
+    await act(async () => {
+      await store.dispatch(logoutUser());
+    });
+  });
+
+  async function loginAsAlice(authLogout = jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } })) {
+    const { setApiClient } = await import('../services/apiClient');
+    const { store } = await import('../store');
+    const { loginUser } = await import('../store/authSlice');
+
+    setApiClient({
+      call: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authSignup: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authLogin: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          token: 'tok-mobile',
+          expiresAt: '2099-01-01T00:00:00Z',
+          user: { userId: 'u1', email: 'alice@example.com', displayName: 'Alice Tax', role: 'USER' },
+        },
+      }),
+      authMe: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      authLogout,
+      authChangePassword: jest.fn().mockResolvedValue({ ok: true, data: { changed: true } }),
+      authResetPassword: jest.fn().mockResolvedValue({ ok: true, data: { reset: true } }),
+      bootstrapLoadAll: jest.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          trades: TRADES,
+          remittances: [],
+          saleMetadata: [],
+          dividends: [],
+          dividendRemits: [],
+          yearLocks: {},
+        },
+      }),
+      tradesCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesImportBulk: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      tradesClearAll: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      remittancesSetDocRef: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      saleMetaUpsert: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsUpdate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsImportBulk: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendsClearAll: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsDelete: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      dividendRemitsSetDocRef: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      yearLocksLock: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+      yearLocksUnlock: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+    });
+
+    await act(async () => {
+      await store.dispatch(loginUser({ email: 'alice@example.com', password: 'password123' }));
+    });
+  }
+
+  it('opens MobileHeaderSheet via .header-menu-btn and displays preferences, account actions, and DeployBadge', async () => {
+    await loginAsAlice();
+    const { container } = await renderDashboard();
+
+    const menuBtn = container.querySelector('.header-menu-btn') as HTMLButtonElement;
+    expect(menuBtn).not.toBeNull();
+    expect(menuBtn).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('.mobile-header-sheet')).toBeNull();
+
+    // Secondary controls are wrapped in .header-secondary-controls and filing button has full + short spans
+    expect(container.querySelector('.header-right .header-secondary-controls')).not.toBeNull();
+    expect(container.querySelector('.filing-summary-btn .filing-label-full')).not.toBeNull();
+    expect(container.querySelector('.filing-summary-btn .filing-label-short')).not.toBeNull();
+
+    fireEvent.click(menuBtn);
+
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
+    const overlay = container.querySelector('.modal-overlay.mobile-sheet-overlay');
+    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveAttribute('role', 'dialog');
+    expect(overlay).toHaveAttribute('aria-modal', 'true');
+    const titleId = overlay!.getAttribute('aria-labelledby');
+    expect(titleId).toBeTruthy();
+    expect(container.querySelector(`#${CSS.escape(titleId!)}`)?.textContent).toBe('Alice Tax');
+
+    const sheet = container.querySelector('.mobile-header-sheet')!;
+    expect(sheet).not.toBeNull();
+    expect(sheet.textContent).toContain(i18next.t('common:themeLabel'));
+    expect(sheet.textContent).toContain(i18next.t('common:langLabel'));
+    expect(sheet.textContent).toContain(i18next.t('common:densityLabel'));
+    expect(sheet.textContent).toContain(i18next.t('auth:changePassword'));
+    expect(sheet.textContent).toContain(i18next.t('auth:signOut'));
+
+    const footerBadge = sheet.querySelector('.mobile-sheet-footer .deploy-badge');
+    expect(footerBadge).not.toBeNull();
+    expect(footerBadge!.textContent).toContain('LOCAL');
+  });
+
+  it('triggers Theme, Language, and Density toggles from MobileHeaderSheet', async () => {
+    const { container } = await renderDashboard();
+    fireEvent.click(container.querySelector('.header-menu-btn') as HTMLButtonElement);
+
+    const sheet = container.querySelector('.mobile-header-sheet')!;
+    // Signed-out fallback title & no account section
+    expect(sheet.querySelector('.mobile-sheet-title')?.textContent).toBe(
+      i18next.t('common:mobileMenuTitle'),
+    );
+    expect(sheet.querySelector('.mobile-sheet-account-actions')).toBeNull();
+
+    // Theme toggle
+    const initialTheme = document.documentElement.getAttribute('data-theme');
+    const targetThemeLabel =
+      initialTheme === 'dark' ? i18next.t('common:themeLight') : i18next.t('common:themeDark');
+    const themeBtn = Array.from(sheet.querySelectorAll('.mobile-sheet-seg-btn')).find(
+      b => b.textContent?.includes(targetThemeLabel),
+    ) as HTMLButtonElement;
+    expect(themeBtn).toBeDefined();
+    fireEvent.click(themeBtn);
+    expect(document.documentElement.getAttribute('data-theme')).toBe(
+      initialTheme === 'dark' ? 'light' : 'dark',
+    );
+
+    // Language toggle (TH -> EN)
+    const enBtn = Array.from(sheet.querySelectorAll('.mobile-sheet-seg-btn')).find(
+      b => b.textContent?.trim() === 'EN',
+    ) as HTMLButtonElement;
+    expect(enBtn).toBeDefined();
+    await act(async () => {
+      fireEvent.click(enBtn);
+    });
+    expect(i18next.language).toBe('en');
+
+    // Density toggle (comfortable -> compact)
+    expect(document.documentElement.getAttribute('data-density')).toBe('comfortable');
+    const compactBtn = Array.from(sheet.querySelectorAll('.mobile-sheet-seg-btn')).find(
+      b => b.textContent?.trim() === i18next.t('common:densityCompact'),
+    ) as HTMLButtonElement;
+    expect(compactBtn).toBeDefined();
+    fireEvent.click(compactBtn);
+    expect(document.documentElement.getAttribute('data-density')).toBe('compact');
+  });
+
+  it('closes MobileHeaderSheet and opens ChangePasswordDialog when Change Password is clicked, and signs out when Sign Out is clicked', async () => {
+    const authLogout = jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } });
+    await loginAsAlice(authLogout);
+    const { container } = await renderDashboard();
+
+    const menuBtn = container.querySelector('.header-menu-btn') as HTMLButtonElement;
+    fireEvent.click(menuBtn);
+
+    const actionButtons = container.querySelectorAll('.mobile-sheet-account-actions button');
+    expect(actionButtons).toHaveLength(2);
+
+    // Click Change Password -> closes sheet & opens ChangePasswordDialog
+    fireEvent.click(actionButtons[0]);
+    expect(container.querySelector('.mobile-header-sheet')).toBeNull();
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('#change-current-password')).not.toBeNull();
+
+    // Close ChangePasswordDialog, reopen MobileHeaderSheet, click Sign Out
+    fireEvent.click(container.querySelector('.auth-dialog .btn-close') as HTMLButtonElement);
+    expect(container.querySelector('#change-current-password')).toBeNull();
+
+    fireEvent.click(menuBtn);
+    const signOutBtn = container.querySelectorAll('.mobile-sheet-account-actions button')[1];
+    fireEvent.click(signOutBtn);
+
+    await waitFor(() => {
+      expect(container.querySelector('.mobile-header-sheet')).toBeNull();
+      expect(authLogout).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('dismisses MobileHeaderSheet via close button, backdrop click, and Escape key while updating aria-expanded', async () => {
+    const { container } = await renderDashboard();
+    const menuBtn = container.querySelector('.header-menu-btn') as HTMLButtonElement;
+
+    // 1. Dismiss via close button
+    fireEvent.click(menuBtn);
+    expect(container.querySelector('.mobile-header-sheet')).not.toBeNull();
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
+    // Clicking inside the sheet body does not dismiss it
+    fireEvent.click(container.querySelector('.mobile-header-sheet')!);
+    expect(container.querySelector('.mobile-header-sheet')).not.toBeNull();
+
+    fireEvent.click(container.querySelector('.mobile-sheet-header .btn-close') as HTMLButtonElement);
+    expect(container.querySelector('.mobile-header-sheet')).toBeNull();
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // 2. Dismiss via backdrop click
+    fireEvent.click(menuBtn);
+    expect(container.querySelector('.mobile-header-sheet')).not.toBeNull();
+    fireEvent.click(container.querySelector('.mobile-sheet-overlay')!);
+    expect(container.querySelector('.mobile-header-sheet')).toBeNull();
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // 3. Dismiss via Escape key
+    fireEvent.click(menuBtn);
+    expect(container.querySelector('.mobile-header-sheet')).not.toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(container.querySelector('.mobile-header-sheet')).toBeNull();
+    expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('enforces single-row non-sticky mobile header CSS and hides secondary controls and subtitle under @media (max-width: 639px)', () => {
+    const indexCss = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+    const appCss = fs.readFileSync(path.resolve(__dirname, '../App.css'), 'utf8');
+
+    // Neither stylesheet makes .dashboard-header sticky or fixed
+    expect(appCss).not.toMatch(/position\s*:\s*(sticky|fixed)/i);
+    expect(indexCss).not.toMatch(/\.dashboard-header\s*\{[^}]*position\s*:\s*(sticky|fixed)/i);
+
+    // Desktop: .header-menu-btn is hidden and declared after .theme-toggle so display: none wins
+    const themeToggleIdx = indexCss.indexOf('.theme-toggle {');
+    const desktopMenuBtnIdx = indexCss.indexOf('.header-menu-btn {');
+    expect(themeToggleIdx).toBeGreaterThan(-1);
+    expect(desktopMenuBtnIdx).toBeGreaterThan(themeToggleIdx);
+    expect(indexCss).toMatch(/\.header-menu-btn\s*\{[^}]*display\s*:\s*none/);
+
+    // Extract the main @media (max-width: 639px) block containing .dashboard-header
+    const mobileBlockMatch = indexCss.match(
+      /@media\s*\(max-width:\s*639px\)\s*\{[\s\S]*?\.dashboard-header\s*\{[\s\S]*?\n\}/,
+    );
+    expect(mobileBlockMatch).not.toBeNull();
+    const mobileBlock = mobileBlockMatch![0];
+
+    expect(mobileBlock).toMatch(
+      /\.dashboard-header\s*\{[^}]*flex-direction\s*:\s*row[^}]*flex-wrap\s*:\s*nowrap/,
+    );
+    expect(mobileBlock).toMatch(/\.header-subtitle\s*\{[^}]*display\s*:\s*none/);
+    expect(mobileBlock).toMatch(/\.header-secondary-controls\s*\{[^}]*display\s*:\s*none/);
+    expect(mobileBlock).toMatch(/\.filing-label-full\s*\{[^}]*display\s*:\s*none/);
+    expect(mobileBlock).toMatch(/\.filing-label-short\s*\{[^}]*display\s*:\s*inline/);
+    expect(mobileBlock).toMatch(/\.header-menu-btn\s*\{[^}]*display\s*:\s*inline-flex/);
   });
 });

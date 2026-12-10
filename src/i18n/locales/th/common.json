@@ -109,5 +109,14 @@
   "syncErrorReason": "สาเหตุ: {{reason}}",
   "syncErrorCascadedTitle": "รายการที่เกี่ยวข้องซึ่งถูกยกเลิกไปด้วย:",
   "syncErrorRetry": "ลองบันทึกอีกครั้ง",
-  "syncUnsavedExpired": "เซสชันหมดอายุ มี {{count}} รายการที่ยังไม่ได้บันทึก กรุณาเข้าสู่ระบบใหม่"
+  "syncUnsavedExpired": "เซสชันหมดอายุ มี {{count}} รายการที่ยังไม่ได้บันทึก กรุณาเข้าสู่ระบบใหม่",
+  "openMenu": "เปิดเมนู",
+  "mobileMenuTitle": "เมนูและการตั้งค่า",
+  "preferencesSection": "การตั้งค่า",
+  "accountSection": "บัญชีผู้ใช้",
+  "themeLabel": "ธีม",
+  "densityLabel": "ความหนาแน่น",
+  "densityComfortable": "สบายตา",
+  "densityCompact": "กะทัดรัด",
+  "filingSummaryShort": "สรุป {{year}}"
 }

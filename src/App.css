@@ -1,9 +1,9 @@
 /* App-level styles — most styles now live in index.css (design system).
    Add page-specific overrides here if needed. */
 
-/* Mobile header spacing — kept in normal flow so multi-row controls do not block mobile scrolling */
+/* Mobile header spacing — kept in normal flow so compact header does not block mobile scrolling */
 @media (max-width: 639px) {
   .dashboard-header {
-    padding: var(--space-3) 0;
+    padding: var(--space-2) 0;
   }
 }

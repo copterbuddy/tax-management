@@ -4,7 +4,7 @@
 
 Defines automated GitHub Actions verification and branch-aware Google Apps Script deployment for `dev` (`/dev` HEAD) and `main` (`/exec` production) with fail-fast environment validation.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Quality gates run before any GAS deployment
 
@@ -17,11 +17,11 @@ Every push to `dev` or `main` SHALL execute `npm ci`, `npm test`, `npm run lint`
 
 ### Requirement: Missing required GitHub configuration fails the pipeline before build or push
 
-Before building the GAS bundle or invoking `clasp`, the pipeline SHALL verify that `CLASPRC_JSON`, `GAS_SCRIPT_ID`, and the branch's target Sheet ID (`DEV_SHEET_ID` on `dev`, `PRD_SHEET_ID` on `main`), plus `GAS_DEPLOYMENT_ID` on `main`, are non-empty. In CI builds, the GAS bundler SHALL also fail if `GAS_SHEET_ID` is empty.
+Before building the GAS bundle or invoking `clasp`, the pipeline SHALL verify that secret `CLASPRC_JSON` and repository variables `GAS_SCRIPT_ID` and the branch's target Sheet ID (`DEV_SHEET_ID` on `dev`, `PRD_SHEET_ID` on `main`), plus `GAS_DEPLOYMENT_ID` on `main`, are non-empty. In CI builds, the GAS bundler SHALL also fail if `GAS_SHEET_ID` is empty.
 
 #### Scenario: Missing DEV_SHEET_ID fails dev deployment before clasp push
 
-- **WHEN** a push to `dev` runs and `DEV_SHEET_ID` is unset or empty in GitHub Secrets/Variables
+- **WHEN** a push to `dev` runs and `DEV_SHEET_ID` is unset or empty in GitHub Repository Variables
 - **THEN** the `deploy-dev` job exits non-zero during preflight validation and never executes `clasp push`
 
 #### Scenario: Missing PRD_SHEET_ID or GAS_DEPLOYMENT_ID fails production deployment

@@ -29,11 +29,12 @@ The user operates a single Google Apps Script project (`1_rJ8NQ...`) serving bot
 - **Jobs:**
   1. `verify`: `npm ci` -> `npm test` -> `npm run lint` -> `npm run build`.
   2. `deploy-dev` (`needs: verify`, `if: github.ref == 'refs/heads/dev'`):
-     - Reads `DEV_SHEET_ID` from `${{ secrets.DEV_SHEET_ID || vars.DEV_SHEET_ID }}`, `GAS_SCRIPT_ID` from `${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}`, and `CLASPRC_JSON` from `${{ secrets.CLASPRC_JSON }}`.
+     - Reads `DEV_SHEET_ID` and `GAS_SCRIPT_ID` from GitHub Repository Variables (`vars.DEV_SHEET_ID`, `vars.GAS_SCRIPT_ID`), and `CLASPRC_JSON` from GitHub Repository Secrets (`secrets.CLASPRC_JSON`).
      - Preflight check fails immediately if any is empty.
      - Runs `npm run build:gas` with `GAS_SHEET_ID`, writes `~/.clasprc.json` and `gas-deploy/.clasp.json`, and runs `npx @google/clasp push --force`.
   3. `deploy-prd` (`needs: verify`, `if: github.ref == 'refs/heads/main'`):
-     - Same preflight check for `PRD_SHEET_ID`, `GAS_SCRIPT_ID`, `GAS_DEPLOYMENT_ID`, and `CLASPRC_JSON`.
+     - Reads `PRD_SHEET_ID`, `GAS_SCRIPT_ID`, and `GAS_DEPLOYMENT_ID` from GitHub Repository Variables (`vars.*`), and `CLASPRC_JSON` from GitHub Repository Secrets (`secrets.CLASPRC_JSON`).
+     - Same preflight check before running build or clasp.
      - Runs `npm run build:gas` with `GAS_SHEET_ID`, writes `~/.clasprc.json` and `gas-deploy/.clasp.json`, runs `npx @google/clasp push --force`, and runs `npx @google/clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "PRD deploy ($GITHUB_SHA)"`.
 
 ### D3. No Dockerfile Needed

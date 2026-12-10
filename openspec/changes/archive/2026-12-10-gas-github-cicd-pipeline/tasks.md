@@ -11,7 +11,7 @@
 
 ## 3. Documentation, Branch Setup & Verification
 
-- [x] 3.1 Update `gas-deploy/README.md` with GitHub Actions setup instructions (`DEV_SHEET_ID`, `PRD_SHEET_ID`, `GAS_SCRIPT_ID`, `GAS_DEPLOYMENT_ID`, `CLASPRC_JSON`) and remove the obsolete `ScriptProperties.SHEET_ID` step
+- [x] 3.1 Update `gas-deploy/README.md` with GitHub Actions setup instructions separating Repository Secrets (`CLASPRC_JSON`) and Repository Variables (`DEV_SHEET_ID`, `PRD_SHEET_ID`, `GAS_SCRIPT_ID`, `GAS_DEPLOYMENT_ID`) and remove the obsolete `ScriptProperties.SHEET_ID` step
 - [x] 3.2 Run `npm test`, `npm run lint`, `npm run build`, and `GAS_SHEET_ID=1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw npm run build:gas` to verify all tests, types, and bundles pass cleanly
 
 ## Workflow follow-up

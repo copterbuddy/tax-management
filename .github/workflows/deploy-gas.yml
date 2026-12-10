@@ -40,22 +40,22 @@ jobs:
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     env:
-      GAS_SHEET_ID: ${{ secrets.DEV_SHEET_ID || vars.DEV_SHEET_ID }}
-      GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
+      GAS_SHEET_ID: ${{ vars.DEV_SHEET_ID }}
+      GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
     steps:
       - name: Preflight validation
         run: |
           if [ -z "$GAS_SHEET_ID" ]; then
-            echo "::error::DEV_SHEET_ID is required (set in GitHub Secrets or Variables)."
+            echo "::error::DEV_SHEET_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$GAS_SCRIPT_ID" ]; then
-            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Secrets or Variables)."
+            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$CLASPRC_JSON" ]; then
-            echo "::error::CLASPRC_JSON is required (set in GitHub Secrets)."
+            echo "::error::CLASPRC_JSON is required (set in GitHub Repository Secrets)."
             exit 1
           fi
 
@@ -95,27 +95,27 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      GAS_SHEET_ID: ${{ secrets.PRD_SHEET_ID || vars.PRD_SHEET_ID }}
-      GAS_SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID || vars.GAS_SCRIPT_ID }}
-      GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID || vars.GAS_DEPLOYMENT_ID }}
+      GAS_SHEET_ID: ${{ vars.PRD_SHEET_ID }}
+      GAS_SCRIPT_ID: ${{ vars.GAS_SCRIPT_ID }}
+      GAS_DEPLOYMENT_ID: ${{ vars.GAS_DEPLOYMENT_ID }}
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
     steps:
       - name: Preflight validation
         run: |
           if [ -z "$GAS_SHEET_ID" ]; then
-            echo "::error::PRD_SHEET_ID is required (set in GitHub Secrets or Variables)."
+            echo "::error::PRD_SHEET_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$GAS_SCRIPT_ID" ]; then
-            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Secrets or Variables)."
+            echo "::error::GAS_SCRIPT_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$GAS_DEPLOYMENT_ID" ]; then
-            echo "::error::GAS_DEPLOYMENT_ID is required (set in GitHub Secrets or Variables)."
+            echo "::error::GAS_DEPLOYMENT_ID is required (set in GitHub Repository Variables)."
             exit 1
           fi
           if [ -z "$CLASPRC_JSON" ]; then
-            echo "::error::CLASPRC_JSON is required (set in GitHub Secrets)."
+            echo "::error::CLASPRC_JSON is required (set in GitHub Repository Secrets)."
             exit 1
           fi
 

@@ -13,8 +13,8 @@ The backend uses one private Google Spreadsheet owned by the script deployer (**
 
 | Environment | Branch | Spreadsheet ID (`GAS_SHEET_ID`) |
 | --- | --- | --- |
-| **Test / Dev** (`/dev` HEAD) | `dev` | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
-| **Production** (`/exec` Web App) | `main` | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
+| **Dev (`tax-management-dev`)** (`/dev` HEAD) | `dev` | `1jMMOBgnoPOLXYKTAay-Phnshp7l-y1u-SL1L3ig4RUw` |
+| **Production (`tax-management-prd`)** (`/exec` Web App) | `main` | `12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ` |
 
 > **Note:** `GAS_SHEET_ID` is injected at build time into `gas-deploy/server.js` via `vite.gas.config.ts` (with no fallback to `ScriptProperties`). This keeps `/dev` and `/exec` isolated on a single Apps Script project.
 
@@ -32,11 +32,11 @@ Configure these in **GitHub Repository → Settings → Secrets and variables �
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `CLASPRC_JSON` | **Secret** | Full contents of `~/.clasprc.json` from a local `clasp login` session. |
-| `DEV_SHEET_ID` | Secret or Variable | Google Spreadsheet ID for the `dev` environment (`/dev` HEAD). |
-| `PRD_SHEET_ID` | Secret or Variable | Google Spreadsheet ID for the `main` production environment (`/exec`). |
-| `GAS_SCRIPT_ID` | Secret or Variable | Apps Script project ID (same `scriptId` as `gas-deploy/.clasp.json`). |
-| `GAS_DEPLOYMENT_ID` | Secret or Variable | Existing Web App deployment ID (`-i` target for `clasp deploy` on `main`). |
+| `CLASPRC_JSON` | **Repository Secret** | Full contents of `~/.clasprc.json` from a local `clasp login` session. |
+| `DEV_SHEET_ID` | **Repository Variable** | Google Spreadsheet ID for `tax-management-dev` (`/dev` HEAD). |
+| `PRD_SHEET_ID` | **Repository Variable** | Google Spreadsheet ID for `tax-management-prd` (`/exec`). |
+| `GAS_SCRIPT_ID` | **Repository Variable** | Apps Script project ID (same `scriptId` as `gas-deploy/.clasp.json`). |
+| `GAS_DEPLOYMENT_ID` | **Repository Variable** | Existing Web App deployment ID (`-i` target for `clasp deploy` on `main`). |
 
 ### Refreshing `CLASPRC_JSON`
 

@@ -81,7 +81,9 @@ jobs:
           node -e '
             const fs = require("fs");
             const path = "gas-deploy/.clasp.json";
-            const cfg = JSON.parse(fs.readFileSync(path, "utf8"));
+            const cfg = fs.existsSync(path)
+              ? JSON.parse(fs.readFileSync(path, "utf8"))
+              : { rootDir: "", scriptExtensions: [".js", ".gs"], htmlExtensions: [".html"], jsonExtensions: [".json"] };
             cfg.scriptId = process.env.GAS_SCRIPT_ID;
             fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
           '
@@ -141,7 +143,9 @@ jobs:
           node -e '
             const fs = require("fs");
             const path = "gas-deploy/.clasp.json";
-            const cfg = JSON.parse(fs.readFileSync(path, "utf8"));
+            const cfg = fs.existsSync(path)
+              ? JSON.parse(fs.readFileSync(path, "utf8"))
+              : { rootDir: "", scriptExtensions: [".js", ".gs"], htmlExtensions: [".html"], jsonExtensions: [".json"] };
             cfg.scriptId = process.env.GAS_SCRIPT_ID;
             fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
           '

@@ -8,7 +8,7 @@ Captures the implemented architectural boundaries, component and state conventio
 
 ### Requirement: Calculation engines remain pure and framework-agnostic
 
-Modules under `src/engine/` (`fifoEngine.ts`, `dividendEngine.ts`, `filingSummary.ts`, `taxBrackets.ts`, `taxEstimate.ts`) SHALL contain pure functions with no imports from React, Redux, or browser DOM/storage APIs, so every tax and gain calculation can be unit-tested in isolation.
+Modules under `src/engine/` (`fifoEngine.ts`, `dividendEngine.ts`, `filingSummary.ts`) SHALL contain pure functions with no imports from React, Redux, or browser DOM/storage APIs, so every assessable-income and filing-summary calculation can be unit-tested in isolation.
 
 #### Scenario: Engine modules import only domain types, constants, and sibling engines
 

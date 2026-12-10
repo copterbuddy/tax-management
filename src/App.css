@@ -1,13 +1,9 @@
 /* App-level styles — most styles now live in index.css (design system).
    Add page-specific overrides here if needed. */
 
-/* Sticky header on mobile */
+/* Mobile header spacing — kept in normal flow so multi-row controls do not block mobile scrolling */
 @media (max-width: 639px) {
   .dashboard-header {
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    background: var(--color-bg);
     padding: var(--space-3) 0;
   }
 }

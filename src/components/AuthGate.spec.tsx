@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import '@testing-library/jest-dom';
 import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import { configureStore } from '@reduxjs/toolkit';
@@ -81,10 +83,17 @@ function createMockApiClient(overrides: Partial<ApiClient> = {}): ApiClient {
   };
 }
 
+const originalScrollTo = window.scrollTo;
+
 beforeEach(async () => {
   localStorage.clear();
   clearStoredToken();
   resetApiClient();
+  Object.defineProperty(window, 'scrollTo', {
+    configurable: true,
+    writable: true,
+    value: jest.fn(),
+  });
   await act(async () => {
     await i18next.changeLanguage('en');
   });
@@ -93,6 +102,11 @@ beforeEach(async () => {
 afterEach(() => {
   resetApiClient();
   clearStoredToken();
+  Object.defineProperty(window, 'scrollTo', {
+    configurable: true,
+    writable: true,
+    value: originalScrollTo,
+  });
 });
 
 describe('AuthGate', () => {
@@ -216,5 +230,85 @@ describe('AuthGate', () => {
       );
     });
   });
+
+  it('blurs active input and resets scroll position upon transitioning to authenticated', async () => {
+    const mockClient = createMockApiClient();
+    setApiClient(mockClient);
+    const store = createTestStore();
+
+    const scrollToSpy = jest.fn();
+    const originalScrollTo = window.scrollTo;
+    Object.defineProperty(window, 'scrollTo', {
+      configurable: true,
+      writable: true,
+      value: scrollToSpy,
+    });
+
+    try {
+      const { container, queryByTestId } = render(
+        <ThemeProvider>
+          <Provider store={store}>
+            <AuthGate forceGasRuntime={true}>
+              <div data-testid="protected-content">Dashboard Content</div>
+            </AuthGate>
+          </Provider>
+        </ThemeProvider>,
+      );
+
+      await waitFor(() => {
+        expect(container.querySelector('#auth-login-email')).not.toBeNull();
+      });
+
+      const emailInput = container.querySelector('#auth-login-email') as HTMLInputElement;
+      const passwordInput = container.querySelector('#auth-login-password') as HTMLInputElement;
+
+      fireEvent.change(emailInput, { target: { value: 'alice@example.com' } });
+      fireEvent.change(passwordInput, { target: { value: 'password123' } });
+
+      // Simulate focused password input with mobile keyboard open and scrolled viewport
+      passwordInput.focus();
+      expect(document.activeElement).toBe(passwordInput);
+      const blurSpy = jest.spyOn(passwordInput, 'blur');
+
+      document.body.scrollTop = 240;
+      document.documentElement.scrollTop = 240;
+
+      fireEvent.submit(container.querySelector('form.auth-form')!);
+
+      await waitFor(() => {
+        expect(queryByTestId('protected-content')).toBeInTheDocument();
+      });
+
+      expect(blurSpy).toHaveBeenCalled();
+      expect(document.body.scrollTop).toBe(0);
+      expect(document.documentElement.scrollTop).toBe(0);
+      expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
+    } finally {
+      Object.defineProperty(window, 'scrollTo', {
+        configurable: true,
+        writable: true,
+        value: originalScrollTo,
+      });
+    }
+  });
 });
+
+describe('Mobile post-login scroll stylesheet safeguards', () => {
+  const appCss = fs.readFileSync(path.resolve(__dirname, '../App.css'), 'utf8');
+  const indexCss = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+
+  it('does not make .dashboard-header sticky or fixed on mobile', () => {
+    expect(appCss).not.toMatch(/position\s*:\s*(sticky|fixed)/i);
+    expect(indexCss).not.toMatch(/\.dashboard-header\s*\{[^}]*position\s*:\s*(sticky|fixed)/i);
+  });
+
+  it('configures html, body, and #root as an iframe-safe vertical scroll container', () => {
+    expect(indexCss).toMatch(/html\s*\{[^}]*height\s*:\s*100%[^}]*overflow\s*:\s*hidden/);
+    expect(indexCss).toMatch(
+      /body\s*\{[^}]*height\s*:\s*100%[^}]*overflow-y\s*:\s*auto[^}]*-webkit-overflow-scrolling\s*:\s*touch[^}]*overscroll-behavior-y\s*:\s*contain/,
+    );
+    expect(indexCss).toMatch(/#root\s*\{[^}]*min-height\s*:\s*100%/);
+  });
+});
+
 

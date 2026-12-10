@@ -124,8 +124,11 @@ context: |
     onto desktop (this has bitten the repo before; see CLAUDE.md bug log).
   - Pure components: data and handlers arrive as props. Redux is read in
     Dashboard.tsx and passed down.
-  - Tests: *.spec.ts sits next to the module it covers. Pure engine functions are
-    tested directly; slices are tested through configureStore.
+  - Tests (TDD): Follow Test-Driven Development (Red → Green → Refactor). Write
+    failing `*.spec.ts(x)` tests before writing production code, implement the
+    minimum code to pass, then refactor with tests green. `*.spec.ts` sits next
+    to the module it covers. Pure engine functions are tested directly; slices
+    are tested through configureStore.
 
   ## Quality Gates
 
@@ -165,13 +168,14 @@ context: |
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  tasks:
+    - Order implementation tasks using Test-Driven Development (TDD) — for each
+      behavior, calculation, slice action, validation schema, or bug fix, list
+      writing the failing `*.spec.ts(x)` test before implementing the production
+      code, followed by verification (`npm test`) and refactoring.
+    - Every task group that changes logic or UI behavior must include explicit
+      test cases (happy path, edge cases, and relevant tax/validation rules).
 
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.
@@ -200,3 +204,11 @@ operations:
         anything else. Run graphify extract . --code-only, then graphify
         cluster-only . --no-label. Do not start reading source files because the
         graph is absent.
+      - Follow Test-Driven Development (TDD) strictly (Red → Green → Refactor).
+        For every new feature, calculation, slice reducer, validation rule, or
+        bug fix, write failing `*.spec.ts(x)` tests first and run `npm test` to
+        confirm the failure before editing production code.
+      - Implement the minimal production code needed to make the failing tests
+        pass, then refactor while keeping `npm test` and `npm run lint` green.
+        Never mark an implementation task done without automated tests covering
+        the new or changed behavior.

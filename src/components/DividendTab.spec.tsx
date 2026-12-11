@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import i18next from '../i18n/index';
 import { DividendTab } from './DividendTab';
 import type { DividendRecord } from '../types/trade';
@@ -52,6 +52,7 @@ const baseProps = {
   availableYears: [2026, 2025],
   onDeleteRemittance: () => {},
   onSetRemittanceDocRef: () => {},
+  pendingEntityKeys: [] as string[],
 };
 
 function renderTab(dividends: DividendRecord[], over: Partial<typeof baseProps> = {}) {
@@ -210,3 +211,138 @@ describe('DividendTab layout balance & stacked WHT cell', () => {
     expect(container.querySelector('.empty-icon-badge svg[aria-hidden="true"]')).not.toBeNull();
   });
 });
+
+describe('DividendTab mobile parity, sync guards, unremitted rows & displayYear totals', () => {
+  it('renders remittance history inside mobile card when toggling the history button and supports doc-ref and delete actions', () => {
+    const onDeleteRemittance = jest.fn();
+    const onSetRemittanceDocRef = jest.fn();
+    const { container } = renderTab([record()], { onDeleteRemittance, onSetRemittanceDocRef });
+
+    const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
+    expect(mobileCard).not.toBeNull();
+    expect(mobileCard.querySelector('.mobile-remittance-history')).toBeNull();
+
+    const toggleBtn = within(mobileCard).getByRole('button', { name: /ประวัติการนำเข้า/ });
+    fireEvent.click(toggleBtn);
+
+    const history = mobileCard.querySelector('.mobile-remittance-history') as HTMLElement;
+    expect(history).not.toBeNull();
+    expect(history.textContent).toContain('2026-03-15');
+    expect(history.textContent).toContain('$102.00');
+    expect(history.textContent).toContain('34.40');
+    expect(history.textContent).toContain('฿3,508.80');
+    expect(history.textContent).toContain('฿619.20');
+
+    // Doc-ref button opens DocRefDialog
+    const docBtn = within(history).getByRole('button', { name: i18next.t('remittance:docAttach') });
+    fireEvent.click(docBtn);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: i18next.t('common:cancel') }));
+
+    // Delete remittance button opens confirmation dialog and triggers callback
+    const deleteBtn = within(history).getByRole('button', { name: i18next.t('common:delete') });
+    fireEvent.click(deleteBtn);
+    const confirmModal = container.querySelector('.trade-form-overlay') as HTMLElement;
+    expect(confirmModal).not.toBeNull();
+    fireEvent.click(within(confirmModal).getByRole('button', { name: i18next.t('common:delete') }));
+    expect(onDeleteRemittance).toHaveBeenCalledWith('d1', 'dr1');
+  });
+
+  it('disables actions and shows syncing pill on mobile cards and expanded remittance history when pending', () => {
+    const unremitted = record({
+      id: 'd-unremit',
+      totalRemittedUSD: 0,
+      remainingToRemitUSD: 102,
+      remittances: [],
+    });
+    const remitted = record({ id: 'd-remit' });
+
+    const { container } = renderTab([unremitted, remitted], {
+      pendingEntityKeys: ['dividend:d-unremit', 'dividendRemit:dr1'],
+    });
+
+    const cards = container.querySelectorAll('.trade-cards .trade-card');
+    const unremittedCard = cards[0] as HTMLElement;
+    expect(unremittedCard.querySelector('.row-sync-pill')).toHaveTextContent(i18next.t('common:rowSyncing'));
+    expect(within(unremittedCard).getByRole('button', { name: i18next.t('dividend:remitBtn') })).toBeDisabled();
+    expect(within(unremittedCard).getByRole('button', { name: i18next.t('common:edit') })).toBeDisabled();
+    expect(within(unremittedCard).getByRole('button', { name: i18next.t('common:delete') })).toBeDisabled();
+
+    // Expand remitted record on desktop and verify remittance-level pending disables history buttons
+    const desktopRows = container.querySelectorAll('.trade-table tbody tr.trade-row');
+    fireEvent.click(desktopRows[1]);
+    const historyRow = container.querySelector('.remittance-history-row') as HTMLElement;
+    expect(within(historyRow).getByRole('button', { name: i18next.t('remittance:docAttach') })).toBeDisabled();
+    expect(within(historyRow).getByRole('button', { name: i18next.t('common:delete') })).toBeDisabled();
+
+    // And inside mobile card history
+    const remittedCard = cards[1] as HTMLElement;
+    const mobileHistory = remittedCard.querySelector('.mobile-remittance-history') as HTMLElement;
+    expect(within(mobileHistory).getByRole('button', { name: i18next.t('remittance:docAttach') })).toBeDisabled();
+    expect(within(mobileHistory).getByRole('button', { name: i18next.t('common:delete') })).toBeDisabled();
+  });
+
+  it('does not expand unremitted dividend rows on desktop and hides the chevron', () => {
+    const unremitted = record({
+      id: 'd-empty',
+      totalRemittedUSD: 0,
+      remainingToRemitUSD: 102,
+      remittances: [],
+    });
+    const { container } = renderTab([unremitted]);
+
+    const row = container.querySelector('.trade-table tbody tr.trade-row') as HTMLElement;
+    expect(row.classList.contains('trade-row-clickable')).toBe(false);
+    expect(row.querySelector('.dividend-expand-indicator')).toBeNull();
+
+    fireEvent.click(row);
+    expect(container.querySelector('.remittance-history-row')).toBeNull();
+  });
+
+  it('scopes row and mobile card reportable THB and WHT credit to displayYear for cross-year partial remittances', () => {
+    const crossYear = record({
+      id: 'd-cross',
+      date: '2025-11-10',
+      totalRemittedUSD: 102,
+      remainingToRemitUSD: 0,
+      remittances: [
+        { id: 'r-2025', dividendId: 'd-cross', amountUSD: 40, remitDate: '2025-12-01', remitFxRate: 34, remitTHB: 1360, reportableIncomeTHB: 1360, whtCreditTHB: 240 },
+        { id: 'r-2026', dividendId: 'd-cross', amountUSD: 62, remitDate: '2026-02-15', remitFxRate: 35, remitTHB: 2170, reportableIncomeTHB: 2170, whtCreditTHB: 382.94 },
+      ],
+    });
+    const { container } = renderTab([crossYear], { displayYear: 2026 });
+
+    const desktopRow = container.querySelector('.trade-table tbody tr.trade-row') as HTMLElement;
+    expect(desktopRow.textContent).toContain('฿2,170.00');
+    expect(desktopRow.textContent).toContain('฿382.94');
+    expect(desktopRow.textContent).not.toContain('฿3,530.00');
+
+    const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
+    expect(mobileCard.textContent).toContain('฿2,170.00');
+    expect(mobileCard.textContent).toContain('฿382.94');
+    expect(mobileCard.textContent).not.toContain('฿3,530.00');
+  });
+
+  it('delegates dividend delete directly to onDelete on desktop and mobile without rendering a duplicate ConfirmDialog', () => {
+    const onDelete = jest.fn();
+    const unremitted = record({
+      id: 'd-del',
+      totalRemittedUSD: 0,
+      remainingToRemitUSD: 102,
+      remittances: [],
+    });
+    const { container } = renderTab([unremitted], { onDelete });
+
+    const desktopRow = container.querySelector('.trade-table tbody tr.trade-row') as HTMLElement;
+    fireEvent.click(within(desktopRow).getByRole('button', { name: i18next.t('common:delete') }));
+    expect(container.querySelector('.trade-form-overlay')).toBeNull();
+    expect(onDelete).toHaveBeenCalledWith('d-del');
+
+    onDelete.mockClear();
+    const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
+    fireEvent.click(within(mobileCard).getByRole('button', { name: i18next.t('common:delete') }));
+    expect(container.querySelector('.trade-form-overlay')).toBeNull();
+    expect(onDelete).toHaveBeenCalledWith('d-del');
+  });
+});
+

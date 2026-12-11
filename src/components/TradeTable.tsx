@@ -467,6 +467,66 @@ export function TradeTable({
                         </div>
                       </>
                     )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost mobile-expand-btn"
+                      aria-expanded={expandedId === trade.id}
+                      onClick={() => setExpandedId(expandedId === trade.id ? null : trade.id)}
+                      style={{ marginTop: '8px', width: '100%' }}
+                    >
+                      {expandedId === trade.id ? '▼ ' : '▶ '}
+                      {t('trade:mobileDetails')}
+                    </button>
+                    {expandedId === trade.id && (
+                      <div className="mobile-trade-detail">
+                        <div className="trade-card-row">
+                          <span className="card-label">
+                            {trade.grossAmountUSD !== undefined ? t('trade:detailGrossSlip') : t('trade:detailGrossDerived')}
+                          </span>
+                          <span className={`card-value ${fallbackNote ? 'value-fallback' : ''}`}>
+                            ${(trade.grossAmountUSD ?? trade.quantity * trade.priceUSD).toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="trade-card-row">
+                          <span className="card-label">{t('trade:formFee')}</span>
+                          <span className="card-value">${(trade.commissionUSD ?? 0).toFixed(2)}</span>
+                        </div>
+                        <div className="trade-card-row">
+                          <span className="card-label">{t('trade:formVat')}</span>
+                          <span className="card-value">${(trade.vatUSD ?? 0).toFixed(2)}</span>
+                        </div>
+                        <div className="trade-card-row">
+                          <span className="card-label">{t('trade:formExchangeFee')}</span>
+                          <span className="card-value">${(trade.exchangeFeeUSD ?? 0).toFixed(2)}</span>
+                        </div>
+                        {(trade.type === 'SELL' || (trade.tafFeeUSD ?? 0) > 0) && (
+                          <div className="trade-card-row">
+                            <span className="card-label">{t('trade:formTafFee')}</span>
+                            <span className="card-value">${(trade.tafFeeUSD ?? 0).toFixed(2)}</span>
+                          </div>
+                        )}
+                        {(trade.commissionRebateUSD ?? 0) > 0 && (
+                          <div className="trade-card-row">
+                            <span className="card-label">{t('trade:formRebate')}</span>
+                            <span className="card-value">-${(trade.commissionRebateUSD ?? 0).toFixed(2)}</span>
+                          </div>
+                        )}
+                        <div className="trade-card-row">
+                          <span className="card-label">{t('trade:colTotalFees')}</span>
+                          <span className="card-value">${fees.toFixed(2)}</span>
+                        </div>
+                        {(trade.notes || fallbackNote) && (
+                          <div className="trade-detail-notes">
+                            {trade.notes && (
+                              <div>
+                                <strong>{t('trade:detailNotes')}:</strong> {trade.notes}
+                              </div>
+                            )}
+                            {fallbackNote && <div className="value-fallback">{fallbackNote}</div>}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               );

@@ -35,6 +35,12 @@ jobs:
       - name: Build web app
         run: npm run build
 
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E smoke tests (desktop & mobile)
+        run: npm run test:e2e
+
   deploy-dev:
     needs: verify
     if: github.ref == 'refs/heads/dev'

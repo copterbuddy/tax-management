@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { act } from 'react';
 import i18next from '../i18n/index';
 import { TradeTable } from './TradeTable';
@@ -222,5 +222,36 @@ describe('TradeTable progressive disclosure and quick filters', () => {
     expect(headers[1]).toHaveClass('is-sorted');
     expect(headers[1]).toHaveAttribute('aria-sort', 'ascending');
     expect(headers[0]).not.toHaveClass('is-sorted');
+  });
+
+  it('expands itemized fee breakdown, fallback note, and trade notes inside mobile card on toggle', () => {
+    const trade = makeTrade({
+      id: 'mob-exp-1',
+      grossAmountUSD: undefined,
+      commissionRebateUSD: 0.5,
+      notes: 'Mobile Dime slip #99',
+    });
+    const { container } = renderTable([trade]);
+
+    const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
+    expect(mobileCard).not.toBeNull();
+    expect(mobileCard.querySelector('.mobile-trade-detail')).toBeNull();
+
+    const toggleBtn = within(mobileCard).getByRole('button', { name: /Details/i });
+    fireEvent.click(toggleBtn);
+
+    const detail = mobileCard.querySelector('.mobile-trade-detail') as HTMLElement;
+    expect(detail).not.toBeNull();
+    expect(detail.textContent).toContain('$9.97');
+    expect(detail.textContent).toContain('$0.70');
+    expect(detail.textContent).toContain('$0.14');
+    expect(detail.textContent).toContain('$0.05');
+    expect(detail.textContent).toContain('-$0.50');
+    expect(detail.textContent).toContain('$10.36');
+    expect(detail.textContent).toContain('Mobile Dime slip #99');
+    expect(detail.textContent).toContain('Calculated from 224 × $29.67');
+
+    fireEvent.click(toggleBtn);
+    expect(mobileCard.querySelector('.mobile-trade-detail')).toBeNull();
   });
 });

@@ -74,5 +74,9 @@
   "formSummaryGross": "ยอดรวม",
   "formSummaryFees": "ค่าธรรมเนียมสุทธิ",
   "formSummaryBuyNet": "ต้นทุนสุทธิ (ประมาณ)",
-  "formSummarySellNet": "เงินรับสุทธิ (ประมาณ)"
+  "formSummarySellNet": "เงินรับสุทธิ (ประมาณ)",
+  "available": "หุ้นที่เหลือ",
+  "noLotsAvailable": "ไม่มีหุ้น {{symbol}} คงเหลือในโบรกเกอร์ {{provider}}",
+  "insufficientLots": "จำนวนหุ้นคงเหลือในโบรกเกอร์นี้ไม่พอขาย",
+  "mobileDetails": "รายละเอียด"
 }

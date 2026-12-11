@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import '@testing-library/jest-dom';
-import { render, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import i18next from '../i18n/index';
 import type { TradeTransaction } from '../types/trade';
@@ -1011,5 +1011,34 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     expect(mobileBlock).toMatch(/\.filing-label-full\s*\{[^}]*display\s*:\s*none/);
     expect(mobileBlock).toMatch(/\.filing-label-short\s*\{[^}]*display\s*:\s*inline/);
     expect(mobileBlock).toMatch(/\.header-menu-btn\s*\{[^}]*display\s*:\s*inline-flex/);
+  });
+});
+
+describe('Dashboard dividend deletion confirmation', () => {
+  it('shows exactly one ConfirmDialog when deleting an unremitted dividend', async () => {
+    const { store } = await import('../store');
+    const { importDividends } = await import('../store/dividendSlice');
+    act(() => {
+      store.dispatch(importDividends(DIVIDENDS as never));
+    });
+    const { container } = await renderDashboard();
+    clickTab(container, 1); // Dividends tab
+
+    // NVDA (d3) is the unremitted dividend seeded in DIVIDENDS
+    const nvdaRow = Array.from(container.querySelectorAll('.trade-table tbody tr.trade-row')).find(
+      row => row.textContent?.includes('NVDA'),
+    ) as HTMLElement;
+    expect(nvdaRow).toBeTruthy();
+
+    fireEvent.click(within(nvdaRow).getByRole('button', { name: i18next.t('common:delete') }));
+    const overlays = container.querySelectorAll('.trade-form-overlay');
+    expect(overlays).toHaveLength(1);
+
+    fireEvent.click(within(overlays[0] as HTMLElement).getByRole('button', { name: i18next.t('common:delete') }));
+
+    // Confirming once must remove the dividend and NOT open a second ConfirmDialog
+    expect(container.querySelectorAll('.trade-form-overlay')).toHaveLength(0);
+    const remainingRows = Array.from(container.querySelectorAll('.trade-table tbody tr.trade-row'));
+    expect(remainingRows.some(row => row.textContent?.includes('NVDA'))).toBe(false);
   });
 });

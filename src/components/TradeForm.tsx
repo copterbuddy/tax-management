@@ -490,7 +490,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                         ? getAvailableQty(watchedSymbol, p)
                         : null;
                       const availText = availQty !== null
-                        ? ` (${availQty} ${watchedSymbol} ${t('common:available') ?? 'available'})`
+                        ? ` (${availQty} ${watchedSymbol} ${t('trade:available')})`
                         : '';
                       return (
                         <option key={p} value={p}>{label}{availText}</option>
@@ -504,7 +504,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
               )}
               {watchedType === 'SELL' && watchedSymbol && currentAvailableQty !== null && currentAvailableQty === 0 && (
                 <span className="error-msg">
-                  {t('common:noLotsAvailable') ?? `No ${watchedSymbol} lots available from ${watchedProvider}`}
+                  {t('trade:noLotsAvailable', { symbol: watchedSymbol, provider: watchedProvider })}
                 </span>
               )}
               {watchedType === 'SELL' && (
@@ -706,7 +706,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
               type="submit"
               className="btn btn-primary"
               disabled={!!hasQuantityError}
-              title={hasQuantityError ? (t('common:insufficientLots') ?? 'Insufficient lots for this provider') : undefined}
+              title={hasQuantityError ? t('trade:insufficientLots') : undefined}
             >
               {trade ? t('trade:formUpdate') : t('trade:formSubmit')}
             </button>

@@ -215,7 +215,7 @@ export function RemittanceLog({
                       return (
                         <div className="action-buttons">
                           {isPending && (
-                            <span className="row-sync-pill">{t('common:syncRowPending')}</span>
+                            <span className="row-sync-pill">{t('common:rowSyncing')}</span>
                           )}
                           <button
                             className={`btn-icon doc-link${r.docRef ? ' has-doc' : ''}`}

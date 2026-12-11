@@ -66,7 +66,6 @@ export function DividendTab({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'REMITTED' | 'PARTIAL' | 'UNREMITTED'>('ALL');
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [deleteRemitConfirm, setDeleteRemitConfirm] = useState<{ dividendId: string; remittanceId: string } | null>(null);
   const [docTarget, setDocTarget] = useState<{ dividendId: string; remittanceId: string; label: string; value?: string } | null>(null);
 
@@ -180,10 +179,27 @@ export function DividendTab({
     return <span className="badge badge-neutral">{t('dividend:statusNotRemitted')}</span>;
   };
 
+  const isDividendPending = (dividendId: string) =>
+    pendingEntityKeys.includes(`dividend:${dividendId}`);
+
+  const isRemitPending = (dividendId: string, remitId: string) =>
+    isDividendPending(dividendId) || pendingEntityKeys.includes(`dividendRemit:${remitId}`);
+
+  const getYearRemittances = (record: DividendRecord) =>
+    record.remittances.filter(r => r.remitDate.startsWith(String(displayYear)));
+
+  // ─── Number formatter ───────────────────────────────────────────────
+
+  const fmtUSD = (n: number) =>
+    n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const fmtTHB = (n: number) =>
+    n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   // ─── Render remittance history (expanded) ───────────────────────────
 
   const renderRemittanceHistory = (record: DividendRecord) => {
-    if (expandedId !== record.id) return null;
+    if (expandedId !== record.id || record.remittances.length === 0) return null;
 
     return (
       <tr className="remittance-history-row">
@@ -204,38 +220,43 @@ export function DividendTab({
                 </tr>
               </thead>
               <tbody>
-                {record.remittances.map(remit => (
-                  <tr key={remit.id}>
-                    <td>{remit.remitDate}</td>
-                    <td className="mono" style={{ textAlign: 'right' }}>${remit.amountUSD.toFixed(2)}</td>
-                    <td className="mono" style={{ textAlign: 'right' }}>{remit.remitFxRate.toFixed(2)}</td>
-                    <td className="mono" style={{ textAlign: 'right', color: 'var(--color-primary)' }}>฿{remit.reportableIncomeTHB.toFixed(2)}</td>
-                    <td className="mono" style={{ textAlign: 'right', color: 'var(--color-success)' }}>฿{remit.whtCreditTHB.toFixed(2)}</td>
-                    <td style={{ textAlign: 'center' }}>
-                      <button
-                        className={`btn-icon doc-link${remit.docRef ? ' has-doc' : ''}`}
-                        onClick={() => setDocTarget({
-                          dividendId: record.id,
-                          remittanceId: remit.id,
-                          label: `${record.symbol} · ${remit.remitDate}`,
-                          value: remit.docRef,
-                        })}
-                        title={remit.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
-                        aria-label={remit.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
-                      >
-                        <IconPaperclip size={15} />
-                      </button>
-                      <button
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => setDeleteRemitConfirm({ dividendId: record.id, remittanceId: remit.id })}
-                        title={t('common:delete')}
-                        aria-label={t('common:delete')}
-                      >
-                        <IconTrash size={15} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {record.remittances.map(remit => {
+                  const remitPending = isRemitPending(record.id, remit.id);
+                  return (
+                    <tr key={remit.id}>
+                      <td>{remit.remitDate}</td>
+                      <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(remit.amountUSD)}</td>
+                      <td className="mono" style={{ textAlign: 'right' }}>{remit.remitFxRate.toFixed(2)}</td>
+                      <td className="mono" style={{ textAlign: 'right', color: 'var(--color-primary)' }}>฿{fmtTHB(remit.reportableIncomeTHB)}</td>
+                      <td className="mono" style={{ textAlign: 'right', color: 'var(--color-success)' }}>฿{fmtTHB(remit.whtCreditTHB)}</td>
+                      <td style={{ textAlign: 'center' }}>
+                        <button
+                          className={`btn-icon doc-link${remit.docRef ? ' has-doc' : ''}`}
+                          disabled={remitPending}
+                          onClick={() => setDocTarget({
+                            dividendId: record.id,
+                            remittanceId: remit.id,
+                            label: `${record.symbol} · ${remit.remitDate}`,
+                            value: remit.docRef,
+                          })}
+                          title={remit.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
+                          aria-label={remit.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
+                        >
+                          <IconPaperclip size={15} />
+                        </button>
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          disabled={remitPending}
+                          onClick={() => setDeleteRemitConfirm({ dividendId: record.id, remittanceId: remit.id })}
+                          title={t('common:delete')}
+                          aria-label={t('common:delete')}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -243,14 +264,6 @@ export function DividendTab({
       </tr>
     );
   };
-
-  // ─── Number formatter ───────────────────────────────────────────────
-
-  const fmtUSD = (n: number) =>
-    n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  const fmtTHB = (n: number) =>
-    n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
     <div className="trades-tab">
@@ -378,97 +391,101 @@ export function DividendTab({
               <th style={{ textAlign: 'right', width: '100px' }}>{t('dividend:colRemaining')}</th>
               <th style={{ textAlign: 'right', width: '120px' }}>{t('dividend:colReportable')}</th>
               <th style={{ textAlign: 'right', width: '120px' }} className="col-optional">{t('dividend:colWhtCredit')}</th>
-              <th style={{ textAlign: 'center', width: '100px' }}>{t('common:colActions')}</th>
+              <th style={{ textAlign: 'center', width: '100px' }}>{t('common:actions')}</th>
             </tr>
           </thead>
           <tbody>
-            {visibleDividends.map(record => (
-              <Fragment key={record.id}>
-                <tr
-                  className="trade-row trade-row-clickable"
-                  onClick={() => setExpandedId(expandedId === record.id ? null : record.id)}
-                >
-                  <td>{record.date}</td>
-                  <td><span className="symbol-text">{record.symbol}</span></td>
-                  <td>
-                    {record.country === 'US' ? '🇺🇸' : record.country === 'UK' ? '🇬🇧' : record.country === 'SG' ? '🇸🇬' : '🌏'}
-                    {' '}{record.country}
-                  </td>
-                  <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(record.grossAmountUSD)}</td>
-                  <td className="mono col-wht" style={{ textAlign: 'right' }}>
-                    <div className="cell-stack cell-stack-right">
-                      <span>${fmtUSD(record.whtAmountUSD)}</span>
-                      <span className="cell-sub">{record.whtRate}%</span>
-                    </div>
-                  </td>
-                  <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(record.netAmountUSD)}</td>
-                  <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(record.totalRemittedUSD)}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    {getStatusBadge(record)}
-                    <div className="mono" style={{ fontSize: 'var(--text-xs)' }}>
-                      ${fmtUSD(record.remainingToRemitUSD)}
-                    </div>
-                  </td>
-                  <td className="mono" style={{ textAlign: 'right', color: 'var(--color-primary)' }}>
-                    ฿{fmtTHB(record.remittances.reduce((s, r) => s + r.reportableIncomeTHB, 0))}
-                  </td>
-                  <td className="mono col-optional" style={{ textAlign: 'right', color: 'var(--color-success)' }}>
-                    ฿{fmtTHB(record.remittances.reduce((s, r) => s + r.whtCreditTHB, 0))}
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    {(() => {
-                      const isPending = pendingEntityKeys.includes(`dividend:${record.id}`);
-                      return (
-                        <div className="action-buttons">
-                          {isPending && (
-                            <span className="row-sync-pill">{t('common:syncRowPending')}</span>
-                          )}
-                          {record.remainingToRemitUSD > 0 && (
+            {visibleDividends.map(record => {
+              const hasRemittances = record.remittances.length > 0;
+              const yearRemits = getYearRemittances(record);
+              const isPending = isDividendPending(record.id);
+              return (
+                <Fragment key={record.id}>
+                  <tr
+                    className={`trade-row${hasRemittances ? ' trade-row-clickable' : ''}`}
+                    onClick={hasRemittances ? () => setExpandedId(expandedId === record.id ? null : record.id) : undefined}
+                  >
+                    <td>{record.date}</td>
+                    <td><span className="symbol-text">{record.symbol}</span></td>
+                    <td>
+                      {record.country === 'US' ? '🇺🇸' : record.country === 'UK' ? '🇬🇧' : record.country === 'SG' ? '🇸🇬' : '🌏'}
+                      {' '}{record.country}
+                    </td>
+                    <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(record.grossAmountUSD)}</td>
+                    <td className="mono col-wht" style={{ textAlign: 'right' }}>
+                      <div className="cell-stack cell-stack-right">
+                        <span>${fmtUSD(record.whtAmountUSD)}</span>
+                        <span className="cell-sub">{record.whtRate}%</span>
+                      </div>
+                    </td>
+                    <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(record.netAmountUSD)}</td>
+                    <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(record.totalRemittedUSD)}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      {getStatusBadge(record)}
+                      <div className="mono" style={{ fontSize: 'var(--text-xs)' }}>
+                        ${fmtUSD(record.remainingToRemitUSD)}
+                      </div>
+                    </td>
+                    <td className="mono" style={{ textAlign: 'right', color: 'var(--color-primary)' }}>
+                      ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB, 0))}
+                    </td>
+                    <td className="mono col-optional" style={{ textAlign: 'right', color: 'var(--color-success)' }}>
+                      ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.whtCreditTHB, 0))}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <div className="action-buttons">
+                        {isPending && (
+                          <span className="row-sync-pill">{t('common:rowSyncing')}</span>
+                        )}
+                        {record.remainingToRemitUSD > 0 && (
+                          <button
+                            className="btn-icon btn-remit"
+                            disabled={isPending}
+                            onClick={e => { e.stopPropagation(); onRemit(record.id); }}
+                            title={t('dividend:remitBtn')}
+                            aria-label={t('dividend:remitBtn')}
+                          >
+                            <IconWallet size={15} />
+                          </button>
+                        )}
+                        {!hasRemittances && (
+                          <>
                             <button
-                              className="btn-icon btn-remit"
+                              className="btn-icon btn-edit"
                               disabled={isPending}
-                              onClick={e => { e.stopPropagation(); onRemit(record.id); }}
-                              title={t('dividend:remitBtn')}
-                              aria-label={t('dividend:remitBtn')}
+                              onClick={e => { e.stopPropagation(); onEdit(record.id); }}
+                              title={t('common:edit')}
+                              aria-label={t('common:edit')}
                             >
-                              <IconWallet size={15} />
+                              <IconPencil size={15} />
                             </button>
-                          )}
-                          {record.remittances.length === 0 && (
-                            <>
-                              <button
-                                className="btn-icon btn-edit"
-                                disabled={isPending}
-                                onClick={e => { e.stopPropagation(); onEdit(record.id); }}
-                                title={t('common:edit')}
-                                aria-label={t('common:edit')}
-                              >
-                                <IconPencil size={15} />
-                              </button>
-                              <button
-                                className="btn-icon btn-delete"
-                                disabled={isPending}
-                                onClick={e => { e.stopPropagation(); setDeleteConfirm(record.id); }}
-                                title={t('common:delete')}
-                                aria-label={t('common:delete')}
-                              >
-                                <IconTrash size={15} />
-                              </button>
-                            </>
-                          )}
-                          {expandedId === record.id ? (
-                            <IconChevronDown size={15} />
-                          ) : (
-                            <IconChevronRight size={15} />
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </td>
-                </tr>
-                {renderRemittanceHistory(record)}
-              </Fragment>
-            ))}
+                            <button
+                              className="btn-icon btn-delete"
+                              disabled={isPending}
+                              onClick={e => { e.stopPropagation(); onDelete(record.id); }}
+                              title={t('common:delete')}
+                              aria-label={t('common:delete')}
+                            >
+                              <IconTrash size={15} />
+                            </button>
+                          </>
+                        )}
+                        {hasRemittances && (
+                          <span className="dividend-expand-indicator">
+                            {expandedId === record.id ? (
+                              <IconChevronDown size={15} />
+                            ) : (
+                              <IconChevronRight size={15} />
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                  {renderRemittanceHistory(record)}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
         </div>
@@ -477,72 +494,162 @@ export function DividendTab({
 
       {/* Mobile Cards */}
       <div className="trade-cards">
-        {visibleDividends.map(record => (
-          <div key={record.id} className="trade-card">
-            <div className="trade-card-header">
-              <span>
-                {record.country === 'US' ? '🇺🇸' : record.country === 'UK' ? '🇬🇧' : record.country === 'SG' ? '🇸🇬' : '🌏'}
-                {' '}<strong>{record.symbol}</strong> {getStatusBadge(record)}
-              </span>
-              <div className="action-buttons">
-                {record.remainingToRemitUSD > 0 && (
-                  <button className="btn-icon btn-remit" onClick={() => onRemit(record.id)} aria-label={t('dividend:remitBtn')}><IconWallet size={15} /></button>
-                )}
-                {record.remittances.length === 0 && (
+        {visibleDividends.map(record => {
+          const isPending = isDividendPending(record.id);
+          const yearRemits = getYearRemittances(record);
+          const isExpanded = expandedId === record.id;
+          return (
+            <div key={record.id} className={`trade-card${isPending ? ' row-pending-sync' : ''}`}>
+              <div className="trade-card-header">
+                <span>
+                  {record.country === 'US' ? '🇺🇸' : record.country === 'UK' ? '🇬🇧' : record.country === 'SG' ? '🇸🇬' : '🌏'}
+                  {' '}<strong>{record.symbol}</strong> {getStatusBadge(record)}
+                  {isPending && (
+                    <span className="row-sync-pill">{t('common:rowSyncing')}</span>
+                  )}
+                </span>
+                <div className="action-buttons">
+                  {record.remainingToRemitUSD > 0 && (
+                    <button
+                      className="btn-icon btn-remit"
+                      disabled={isPending}
+                      onClick={() => onRemit(record.id)}
+                      aria-label={t('dividend:remitBtn')}
+                    >
+                      <IconWallet size={15} />
+                    </button>
+                  )}
+                  {record.remittances.length === 0 && (
+                    <>
+                      <button
+                        className="btn-icon btn-edit"
+                        disabled={isPending}
+                        onClick={() => onEdit(record.id)}
+                        aria-label={t('common:edit')}
+                      >
+                        <IconPencil size={15} />
+                      </button>
+                      <button
+                        className="btn-icon btn-delete"
+                        disabled={isPending}
+                        onClick={() => onDelete(record.id)}
+                        aria-label={t('common:delete')}
+                      >
+                        <IconTrash size={15} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="trade-card-body">
+                <div className="trade-card-row">
+                  <span>{t('dividend:colDate')}:</span>
+                  <span>{record.date}</span>
+                </div>
+                <div className="trade-card-row">
+                  <span>{t('dividend:colGrossUSD')}:</span>
+                  <span className="mono">${fmtUSD(record.grossAmountUSD)}</span>
+                </div>
+                <div className="trade-card-row">
+                  <span>{t('dividend:colWhtPct')}:</span>
+                  <span>{record.whtRate}%</span>
+                </div>
+                <div className="trade-card-row">
+                  <span>{t('dividend:colWhtUSD')}:</span>
+                  <span className="mono">${fmtUSD(record.whtAmountUSD)}</span>
+                </div>
+                <div className="trade-card-row">
+                  <span>{t('dividend:colNetUSD')}:</span>
+                  <span className="mono">${fmtUSD(record.netAmountUSD)}</span>
+                </div>
+                <div className="trade-card-divider" />
+                <div className="trade-card-row">
+                  <span>{t('dividend:colRemitted')}:</span>
+                  <span className="mono">${fmtUSD(record.totalRemittedUSD)}</span>
+                </div>
+                <div className="trade-card-row">
+                  <span>{t('dividend:colReportable')}:</span>
+                  <span className="mono" style={{ color: 'var(--color-primary)' }}>
+                    ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB, 0))}
+                  </span>
+                </div>
+                <div className="trade-card-row">
+                  <span>{t('dividend:colWhtCredit')}:</span>
+                  <span className="mono" style={{ color: 'var(--color-success)' }}>
+                    ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.whtCreditTHB, 0))}
+                  </span>
+                </div>
+                {record.remittances.length > 0 && (
                   <>
-                    <button className="btn-icon btn-edit" onClick={() => onEdit(record.id)} aria-label={t('common:edit')}><IconPencil size={15} /></button>
-                    <button className="btn-icon btn-delete" onClick={() => setDeleteConfirm(record.id)} aria-label={t('common:delete')}><IconTrash size={15} /></button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost mobile-expand-btn"
+                      aria-expanded={isExpanded}
+                      onClick={() => setExpandedId(isExpanded ? null : record.id)}
+                      style={{ marginTop: '8px', width: '100%' }}
+                    >
+                      {isExpanded ? '▼ ' : '▶ '}
+                      {t('dividend:remitHistory')} ({record.remittances.length})
+                    </button>
+                    {isExpanded && (
+                      <div className="mobile-remittance-history">
+                        {record.remittances.map(remit => {
+                          const remitPending = isRemitPending(record.id, remit.id);
+                          return (
+                            <div key={remit.id} className="mobile-remittance-item">
+                              <div className="mobile-remittance-item-header">
+                                <span className="mono">{remit.remitDate}</span>
+                                <div className="action-buttons">
+                                  <button
+                                    type="button"
+                                    className={`btn-icon doc-link${remit.docRef ? ' has-doc' : ''}`}
+                                    disabled={remitPending}
+                                    onClick={() => setDocTarget({
+                                      dividendId: record.id,
+                                      remittanceId: remit.id,
+                                      label: `${record.symbol} · ${remit.remitDate}`,
+                                      value: remit.docRef,
+                                    })}
+                                    title={remit.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
+                                    aria-label={remit.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
+                                  >
+                                    <IconPaperclip size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-ghost"
+                                    disabled={remitPending}
+                                    onClick={() => setDeleteRemitConfirm({ dividendId: record.id, remittanceId: remit.id })}
+                                    title={t('common:delete')}
+                                    aria-label={t('common:delete')}
+                                  >
+                                    <IconTrash size={15} />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="trade-card-row">
+                                <span>{t('dividend:remitColAmount')}:</span>
+                                <span className="mono">${fmtUSD(remit.amountUSD)} (@ {remit.remitFxRate.toFixed(2)})</span>
+                              </div>
+                              <div className="trade-card-row">
+                                <span>{t('dividend:remitColReportable')}:</span>
+                                <span className="mono" style={{ color: 'var(--color-primary)' }}>฿{fmtTHB(remit.reportableIncomeTHB)}</span>
+                              </div>
+                              <div className="trade-card-row">
+                                <span>{t('dividend:remitColCredit')}:</span>
+                                <span className="mono" style={{ color: 'var(--color-success)' }}>฿{fmtTHB(remit.whtCreditTHB)}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </>
                 )}
               </div>
             </div>
-            <div className="trade-card-body">
-              <div className="trade-card-row">
-                <span>{t('dividend:colDate')}:</span>
-                <span>{record.date}</span>
-              </div>
-              <div className="trade-card-row">
-                <span>{t('dividend:colGrossUSD')}:</span>
-                <span className="mono">${fmtUSD(record.grossAmountUSD)}</span>
-              </div>
-              <div className="trade-card-row">
-                <span>{t('dividend:colWhtPct')}:</span>
-                <span>{record.whtRate}%</span>
-              </div>
-              <div className="trade-card-row">
-                <span>{t('dividend:colWhtUSD')}:</span>
-                <span className="mono">${fmtUSD(record.whtAmountUSD)}</span>
-              </div>
-              <div className="trade-card-row">
-                <span>{t('dividend:colNetUSD')}:</span>
-                <span className="mono">${fmtUSD(record.netAmountUSD)}</span>
-              </div>
-              <div className="trade-card-divider" />
-              <div className="trade-card-row">
-                <span>{t('dividend:colRemitted')}:</span>
-                <span className="mono">${fmtUSD(record.totalRemittedUSD)}</span>
-              </div>
-              <div className="trade-card-row">
-                <span>{t('dividend:colReportable')}:</span>
-                <span className="mono" style={{ color: 'var(--color-primary)' }}>฿{fmtTHB(record.remittances.reduce((s, r) => s + r.reportableIncomeTHB, 0))}</span>
-              </div>
-              <div className="trade-card-row">
-                <span>{t('dividend:colWhtCredit')}:</span>
-                <span className="mono" style={{ color: 'var(--color-success)' }}>฿{fmtTHB(record.remittances.reduce((s, r) => s + r.whtCreditTHB, 0))}</span>
-              </div>
-              {record.remittances.length > 0 && (
-                <button
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => setExpandedId(expandedId === record.id ? null : record.id)}
-                  style={{ marginTop: '8px', width: '100%' }}
-                >
-                  {expandedId === record.id ? '▼ ' : '▶ '}
-                  {t('dividend:remitHistory')} ({record.remittances.length})
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Delete Confirm */}
@@ -555,17 +662,6 @@ export function DividendTab({
             setDocTarget(null);
           }}
           onClose={() => setDocTarget(null)}
-        />
-      )}
-
-      {deleteConfirm && (
-        <ConfirmDialog
-          message={t('dividend:deleteConfirm')}
-          confirmLabel={t('common:delete')}
-          cancelLabel={t('common:cancel')}
-          onConfirm={() => { onDelete(deleteConfirm); setDeleteConfirm(null); }}
-          onCancel={() => setDeleteConfirm(null)}
-          danger
         />
       )}
 

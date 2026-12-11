@@ -74,5 +74,9 @@
   "formSummaryGross": "Subtotal",
   "formSummaryFees": "Net fees",
   "formSummaryBuyNet": "Est. net cost",
-  "formSummarySellNet": "Est. net proceeds"
+  "formSummarySellNet": "Est. net proceeds",
+  "available": "available",
+  "noLotsAvailable": "No {{symbol}} lots available from {{provider}}",
+  "insufficientLots": "Insufficient lots for this provider",
+  "mobileDetails": "Details"
 }

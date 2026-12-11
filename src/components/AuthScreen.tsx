@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
 import { persistLanguage, type SupportedLang } from '../i18n/index';
+import { getBuildInfo, type AppEnvironment } from '../buildInfo';
 import { useTheme } from '../context/ThemeContext';
 import { IconInfo, IconMoon, IconSun } from './Icons';
 import { DeployBadge } from './DeployBadge';
@@ -35,6 +36,7 @@ export interface AuthScreenProps {
   error?: string | null;
   onClearError?: () => void;
   initialMode?: AuthMode;
+  buildEnv?: AppEnvironment;
 }
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -89,8 +91,6 @@ function LoginForm({ loading, onSubmit, onForgotClick }: LoginFormProps) {
 
   return (
     <form onSubmit={handleSubmit(handleFormSubmit)} className="auth-form" noValidate>
-      <h2 className="auth-form-title">{t('auth:loginTitle')}</h2>
-
       <div className="form-group">
         <label htmlFor="auth-login-email">{t('auth:email')}</label>
         <input
@@ -197,8 +197,6 @@ function SignupForm({ loading, onSubmit }: SignupFormProps) {
 
   return (
     <form onSubmit={handleSubmit(handleFormSubmit)} className="auth-form" noValidate>
-      <h2 className="auth-form-title">{t('auth:signupTitle')}</h2>
-
       <div className="form-group">
         <label htmlFor="auth-signup-email">{t('auth:email')}</label>
         <input
@@ -269,6 +267,7 @@ interface ForgotPasswordFormProps {
   onSubmit: (input: ResetPasswordInput) => Promise<void> | void;
   onSuccess: () => void;
   onBackToLogin: () => void;
+  showDevNotice: boolean;
 }
 
 function ForgotPasswordForm({
@@ -276,6 +275,7 @@ function ForgotPasswordForm({
   onSubmit,
   onSuccess,
   onBackToLogin,
+  showDevNotice,
 }: ForgotPasswordFormProps) {
   const { t } = useTranslation();
 
@@ -329,13 +329,15 @@ function ForgotPasswordForm({
     <form onSubmit={handleSubmit(handleFormSubmit)} className="auth-form" noValidate>
       <h2 className="auth-form-title">{t('auth:forgotTitle')}</h2>
 
-      <div className="auth-dev-notice" role="note">
-        <IconInfo size={16} className="auth-dev-notice-icon" />
-        <div className="auth-dev-notice-body">
-          <strong>{t('auth:devResetNoticeTitle')}</strong>
-          <p>{t('auth:devResetNotice')}</p>
+      {showDevNotice && (
+        <div className="auth-dev-notice" role="note">
+          <IconInfo size={16} className="auth-dev-notice-icon" />
+          <div className="auth-dev-notice-body">
+            <strong>{t('auth:devResetNoticeTitle')}</strong>
+            <p>{t('auth:devResetNotice')}</p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="form-group">
         <label htmlFor="auth-forgot-email">{t('auth:email')}</label>
@@ -407,11 +409,13 @@ export function AuthScreen({
   error = null,
   onClearError,
   initialMode = 'login',
+  buildEnv,
 }: AuthScreenProps) {
   const { t, i18n } = useTranslation();
   const { theme, toggleTheme } = useTheme();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const resolvedEnv = buildEnv ?? getBuildInfo().env;
 
   const currentLang = (i18n.language || 'th') as SupportedLang;
 
@@ -466,14 +470,12 @@ export function AuthScreen({
             EN
           </button>
         </div>
-
-        <DeployBadge />
       </div>
 
       <div className="auth-card">
         <div className="auth-brand">
           <h1>{t('common:appTitle')}</h1>
-          <p className="header-subtitle">{t('common:appSubtitle')}</p>
+          <p className="auth-subtitle">{t('common:appSubtitle')}</p>
         </div>
 
         <div className="auth-mode-tabs" role="tablist" aria-label={t('auth:accountMenuLabel')}>
@@ -496,16 +498,6 @@ export function AuthScreen({
             disabled={loading}
           >
             {t('auth:signupTab')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'forgot'}
-            className={`auth-mode-tab${mode === 'forgot' ? ' active' : ''}`}
-            onClick={() => switchMode('forgot')}
-            disabled={loading}
-          >
-            {t('auth:forgotTab')}
           </button>
         </div>
 
@@ -537,8 +529,13 @@ export function AuthScreen({
             onSubmit={onResetPassword}
             onSuccess={handleResetSuccess}
             onBackToLogin={() => switchMode('login')}
+            showDevNotice={resolvedEnv !== 'PRD'}
           />
         )}
+
+        <div className="auth-card-footer">
+          <DeployBadge env={resolvedEnv} />
+        </div>
       </div>
     </div>
   );

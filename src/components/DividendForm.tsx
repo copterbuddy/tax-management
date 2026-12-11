@@ -1,14 +1,16 @@
 // ─── Dividend Form ──────────────────────────────────────────────────────────
 // Modal form for adding/editing dividend records.
-// Uses react-hook-form + zodResolver (pattern matches TradeForm).
+// Uses react-hook-form + zodResolver inside BaseDialog.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
-import {
-  COUNTRY_WHT_INFO,
-} from '../constants';
+import { COUNTRY_WHT_INFO } from '../constants';
 import type { CountryCode, DividendRecord } from '../types/trade';
 import { calculateDividendTHB } from '../engine/dividendEngine';
+import { BaseDialog } from './BaseDialog';
 
 interface DividendFormProps {
   open: boolean;
@@ -18,6 +20,8 @@ interface DividendFormProps {
   availableSymbols: string[];
 }
 
+const EMPTY_NUMERIC = '' as unknown as number;
+
 export function DividendForm({
   open,
   onClose,
@@ -25,303 +29,289 @@ export function DividendForm({
   editRecord,
   availableSymbols,
 }: DividendFormProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isEdit = !!editRecord;
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const submittedRef = useRef(false);
+  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        date: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, { message: t('dividend:formDateRequired') })
+          .refine(val => val <= today, { message: t('dividend:formDateFutureError') }),
+        symbol: isEdit
+          ? z.string().min(1, { message: t('dividend:formSymbolRequired') })
+          : z.string().min(1, { message: t('dividend:formSymbolRequired') }),
+        country: z.enum(['US', 'UK', 'SG', 'OTHER'] as const),
+        whtRate: z
+          .number({ message: t('dividend:formWhtRange') })
+          .min(0, { message: t('dividend:formWhtRange') })
+          .max(100, { message: t('dividend:formWhtRange') }),
+        grossAmountUSD: z
+          .number({ message: t('dividend:formGrossRequired') })
+          .positive({ message: t('dividend:formGrossRequired') }),
+        dividendFxRate: z
+          .number({ message: t('dividend:formFxRequired') })
+          .positive({ message: t('dividend:formFxRequired') }),
+        notes: z.string().optional(),
+      }),
+    [t, today, isEdit],
+  );
+
+  type FormValues = z.infer<typeof schema>;
+
+  const buildDefaults = useMemo(
+    () => (): FormValues => ({
+      date: editRecord?.date ?? today,
+      symbol: editRecord?.symbol ?? '',
+      country: editRecord?.country ?? 'US',
+      whtRate: editRecord?.whtRate ?? COUNTRY_WHT_INFO.US.defaultWhtRate,
+      grossAmountUSD: editRecord ? editRecord.grossAmountUSD : EMPTY_NUMERIC,
+      dividendFxRate: editRecord ? editRecord.dividendFxRate : EMPTY_NUMERIC,
+      notes: editRecord?.notes ?? '',
+    }),
+    [editRecord, today],
+  );
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    setValue,
+    formState: { errors },
+  } = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: buildDefaults(),
+  });
 
   useEffect(() => {
     if (open) {
       submittedRef.current = false;
       setDraftId(crypto.randomUUID());
+      reset(buildDefaults());
     }
-  }, [open, editRecord?.id]);
+  }, [open, editRecord?.id, buildDefaults, reset]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  const watchedCountry = watch('country') ?? 'US';
+  const watchedWhtRate = Number(watch('whtRate')) || 0;
+  const watchedGross = Number(watch('grossAmountUSD')) || 0;
+  const watchedFx = Number(watch('dividendFxRate')) || 0;
 
-  // ─── Helper: today's date ───────────────────────────
-  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const isThai = (i18n.language ?? 'th').startsWith('th');
+  const countryInfo = COUNTRY_WHT_INFO[watchedCountry];
+  const countryNote = isThai ? countryInfo.noteTH : countryInfo.noteEN;
 
-  // ─── Form State ───────────────────────────────────────────────────────
-
-  const [date, setDate] = useState(() => {
-    if (editRecord?.date) {
-      return editRecord.date;
-    }
-    // Default to today's date (YYYY-MM-DD) for new dividend
-    return today;
-  });
-  const [symbol, setSymbol] = useState(editRecord?.symbol ?? '');
-  const [country, setCountry] = useState<CountryCode>(editRecord?.country ?? 'US');
-  const [grossAmountUSD, setGrossAmountUSD] = useState(editRecord?.grossAmountUSD ?? 0);
-  const [whtRate, setWhtRate] = useState(editRecord?.whtRate ?? COUNTRY_WHT_INFO.US.defaultWhtRate);
-  const [dividendFxRate, setDividendFxRate] = useState(editRecord?.dividendFxRate ?? 0);
-  const [notes, setNotes] = useState(editRecord?.notes ?? '');
-  const [error, setError] = useState('');
-
-  // ─── Country Note ─────────────────────────────────────────────────────
-
-  const countryInfo = COUNTRY_WHT_INFO[country];
-  const countryNote = useMemo(() => {
-    const lang = document.documentElement.lang === 'th' || localStorage.getItem('lang') === 'th' ? 'TH' : 'EN';
-    return lang === 'TH' ? countryInfo.noteTH : countryInfo.noteEN;
-  }, [countryInfo]);
-
-  // ─── Auto-calc ────────────────────────────────────────────────────────
-
-  const whtAmountUSD = grossAmountUSD * (whtRate / 100);
-  const netAmountUSD = grossAmountUSD - whtAmountUSD;
-
+  const whtAmountUSD = watchedGross * (watchedWhtRate / 100);
+  const netAmountUSD = watchedGross - whtAmountUSD;
   const snapshots = useMemo(
-    () => calculateDividendTHB(grossAmountUSD, whtRate, dividendFxRate),
-    [grossAmountUSD, whtRate, dividendFxRate],
+    () => calculateDividendTHB(watchedGross, watchedWhtRate, watchedFx),
+    [watchedGross, watchedWhtRate, watchedFx],
   );
 
-  // ─── Handlers ─────────────────────────────────────────────────────────
+  const countryRegister = register('country');
 
-  const handleCountryChange = (newCountry: CountryCode) => {
-    setCountry(newCountry);
-    setWhtRate(COUNTRY_WHT_INFO[newCountry].defaultWhtRate);
-  };
-
-  const handleSubmit = () => {
+  const onFormSubmit = (data: FormValues) => {
     if (submittedRef.current) return;
-    setError('');
-
-    if (!date) { setError(t('dividend:formDate') + ' required'); return; }
-    if (date > today) {
-      setError(t('dividend:formDateFutureError'));
-      return;
-    }
-    if (!symbol && !isEdit) { setError(t('dividend:formSymbol') + ' required'); return; }
-    if (grossAmountUSD <= 0) { setError(t('dividend:formGrossUSD') + ' must be > 0'); return; }
-    if (dividendFxRate <= 0) { setError(t('dividend:formFxRate') + ' must be > 0'); return; }
-    if (whtRate < 0 || whtRate > 100) { setError('WHT rate must be 0-100'); return; }
-
-    const whtAmt = grossAmountUSD * (whtRate / 100);
-    const netAmt = grossAmountUSD - whtAmt;
+    const whtAmt = data.grossAmountUSD * (data.whtRate / 100);
+    const netAmt = data.grossAmountUSD - whtAmt;
+    const thb = calculateDividendTHB(data.grossAmountUSD, data.whtRate, data.dividendFxRate);
 
     const record: DividendRecord = {
       id: editRecord?.id ?? draftId,
-      date,
-      symbol: symbol.toUpperCase(),
-      country,
-      grossAmountUSD,
-      whtRate,
+      date: data.date,
+      symbol: data.symbol.trim().toUpperCase(),
+      country: data.country,
+      grossAmountUSD: data.grossAmountUSD,
+      whtRate: data.whtRate,
       whtAmountUSD: whtAmt,
       netAmountUSD: netAmt,
-      dividendFxRate,
-      grossAmountTHB: snapshots.grossAmountTHB,
-      whtAmountTHB: snapshots.whtAmountTHB,
-      netAmountTHB: snapshots.netAmountTHB,
+      dividendFxRate: data.dividendFxRate,
+      grossAmountTHB: thb.grossAmountTHB,
+      whtAmountTHB: thb.whtAmountTHB,
+      netAmountTHB: thb.netAmountTHB,
       totalRemittedUSD: editRecord?.totalRemittedUSD ?? 0,
       remainingToRemitUSD: editRecord?.remainingToRemitUSD ?? netAmt,
       remittances: editRecord?.remittances ?? [],
-      notes: notes || undefined,
+      notes: data.notes?.trim() || undefined,
     };
 
     submittedRef.current = true;
     onSave(record);
     if (!isEdit) {
-      setDate('');
-      setSymbol('');
-      setCountry('US');
-      setGrossAmountUSD(0);
-      setWhtRate(COUNTRY_WHT_INFO.US.defaultWhtRate);
-      setDividendFxRate(0);
-      setNotes('');
+      reset(buildDefaults());
     }
     onClose();
   };
 
-  if (!open) return null;
-
-  // ─── Render ───────────────────────────────────────────────────────────
-
-  const lang = document.documentElement.lang === 'th' || localStorage.getItem('lang') === 'th' ? 'TH' : 'EN';
-
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div
-        className="modal-content"
-        style={{ maxWidth: '540px' }}
-        onClick={e => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
-        <div className="modal-header">
-          <h2>{isEdit ? t('dividend:editDividend') : t('dividend:addDividend')}</h2>
-          <button className="btn-close" onClick={onClose} aria-label="Close">×</button>
-        </div>
-
-        <div className="modal-body">
-          {error && (
-            <div className="form-error-banner">⚠️ {error}</div>
-          )}
-
-          {/* Row 1: Date + Symbol */}
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="div-date">{t('dividend:formDate')}</label>
-              <input
+    <BaseDialog
+      open={open}
+      onClose={onClose}
+      title={isEdit ? t('dividend:editDividend') : t('dividend:addDividend')}
+      size="md"
+    >
+      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form" noValidate>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="div-date">{t('dividend:formDate')}</label>
+            <input
               id="div-date"
               type="date"
-              value={date}
-              onChange={e => setDate(e.target.value)}
-              max={today}  // prevent selecting future dates
-              className="form-input"
-              style={{ borderColor: date > today ? '#dc2626' : '' }}  // visual feedback
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor="div-symbol">{t('dividend:formSymbol')}</label>
-              {isEdit ? (
-                <input
-                  id="div-symbol"
-                  type="text"
-                  value={symbol}
-                  disabled
-                  className="form-input"
-                  style={{ opacity: 0.6, cursor: 'not-allowed' }}
-                />
-              ) : (
-                <select
-                  id="div-symbol"
-                  value={symbol}
-                  onChange={e => setSymbol(e.target.value)}
-                  className="form-input"
-                >
-                  <option value="">{t('dividend:formSymbolSelect')}</option>
-                  {availableSymbols.length === 0 ? (
-                    <option value="" disabled>{t('dividend:formNoSymbols')}</option>
-                  ) : (
-                    availableSymbols.map(sym => (
-                      <option key={sym} value={sym}>{sym}</option>
-                    ))
-                  )}
-                </select>
-              )}
-            </div>
-          </div>
-
-          {/* Row 2: Country + WHT Rate */}
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="div-country">{t('dividend:formCountry')}</label>
-              <select
-                id="div-country"
-                value={country}
-                onChange={e => handleCountryChange(e.target.value as CountryCode)}
-                className="form-input"
-              >
-                {(['US', 'UK', 'SG', 'OTHER'] as CountryCode[]).map(code => (
-                  <option key={code} value={code}>
-                    {lang === 'TH' ? COUNTRY_WHT_INFO[code].nameTH : COUNTRY_WHT_INFO[code].nameEN}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label htmlFor="div-wht">{t('dividend:formWhtRate')}</label>
-              <input
-                id="div-wht"
-                type="number"
-                step="0.01"
-                min={0}
-                max={100}
-                value={whtRate}
-                onChange={e => setWhtRate(Number(e.target.value))}
-                className="form-input"
-              />
-              {countryNote && (
-                <small style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-xs)' }}>
-                  {countryNote}
-                </small>
-              )}
-            </div>
-          </div>
-
-          {/* Row 3: Gross + FX */}
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="div-gross">{t('dividend:formGrossUSD')}</label>
-              <input
-                id="div-gross"
-                type="number"
-                step="0.01"
-                min={0}
-                value={grossAmountUSD || ''}
-                onChange={e => setGrossAmountUSD(Number(e.target.value))}
-                className="form-input"
-                placeholder="e.g. 1000"
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor="div-fx">{t('dividend:formFxRate')}</label>
-              <input
-                id="div-fx"
-                type="number"
-                step="0.01"
-                min={0}
-                value={dividendFxRate || ''}
-                onChange={e => setDividendFxRate(Number(e.target.value))}
-                className="form-input"
-                placeholder="e.g. 35.00"
-              />
-            </div>
-          </div>
-
-          {/* Preview Box */}
-          {grossAmountUSD > 0 && dividendFxRate > 0 && (
-            <div className="remit-preview">
-              <div className="remit-preview-title">{t('dividend:formPreviewTitle')}</div>
-              <div className="remit-preview-line">
-                <span>{t('dividend:formPreviewGross')}:</span>
-                <span className="mono">${grossAmountUSD.toFixed(2)} × {dividendFxRate.toFixed(2)} = ฿{snapshots.grossAmountTHB.toFixed(2)}</span>
-              </div>
-              <div className="remit-preview-line">
-                <span>{t('dividend:formPreviewWht')} ({whtRate.toFixed(1)}%):</span>
-                <span className="mono">-${whtAmountUSD.toFixed(2)} × {dividendFxRate.toFixed(2)} = -฿{snapshots.whtAmountTHB.toFixed(2)}</span>
-              </div>
-              <div className="remit-preview-divider" />
-              <div className="remit-preview-line" style={{ fontWeight: 600 }}>
-                <span>{t('dividend:formPreviewNet')}:</span>
-                <span className="mono">${netAmountUSD.toFixed(2)} × {dividendFxRate.toFixed(2)} = ฿{snapshots.netAmountTHB.toFixed(2)}</span>
-              </div>
-              <div className="remit-preview-info">{t('dividend:formPreviewInfo')}</div>
-            </div>
-          )}
-
-          {/* Row 4: Notes */}
-          <div className="form-group">
-            <label htmlFor="div-notes">{t('dividend:formNotes')}</label>
-            <input
-              id="div-notes"
-              type="text"
-              value={notes}
-              onChange={e => setNotes(e.target.value)}
-              className="form-input"
-              placeholder={t('dividend:formNotesPlaceholder')}
+              max={today}
+              className={errors.date ? 'input-error' : ''}
+              {...register('date')}
             />
+            {errors.date && <span className="error-msg">{errors.date.message}</span>}
+          </div>
+          <div className="form-group">
+            <label htmlFor="div-symbol">{t('dividend:formSymbol')}</label>
+            {isEdit ? (
+              <input
+                id="div-symbol"
+                type="text"
+                disabled
+                className="form-input"
+                {...register('symbol')}
+              />
+            ) : (
+              <select
+                id="div-symbol"
+                className={errors.symbol ? 'input-error' : ''}
+                {...register('symbol')}
+              >
+                <option value="">{t('dividend:formSymbolSelect')}</option>
+                {availableSymbols.length === 0 ? (
+                  <option value="" disabled>{t('dividend:formNoSymbols')}</option>
+                ) : (
+                  availableSymbols.map(sym => (
+                    <option key={sym} value={sym}>{sym}</option>
+                  ))
+                )}
+              </select>
+            )}
+            {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
           </div>
         </div>
 
-        <div className="modal-actions">
-          <button className="btn btn-secondary" onClick={onClose}>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="div-country">{t('dividend:formCountry')}</label>
+            <select
+              id="div-country"
+              name={countryRegister.name}
+              ref={countryRegister.ref}
+              onBlur={countryRegister.onBlur}
+              value={watchedCountry}
+              onChange={e => {
+                const next = e.target.value as CountryCode;
+                countryRegister.onChange(e);
+                setValue('whtRate', COUNTRY_WHT_INFO[next].defaultWhtRate, { shouldValidate: true });
+              }}
+            >
+              {(['US', 'UK', 'SG', 'OTHER'] as CountryCode[]).map(code => (
+                <option key={code} value={code}>
+                  {isThai ? COUNTRY_WHT_INFO[code].nameTH : COUNTRY_WHT_INFO[code].nameEN}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label htmlFor="div-wht">{t('dividend:formWhtRate')}</label>
+            <input
+              id="div-wht"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              max={100}
+              className={errors.whtRate ? 'input-error' : ''}
+              {...register('whtRate', {
+                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              })}
+            />
+            {errors.whtRate && <span className="error-msg">{errors.whtRate.message}</span>}
+            {countryNote && <span className="hint-text">{countryNote}</span>}
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="div-gross">{t('dividend:formGrossUSD')}</label>
+            <input
+              id="div-gross"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              placeholder="e.g. 1000"
+              className={errors.grossAmountUSD ? 'input-error' : ''}
+              {...register('grossAmountUSD', {
+                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              })}
+            />
+            {errors.grossAmountUSD && <span className="error-msg">{errors.grossAmountUSD.message}</span>}
+          </div>
+          <div className="form-group">
+            <label htmlFor="div-fx">{t('dividend:formFxRate')}</label>
+            <input
+              id="div-fx"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              placeholder="e.g. 35.00"
+              className={errors.dividendFxRate ? 'input-error' : ''}
+              {...register('dividendFxRate', {
+                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              })}
+            />
+            {errors.dividendFxRate && <span className="error-msg">{errors.dividendFxRate.message}</span>}
+          </div>
+        </div>
+
+        {watchedGross > 0 && watchedFx > 0 && (
+          <div className="remit-preview">
+            <div className="remit-preview-title">{t('dividend:formPreviewTitle')}</div>
+            <div className="remit-preview-line">
+              <span>{t('dividend:formPreviewGross')}:</span>
+              <span className="mono">${watchedGross.toFixed(2)} × {watchedFx.toFixed(2)} = ฿{snapshots.grossAmountTHB.toFixed(2)}</span>
+            </div>
+            <div className="remit-preview-line">
+              <span>{t('dividend:formPreviewWht')} ({watchedWhtRate.toFixed(1)}%):</span>
+              <span className="mono">-${whtAmountUSD.toFixed(2)} × {watchedFx.toFixed(2)} = -฿{snapshots.whtAmountTHB.toFixed(2)}</span>
+            </div>
+            <div className="remit-preview-divider" />
+            <div className="remit-preview-line" style={{ fontWeight: 600 }}>
+              <span>{t('dividend:formPreviewNet')}:</span>
+              <span className="mono">${netAmountUSD.toFixed(2)} × {watchedFx.toFixed(2)} = ฿{snapshots.netAmountTHB.toFixed(2)}</span>
+            </div>
+            <div className="remit-preview-info">{t('dividend:formPreviewInfo')}</div>
+          </div>
+        )}
+
+        <div className="form-group">
+          <label htmlFor="div-notes">{t('dividend:formNotes')}</label>
+          <input
+            id="div-notes"
+            type="text"
+            placeholder={t('dividend:formNotesPlaceholder')}
+            {...register('notes')}
+          />
+        </div>
+
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
             {t('dividend:formCancel')}
           </button>
-          <button className="btn btn-primary" onClick={handleSubmit}>
+          <button type="submit" className="btn btn-primary">
             {t('dividend:formSave')}
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </BaseDialog>
   );
 }

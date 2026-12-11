@@ -35,10 +35,6 @@ export function SyncStatusBadge({
     return () => window.clearTimeout(timer);
   }, [isSyncing, lastSavedAt, errorCount]);
 
-  if (!isSyncing && !showSaved) {
-    return null;
-  }
-
   const label = isSyncing
     ? pendingCount > 1
       ? t('common:syncingCount', { count: pendingCount })
@@ -46,13 +42,47 @@ export function SyncStatusBadge({
     : t('common:syncSaved');
 
   return (
-    <span
-      className={`sync-status-badge ${isSyncing ? 'sync-status-syncing' : 'sync-status-saved'}`}
-      role="status"
-      aria-live="polite"
-    >
-      <span className="sync-status-dot" aria-hidden="true" />
-      <span className="sync-status-text">{label}</span>
+    <span className="sync-status-slot" aria-hidden={!isSyncing && !showSaved}>
+      {(isSyncing || showSaved) && (
+        <span
+          className={`sync-status-badge ${isSyncing ? 'sync-status-syncing' : 'sync-status-saved'}`}
+          role="status"
+          aria-live="polite"
+        >
+          {isSyncing ? (
+            <svg
+              className="sync-status-icon sync-status-spin"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 1 1-6.22-8.56" />
+            </svg>
+          ) : (
+            <svg
+              className="sync-status-icon"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          )}
+          <span className="sync-status-dot" aria-hidden="true" />
+          <span className="sync-status-text">{label}</span>
+        </span>
+      )}
     </span>
   );
 }

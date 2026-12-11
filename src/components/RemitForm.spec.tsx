@@ -48,7 +48,7 @@ const existing: RemittanceRecord = {
 function renderForm(props: Partial<Parameters<typeof RemitForm>[0]> = {}) {
   const onSubmit = jest.fn();
   const onCancel = jest.fn();
-  render(
+  const { container } = render(
     <RemitForm
       gains={[allw, spgi]}
       onSubmit={onSubmit}
@@ -56,7 +56,7 @@ function renderForm(props: Partial<Parameters<typeof RemitForm>[0]> = {}) {
       {...props}
     />,
   );
-  return { onSubmit, onCancel };
+  return { onSubmit, onCancel, container };
 }
 
 beforeEach(async () => {
@@ -162,3 +162,31 @@ describe('RemitForm gain preselection', () => {
       expect(screen.getByRole('button', { name: /record/i })).toBeInTheDocument();
     });
   });
+
+describe('RemitForm ergonomics and BaseDialog', () => {
+  it('starts numeric fields empty with inputMode="decimal" and renders BaseDialog attributes', () => {
+    renderForm({ initialSellTradeId: 'sell_allw' });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+
+    const amountInput = document.querySelector('#remit-amount') as HTMLInputElement;
+    const fxInput = document.querySelector('#remit-fx') as HTMLInputElement;
+    expect(amountInput.value).toBe('');
+    expect(fxInput.value).toBe('');
+    expect(amountInput).toHaveAttribute('inputMode', 'decimal');
+    expect(fxInput).toHaveAttribute('inputMode', 'decimal');
+  });
+
+  it('displays a compact 3-column .trade-live-summary preview strip without legacy breakdown lists', () => {
+    const { container } = renderForm({ initialSellTradeId: 'sell_allw' });
+    expect(container.querySelector('.trade-live-summary')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/FX Rate/i), { target: { value: '35' } });
+
+    const summaryStrip = container.querySelector('.trade-live-summary');
+    expect(summaryStrip).not.toBeNull();
+    expect(summaryStrip!.querySelectorAll('.trade-live-summary-item')).toHaveLength(3);
+    expect(container.querySelector('.remit-breakdown')).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import type { TradeTransaction, RemittanceRecord, DividendRecord, DividendRemittance, OutstandingProceedsRow } from '../types/trade';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { useActiveTab } from '../hooks/useActiveTab';
@@ -36,12 +36,13 @@ import {
 } from '../store/authSlice';
 import { validateSellLots, computeAllRealizedGains, validateRemittance } from '../engine/fifoEngine';
 import { computeDividendSummary, getAvailableSymbols, validateRemittance as validateDividendRemittance } from '../engine/dividendEngine';
-import { buildFilingCsv, buildFilingFigures, findFilingIssues } from '../engine/filingSummary';
+import { buildFilingCsv, buildFilingFigures, changedFilingFields, findFilingIssues } from '../engine/filingSummary';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import type { SupportedLang } from '../i18n/index';
 import i18next from 'i18next';
 import { persistLanguage, formatApiError } from '../i18n/index';
+import { getBuildInfo } from '../buildInfo';
 import { TradeForm } from './TradeForm';
 import { TradesTab } from './TradesTab';
 import { RemitForm } from './RemitForm';
@@ -53,12 +54,11 @@ import { DividendTab } from './DividendTab';
 import { DividendForm } from './DividendForm';
 import { DividendRemitForm } from './DividendRemitForm';
 import { ChangePasswordDialog, type ChangePasswordInput } from './ChangePasswordDialog';
-import { IconMenu, IconMoon, IconReceipt, IconSliders, IconSun } from './Icons';
+import { IconMenu, IconReceipt } from './Icons';
 import { Toast, type ToastNotice } from './Toast';
-import { DeployBadge } from './DeployBadge';
 import { SyncStatusBadge } from './SyncStatusBadge';
 import { SyncErrorDialog } from './SyncErrorDialog';
-import { MobileHeaderSheet } from './MobileHeaderSheet';
+import { HeaderMenu } from './MobileHeaderSheet';
 
 export function Dashboard() {
   const dispatch = useAppDispatch();
@@ -148,32 +148,35 @@ export function Dashboard() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [pendingCount, bulkBusy]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
   // Dividend state
   const dividendRecords = useAppSelector(state => state.dividend.records);
-  const dividendDisplayYear = useAppSelector(state => state.dividend.displayYear);
   const dividendAvailableYears = useAppSelector(state => state.dividend.availableYears);
   const [showDividendForm, setShowDividendForm] = useState(false);
   const [editingDividend, setEditingDividend] = useState<DividendRecord | null>(null);
   const [showDividendRemitForm, setShowDividendRemitForm] = useState(false);
   const [remittingDividend, setRemittingDividend] = useState<DividendRecord | null>(null);
   const [dividendDeleteConfirm, setDividendDeleteConfirm] = useState<string | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
 
   const summary = taxSummaries[selectedTaxYear];
   const yearLock = useAppSelector(state => state.filing.locks[selectedTaxYear]);
 
-  const availableYears = Object.keys(taxSummaries)
-    .map(Number)
-    .sort((a, b) => b - a);
-
-  const allYears = availableYears.includes(selectedTaxYear)
-    ? availableYears
-    : [...availableYears, selectedTaxYear].sort((a, b) => b - a);
+  const allYears = useMemo(() => {
+    const years = new Set<number>([new Date().getFullYear(), selectedTaxYear]);
+    for (const y of Object.keys(taxSummaries)) {
+      years.add(Number(y));
+    }
+    for (const g of gains) {
+      for (const r of g.remittances) {
+        const y = Number.parseInt(r.remitDate.slice(0, 4), 10);
+        if (Number.isFinite(y)) years.add(y);
+      }
+    }
+    for (const y of dividendAvailableYears) {
+      years.add(y);
+    }
+    return Array.from(years).sort((a, b) => b - a);
+  }, [taxSummaries, gains, dividendAvailableYears, selectedTaxYear]);
 
   const handleAddTrade = useCallback((trade: TradeTransaction) => {
     setShowForm(false);
@@ -353,24 +356,23 @@ export function Dashboard() {
   const dividendSummary = useMemo(
     () => {
       if (dividendRecords.length === 0) return null;
-      return computeDividendSummary(dividendRecords, dividendDisplayYear);
+      return computeDividendSummary(dividendRecords, selectedTaxYear);
     },
-    [dividendRecords, dividendDisplayYear],
-  );
-
-  // The sheet always reads the tax year the header shows, so there is one
-  // answer to "which year am I filing".
-  const filingDividendSummary = useMemo(
-    () => computeDividendSummary(dividendRecords, selectedTaxYear),
     [dividendRecords, selectedTaxYear],
   );
+
+  // The sheet and every tab share selectedTaxYear so all PND 90 figures stay aligned.
   const filingFigures = useMemo(
-    () => buildFilingFigures(selectedTaxYear, summary, filingDividendSummary),
-    [selectedTaxYear, summary, filingDividendSummary],
+    () => buildFilingFigures(selectedTaxYear, summary, dividendSummary ?? undefined),
+    [selectedTaxYear, summary, dividendSummary],
   );
   const filingIssues = useMemo(
     () => findFilingIssues(gains, selectedTaxYear),
     [gains, selectedTaxYear],
+  );
+  const changedFields = useMemo(
+    () => (yearLock ? changedFilingFields(filingFigures, yearLock.figures) : []),
+    [yearLock, filingFigures],
   );
   const handleExportFiling = useCallback(() => {
     const csv = buildFilingCsv(filingFigures, {
@@ -498,7 +500,8 @@ export function Dashboard() {
     );
   }, [dispatch, dividendRecords]);
 
-  const handleDividendYearChange = useCallback((year: number) => {
+  const handleGlobalYearChange = useCallback((year: number) => {
+    dispatch(setSelectedTaxYear(year));
     dispatch(setDividendDisplayYear(year));
   }, [dispatch]);
 
@@ -508,13 +511,23 @@ export function Dashboard() {
   }, []);
 
   const currentLang = i18next.language as SupportedLang;
-
-  // Data freshness
-  const lastUpdated = useMemo(() => {
-    if (trades.length === 0) return null;
-    const dates = trades.map(tc => tc.date).sort().reverse();
-    return dates[0];
-  }, [trades]);
+  const buildInfo = getBuildInfo();
+  const filingStatus: 'drift' | 'warn' | 'locked' | 'ready' =
+    yearLock && changedFields.length > 0
+      ? 'drift'
+      : filingIssues.length > 0
+        ? 'warn'
+        : yearLock
+          ? 'locked'
+          : 'ready';
+  const filingStatusTitle =
+    filingStatus === 'drift'
+      ? t('common:filingStatusDrift')
+      : filingStatus === 'warn'
+        ? t('common:filingStatusAttention')
+        : filingStatus === 'locked'
+          ? t('common:filingStatusLocked')
+          : t('common:filingStatusReady');
 
   return (
     <div className="dashboard">
@@ -522,9 +535,34 @@ export function Dashboard() {
       <header className="dashboard-header">
         <div className="header-left">
           <h1>{t('common:appTitle')}</h1>
-          <p className="header-subtitle">{t('common:appSubtitle')}</p>
+          {buildInfo.env !== 'PRD' && (
+            <span
+              className={`header-env-pill header-env-${buildInfo.env.toLowerCase()}`}
+              title={buildInfo.formattedTime
+                ? t('common:deployBadgeTitle', { env: buildInfo.env, time: buildInfo.formattedTime })
+                : t('common:deployBadgeNoTime', { env: buildInfo.env })}
+            >
+              {buildInfo.env}
+            </span>
+          )}
         </div>
         <div className="header-right">
+          <div className="header-year-control">
+            <label htmlFor="global-tax-year" className="header-year-label">
+              {t('common:taxYear')}:
+            </label>
+            <select
+              id="global-tax-year"
+              className="header-year-select"
+              value={selectedTaxYear}
+              onChange={e => handleGlobalYearChange(Number(e.target.value))}
+            >
+              {allYears.map(year => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </select>
+          </div>
+
           <SyncStatusBadge
             pendingCount={pendingCount}
             bulkBusy={bulkBusy || isSaving}
@@ -536,6 +574,7 @@ export function Dashboard() {
             type="button"
             className="btn btn-secondary filing-summary-btn"
             onClick={() => setShowFiling(true)}
+            title={filingStatusTitle}
           >
             <IconReceipt size={16} />
             <span className="filing-label-full">
@@ -544,80 +583,14 @@ export function Dashboard() {
             <span className="filing-label-short">
               {t('common:filingSummaryShort', { year: selectedTaxYear })}
             </span>
+            <span
+              className={`filing-status-dot filing-status-${filingStatus}`}
+              aria-hidden="true"
+            />
           </button>
 
-          <div className="header-secondary-controls">
-            {authUser && (
-              <div className="header-account" aria-label={t('auth:accountMenuLabel')}>
-                <span
-                  className="header-account-name"
-                  title={t('auth:signedInAs', { name: authUser.displayName })}
-                >
-                  {authUser.displayName}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-ghost header-account-btn"
-                  onClick={handleOpenChangePassword}
-                  disabled={authLoading}
-                >
-                  {t('auth:changePassword')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary header-account-btn"
-                  onClick={handleSignOut}
-                  disabled={authLoading}
-                >
-                  {authLoading ? t('auth:signingOut') : t('auth:signOut')}
-                </button>
-              </div>
-            )}
-
-            {/* Display Density Toggle */}
-            <button
-              type="button"
-              className="theme-toggle density-toggle"
-              onClick={toggleDensity}
-              aria-pressed={density === 'compact'}
-              title={density === 'comfortable' ? t('common:switchToCompact') : t('common:switchToComfortable')}
-              aria-label={density === 'comfortable' ? t('common:switchToCompact') : t('common:switchToComfortable')}
-            >
-              <IconSliders size={17} />
-            </button>
-
-            {/* Theme Toggle */}
-            <button
-              className="theme-toggle"
-              onClick={toggleTheme}
-              title={theme === 'light' ? t('common:switchToDark') : t('common:switchToLight')}
-              aria-label={theme === 'light' ? t('common:switchToDark') : t('common:switchToLight')}
-            >
-              {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
-            </button>
-
-            {/* Language Switcher */}
-            <div className="lang-switcher">
-              <button
-                className={`lang-btn${currentLang === 'th' ? ' active' : ''}`}
-                onClick={() => handleLangSwitch('th')}
-                title={t('common:thaiLabel')}
-              >
-                TH
-              </button>
-              <button
-                className={`lang-btn${currentLang === 'en' ? ' active' : ''}`}
-                onClick={() => handleLangSwitch('en')}
-                title={t('common:englishLabel')}
-              >
-                EN
-              </button>
-            </div>
-
-            <DeployBadge />
-          </div>
-
           <button
+            ref={menuBtnRef}
             type="button"
             className="theme-toggle header-menu-btn"
             onClick={() => setShowMobileMenu(true)}
@@ -639,9 +612,6 @@ export function Dashboard() {
           gains={gains}
           summary={summary}
           selectedYear={selectedTaxYear}
-          availableYears={allYears}
-          lastUpdated={lastUpdated}
-          onYearChange={year => dispatch(setSelectedTaxYear(year))}
           onEdit={handleEditTrade}
           onDelete={handleDeleteTrade}
           onAddNew={() => setShowForm(true)}
@@ -654,14 +624,12 @@ export function Dashboard() {
       ) : activeTab === 'dividends' ? (
         <DividendTab
           dividends={dividendRecords}
-          displayYear={dividendDisplayYear}
+          displayYear={selectedTaxYear}
           summary={dividendSummary}
           onAdd={() => setShowDividendForm(true)}
           onEdit={handleEditDividend}
           onDelete={handleDeleteDividend}
           onRemit={handleRemitDividend}
-          onYearChange={handleDividendYearChange}
-          availableYears={dividendAvailableYears}
           onDeleteRemittance={handleDeleteDividendRemittance}
           onSetRemittanceDocRef={(dividendId, remittanceId, docRef) => {
             void dispatch(
@@ -680,6 +648,7 @@ export function Dashboard() {
       ) : (
         <RemittanceLog
           gains={gains}
+          selectedYear={selectedTaxYear}
           onSetDocRef={(sellTradeId, remittanceId, docRef) => {
             void dispatch(
               enqueueOptimisticOp({
@@ -837,9 +806,9 @@ export function Dashboard() {
         />
       )}
 
-      {/* Mobile Header Bottom Sheet */}
+      {/* Unified Header Preferences & Account Menu */}
       {showMobileMenu && (
-        <MobileHeaderSheet
+        <HeaderMenu
           authUser={authUser}
           authLoading={authLoading}
           theme={theme}
@@ -851,6 +820,7 @@ export function Dashboard() {
           onChangePassword={handleMobileChangePassword}
           onSignOut={handleMobileSignOut}
           onClose={() => setShowMobileMenu(false)}
+          returnFocusRef={menuBtnRef}
         />
       )}
 

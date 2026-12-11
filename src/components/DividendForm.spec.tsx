@@ -241,3 +241,64 @@ describe('DividendForm modal display', () => {
     expect(screen.queryByText(/วันที่ได้รับไม่สามารถเลือกเกินวันปัจจุบันได้|Date received cannot be later than today/i)).not.toBeInTheDocument();
   });
 });
+
+describe('DividendForm RHF + Zod ergonomics and BaseDialog', () => {
+  beforeEach(async () => {
+    const { default: i18next } = await import('../i18n/index');
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
+  });
+
+  it('starts gross and FX empty with inputMode="decimal" and updates country WHT rate on country change', () => {
+    const { container } = render(
+      <DividendForm
+        open={true}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+        availableSymbols={['AAPL']}
+      />,
+    );
+
+    const gross = container.querySelector('#div-gross') as HTMLInputElement;
+    const fx = container.querySelector('#div-fx') as HTMLInputElement;
+    const wht = container.querySelector('#div-wht') as HTMLInputElement;
+
+    expect(gross.value).toBe('');
+    expect(fx.value).toBe('');
+    expect(gross).toHaveAttribute('inputMode', 'decimal');
+    expect(fx).toHaveAttribute('inputMode', 'decimal');
+    expect(wht).toHaveAttribute('inputMode', 'decimal');
+    expect(wht.value).toBe('15');
+
+    fireEvent.change(container.querySelector('#div-country')!, { target: { value: 'SG' } });
+    expect(wht.value).toBe('0');
+  });
+
+  it('shows inline .error-msg validation messages in active language on form submit and reacts to language change', async () => {
+    const { default: i18next } = await import('../i18n/index');
+    const onSave = jest.fn();
+    const { container } = render(
+      <DividendForm
+        open={true}
+        onClose={jest.fn()}
+        onSave={onSave}
+        availableSymbols={['AAPL']}
+      />,
+    );
+
+    const form = container.querySelector('form')!;
+    expect(form).not.toBeNull();
+    fireEvent.submit(form);
+
+    await act(async () => {});
+    expect(container.querySelectorAll('.error-msg').length).toBeGreaterThanOrEqual(2);
+    expect(onSave).not.toHaveBeenCalled();
+
+    // Reactive country note when switching language without remounting
+    await act(async () => {
+      await i18next.changeLanguage('th');
+    });
+    expect(container.textContent).toMatch(/สหรัฐ|ภาษีหัก|US|WHT/);
+  });
+});

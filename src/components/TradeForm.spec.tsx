@@ -84,21 +84,21 @@ describe('TradeForm trade type toggle', () => {
     expect(sellButton()).toHaveAttribute('aria-checked', 'true');
     expect(formValues().date).toBe('2026-01-15');
     expect(formValues().symbol).toBe('');
-      expect(formValues().quantity).toBe('0');
-    expect(formValues().price).toBe('0');
+    expect(formValues().quantity).toBe('');
+    expect(formValues().price).toBe('');
     expect(formValues().notes).toBe('');
-      expect((document.querySelector('#trade-commission') as HTMLInputElement).value).toBe('0');
+    expect((document.querySelector('#trade-commission') as HTMLInputElement).value).toBe('');
   });
 
-      it('clears the slip gross amount when the type changes', () => {
-        renderForm({ remainingLots: [aaplLot] });
-        fillBuyFields();
-        fireEvent.change(document.querySelector('#trade-gross-amount')!, { target: { value: '1855.5' } });
+  it('clears the slip gross amount when the type changes', () => {
+    renderForm({ remainingLots: [aaplLot] });
+    fillBuyFields();
+    fireEvent.change(document.querySelector('#trade-gross-amount')!, { target: { value: '1855.5' } });
 
-        fireEvent.click(sellButton());
+    fireEvent.click(sellButton());
 
-        expect((document.querySelector('#trade-gross-amount') as HTMLInputElement).value).toBe('');
-      });
+    expect((document.querySelector('#trade-gross-amount') as HTMLInputElement).value).toBe('');
+  });
 
   it('does not clear the fields when the active type is clicked again', () => {
     renderForm();
@@ -111,11 +111,11 @@ describe('TradeForm trade type toggle', () => {
     expect(formValues().notes).toBe('first lot');
   });
 
-  it('keeps both type buttons enabled in edit mode', () => {
+  it('locks both type buttons in edit mode', () => {
     renderForm({ trade: editTrade });
 
-    expect(buyButton()).not.toBeDisabled();
-    expect(sellButton()).not.toBeDisabled();
+    expect(buyButton()).toBeDisabled();
+    expect(sellButton()).toBeDisabled();
     expect(buyButton()).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -255,5 +255,28 @@ describe('TradeForm progressive disclosure, live summary & keyboard ergonomics',
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses BaseDialog role, inputMode="decimal", SELL inline provider pill, and displays Net fees only once', () => {
+    const { container } = renderForm({ remainingLots: [aaplLot] });
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
+    expect(document.querySelector('#trade-quantity')).toHaveAttribute('inputMode', 'decimal');
+    expect(document.querySelector('#trade-price')).toHaveAttribute('inputMode', 'decimal');
+    expect(document.querySelector('#trade-commission')).toHaveAttribute('inputMode', 'decimal');
+
+    // Fill qty + price: .trade-live-summary shows Net fees once (not duplicated in collapsible badge)
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Unit Price (USD)'), { target: { value: '100' } });
+    expect(container.querySelectorAll('.trade-live-summary-item')).toHaveLength(3);
+    expect(container.querySelector('.form-collapsible-badge')).toBeNull();
+
+    // Switch to SELL: omits disabled #trade-provider select and renders .provider-inline-pill on symbol select
+    fireEvent.click(sellButton());
+    expect(container.querySelector('#trade-provider')).toBeNull();
+
+    fireEvent.change(container.querySelector('#trade-symbol')!, { target: { value: 'sell|AAPL|Dime' } });
+    const pill = container.querySelector('.provider-inline-pill');
+    expect(pill).not.toBeNull();
+    expect(pill!.textContent).toContain('Dime');
   });
 });

@@ -2,9 +2,17 @@
 // Modal for recording a dividend remittance into Thailand.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import type { DividendRecord, DividendRemittance } from '../types/trade';
-import { calculateWhtCredit, validateRemittance } from '../engine/dividendEngine';
+import {
+  calculateWhtCredit,
+  validateRemittance,
+  type ValidationErrorCode,
+} from '../engine/dividendEngine';
+import { BaseDialog } from './BaseDialog';
 
 interface DividendRemitFormProps {
   open: boolean;
@@ -13,6 +21,8 @@ interface DividendRemitFormProps {
   onRemit: (remittance: DividendRemittance) => boolean | void;
   dividend: DividendRecord;
 }
+
+const EMPTY_NUMERIC = '' as unknown as number;
 
 export function DividendRemitForm({
   open,
@@ -23,229 +33,275 @@ export function DividendRemitForm({
   const { t } = useTranslation();
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const submittedRef = useRef(false);
+  const [rootError, setRootError] = useState('');
+  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        remitDate: z
+          .string()
+          .min(1, { message: t('dividend:remitDateRequired') })
+          .refine(val => val <= today, { message: t('dividend:remitDateRequired') }),
+        remitFxRate: z
+          .number({ message: t('dividend:remitFxRequired') })
+          .positive({ message: t('dividend:remitFxRequired') }),
+        amountUSD: z
+          .number({ message: t('dividend:remitInvalidAmount') })
+          .positive({ message: t('remittance:remitAmountPositive') }),
+        notes: z.string().optional(),
+      }),
+    [t, today],
+  );
+
+  type FormValues = z.infer<typeof schema>;
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    setValue,
+    formState: { errors },
+  } = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      remitDate: today,
+      remitFxRate: EMPTY_NUMERIC,
+      amountUSD: EMPTY_NUMERIC,
+      notes: '',
+    },
+  });
 
   useEffect(() => {
     if (open) {
       submittedRef.current = false;
+      setRootError('');
       setDraftId(crypto.randomUUID());
+      reset({
+        remitDate: today,
+        remitFxRate: EMPTY_NUMERIC,
+        amountUSD: EMPTY_NUMERIC,
+        notes: '',
+      });
     }
-  }, [open, dividend.id]);
+  }, [open, dividend.id, today, reset]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
-
-  const [amountUSD, setAmountUSD] = useState(0);
-  const [remitDate, setRemitDate] = useState('');
-  const [remitFxRate, setRemitFxRate] = useState(0);
-  const [notes, setNotes] = useState('');
-  const [error, setError] = useState('');
+  const watchedAmount = Number(watch('amountUSD')) || 0;
+  const watchedFxRate = Number(watch('remitFxRate')) || 0;
+  const watchedDate = watch('remitDate') ?? '';
 
   // ─── Computed ────────────────────────────────────────────────────────
 
-  const validation = useMemo(
-    () => validateRemittance(dividend, amountUSD),
-    [dividend, amountUSD],
-  );
-
   const whtCreditTHB = useMemo(
-    () => calculateWhtCredit(
-      amountUSD,
-      dividend.netAmountUSD,
-      dividend.whtAmountUSD,
-      remitFxRate,
-    ),
-    [amountUSD, dividend.netAmountUSD, dividend.whtAmountUSD, remitFxRate],
+    () =>
+      calculateWhtCredit(
+        watchedAmount,
+        dividend.netAmountUSD,
+        dividend.whtAmountUSD,
+        watchedFxRate,
+      ),
+    [watchedAmount, dividend.netAmountUSD, dividend.whtAmountUSD, watchedFxRate],
   );
 
-  const remitTHB = amountUSD * remitFxRate;
-  const reportableIncomeTHB = remitTHB;  // must derive from remitFxRate, never dividendFxRate (BR2)
+  const remitTHB = watchedAmount * watchedFxRate;
+  const reportableIncomeTHB = remitTHB; // must derive from remitFxRate, never dividendFxRate (BR2)
 
   // ─── Handlers ────────────────────────────────────────────────────────
 
   const handleRemitAll = () => {
-    setAmountUSD(dividend.remainingToRemitUSD);
+    setValue('amountUSD', dividend.remainingToRemitUSD, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
   };
 
-  const rejectionMessage = (reason: string | undefined): string => {
-      if (reason?.includes('เกิน')) {
-        return `${t('remittance:remitExceeds')}: $${dividend.remainingToRemitUSD.toFixed(2)}`;
-      }
-      if (reason?.includes('มากกว่า 0')) {
-        return t('remittance:remitAmountPositive');
-      }
-      return t('dividend:remitInvalidAmount');
-    };
+  const rejectionMessage = (code: ValidationErrorCode | undefined): string => {
+    if (code === 'exceedsRemaining') {
+      return `${t('remittance:remitExceeds')}: $${dividend.remainingToRemitUSD.toFixed(2)}`;
+    }
+    if (code === 'nonPositive') {
+      return t('remittance:remitAmountPositive');
+    }
+    return t('dividend:remitInvalidAmount');
+  };
 
-    const handleSubmit = () => {
+  const onFormSubmit = (data: FormValues) => {
     if (submittedRef.current) return;
-    setError('');
+    setRootError('');
 
-      if (!remitDate) { setError(t('dividend:remitDateRequired')); return; }
-      if (remitFxRate <= 0) { setError(t('dividend:remitFxRequired')); return; }
-      if (!validation.valid) { setError(rejectionMessage(validation.message)); return; }
+    const result = validateRemittance(dividend, data.amountUSD);
+    if (!result.valid) {
+      setRootError(rejectionMessage(result.code));
+      return;
+    }
+
+    const thb = data.amountUSD * data.remitFxRate;
+    const credit = calculateWhtCredit(
+      data.amountUSD,
+      dividend.netAmountUSD,
+      dividend.whtAmountUSD,
+      data.remitFxRate,
+    );
 
     const remittance: DividendRemittance = {
       id: draftId,
       dividendId: dividend.id,
-      amountUSD,
-      remitDate,
-      remitFxRate,
-      remitTHB,
-      reportableIncomeTHB,
-      whtCreditTHB,
-      notes: notes || undefined,
+      amountUSD: data.amountUSD,
+      remitDate: data.remitDate,
+      remitFxRate: data.remitFxRate,
+      remitTHB: thb,
+      reportableIncomeTHB: thb,
+      whtCreditTHB: credit,
+      notes: data.notes || undefined,
     };
 
-      submittedRef.current = true;
-      if (onRemit(remittance) === false) {
-        submittedRef.current = false;
-        setError(t('remittance:remitRejected'));
-        return;
-      }
+    submittedRef.current = true;
+    if (onRemit(remittance) === false) {
+      submittedRef.current = false;
+      setRootError(t('remittance:remitRejected'));
+      return;
+    }
 
-    setAmountUSD(0);
-    setRemitDate('');
-    setRemitFxRate(0);
-    setNotes('');
+    reset({
+      remitDate: today,
+      remitFxRate: EMPTY_NUMERIC,
+      amountUSD: EMPTY_NUMERIC,
+      notes: '',
+    });
     onClose();
   };
 
-  if (!open) return null;
+  const isSubmitDisabled = !(
+    watchedAmount > 0 &&
+    Number.isFinite(watchedAmount) &&
+    watchedFxRate > 0 &&
+    Number.isFinite(watchedFxRate) &&
+    Boolean(watchedDate)
+  );
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div
-        className="modal-content"
-        style={{ maxWidth: '460px' }}
-        onClick={e => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
-        <div className="modal-header">
-          <h2>
-            {t('dividend:remitDialogTitle')}
-            <span className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', marginLeft: '8px' }}>
-              ({dividend.symbol} — ${dividend.remainingToRemitUSD.toFixed(2)} {t('dividend:remitRemaining')})
-            </span>
-          </h2>
-          <button className="btn-close" onClick={onClose} aria-label="Close">&times;</button>
-        </div>
+    <BaseDialog
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title={t('dividend:remitDialogTitle')}
+      subtitle={`(${dividend.symbol} — $${dividend.remainingToRemitUSD.toFixed(2)} ${t('dividend:remitRemaining')})`}
+    >
+      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
+        {rootError && (
+          <div className="form-error-banner" role="alert">{rootError}</div>
+        )}
 
-        <div className="modal-body">
-          {error && (
-            <div className="form-error-banner">⚠️ {error}</div>
-          )}
-
-          {/* Row 1: Remit Date + FX Rate */}
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="dremit-date">{t('dividend:remitDate')}</label>
-              <input
-                id="dremit-date"
-                type="date"
-                value={remitDate}
-                onChange={e => setRemitDate(e.target.value)}
-                className="form-input"
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor="dremit-fx">{t('dividend:remitFxRate')}</label>
-              <input
-                id="dremit-fx"
-                type="number"
-                step="0.01"
-                min={0}
-                value={remitFxRate || ''}
-                onChange={e => setRemitFxRate(Number(e.target.value))}
-                className="form-input"
-                placeholder="e.g. 35.00"
-              />
-            </div>
-          </div>
-
-          {/* Row 2: Amount */}
+        {/* Row 1: Remit Date + FX Rate */}
+        <div className="form-row">
           <div className="form-group">
-            <label htmlFor="dremit-amount">{t('dividend:remitAmount')}</label>
-            <div className="form-input-with-action">
-              <input
-                id="dremit-amount"
-                type="number"
-                step="0.01"
-                min={0}
-                max={dividend.remainingToRemitUSD}
-                value={amountUSD || ''}
-                onChange={e => setAmountUSD(Number(e.target.value))}
-                className="form-input"
-                placeholder="0.00"
-                style={{ flex: 1 }}
-              />
-              <button
-                className="btn btn-sm btn-ghost"
-                onClick={handleRemitAll}
-                title={t('dividend:remitRemitAll')}
-              >
-                {t('dividend:remitRemitAll')}
-              </button>
-            </div>
-            <small style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-xs)' }}>
-              {t('dividend:remitMax')}: ${dividend.remainingToRemitUSD.toFixed(2)}
-            </small>
-          </div>
-
-          {/* Preview */}
-          {amountUSD > 0 && remitFxRate > 0 && (
-            <div className="remit-preview">
-              <div className="remit-preview-title">{t('dividend:remitPreviewTitle')}</div>
-              <div className="remit-preview-line">
-                <span>{t('dividend:remitPreviewReceived')}:</span>
-                <span className="mono">${amountUSD.toFixed(2)} × {remitFxRate.toFixed(2)} = ฿{remitTHB.toFixed(2)}</span>
-              </div>
-              <div className="remit-preview-divider" />
-              <div className="remit-preview-line" style={{ fontWeight: 600 }}>
-                <span>{t('dividend:remitPreviewReportable')}:</span>
-                <span className="mono">฿{reportableIncomeTHB.toFixed(2)}</span>
-              </div>
-              <div className="remit-preview-line">
-                <span>{t('dividend:remitPreviewWhtCredit')}:</span>
-                <span className="mono">฿{whtCreditTHB.toFixed(2)}</span>
-              </div>
-              <div className="remit-preview-info">{t('dividend:remitPreviewInfo')}</div>
-            </div>
-          )}
-
-          {/* Notes */}
-          <div className="form-group">
-            <label htmlFor="dremit-notes">{t('dividend:formNotes')}</label>
+            <label htmlFor="dremit-date">{t('dividend:remitDate')}</label>
             <input
-              id="dremit-notes"
-              type="text"
-              value={notes}
-              onChange={e => setNotes(e.target.value)}
-              className="form-input"
-              placeholder={t('dividend:formNotesPlaceholder')}
+              id="dremit-date"
+              type="date"
+              max={today}
+              {...register('remitDate')}
+              className={`form-input${errors.remitDate ? ' input-error' : ''}`}
             />
+            {errors.remitDate && <span className="error-msg">{errors.remitDate.message}</span>}
+          </div>
+          <div className="form-group">
+            <label htmlFor="dremit-fx">{t('dividend:remitFxRate')}</label>
+            <input
+              id="dremit-fx"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              {...register('remitFxRate', {
+                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              })}
+              className={`form-input${errors.remitFxRate ? ' input-error' : ''}`}
+              placeholder="e.g. 35.00"
+            />
+            {errors.remitFxRate && <span className="error-msg">{errors.remitFxRate.message}</span>}
           </div>
         </div>
 
-        <div className="modal-actions">
-          <button className="btn btn-secondary" onClick={onClose}>
+        {/* Row 2: Amount */}
+        <div className="form-group">
+          <label htmlFor="dremit-amount">{t('dividend:remitAmount')}</label>
+          <div className="form-input-with-action">
+            <input
+              id="dremit-amount"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              {...register('amountUSD', {
+                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              })}
+              className={`form-input${errors.amountUSD ? ' input-error' : ''}`}
+              placeholder="0.00"
+              style={{ flex: 1 }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={handleRemitAll}
+              title={t('dividend:remitRemitAll')}
+            >
+              {t('dividend:remitRemitAll')}
+            </button>
+          </div>
+          {errors.amountUSD && <span className="error-msg">{errors.amountUSD.message}</span>}
+          <small style={{ color: 'var(--color-text-tertiary)', fontSize: 'var(--text-xs)' }}>
+            {t('dividend:remitMax')}: ${dividend.remainingToRemitUSD.toFixed(2)}
+          </small>
+        </div>
+
+        {/* Preview */}
+        {watchedAmount > 0 && watchedFxRate > 0 && (
+          <div className="remit-preview">
+            <div className="remit-preview-title">{t('dividend:remitPreviewTitle')}</div>
+            <div className="remit-preview-line">
+              <span>{t('dividend:remitPreviewReceived')}:</span>
+              <span className="mono">${watchedAmount.toFixed(2)} × {watchedFxRate.toFixed(2)} = ฿{remitTHB.toFixed(2)}</span>
+            </div>
+            <div className="remit-preview-divider" />
+            <div className="remit-preview-line" style={{ fontWeight: 600 }}>
+              <span>{t('dividend:remitPreviewReportable')}:</span>
+              <span className="mono">฿{reportableIncomeTHB.toFixed(2)}</span>
+            </div>
+            <div className="remit-preview-line">
+              <span>{t('dividend:remitPreviewWhtCredit')}:</span>
+              <span className="mono">฿{whtCreditTHB.toFixed(2)}</span>
+            </div>
+            <div className="remit-preview-info">{t('dividend:remitPreviewInfo')}</div>
+          </div>
+        )}
+
+        {/* Notes */}
+        <div className="form-group">
+          <label htmlFor="dremit-notes">{t('dividend:formNotes')}</label>
+          <input
+            id="dremit-notes"
+            type="text"
+            {...register('notes')}
+            className="form-input"
+            placeholder={t('dividend:formNotesPlaceholder')}
+          />
+        </div>
+
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
             {t('dividend:formCancel')}
           </button>
           <button
+            type="submit"
             className="btn btn-primary"
-            onClick={handleSubmit}
-            disabled={!(Number(amountUSD) > 0 && !isNaN(Number(amountUSD)) && Number(remitFxRate) > 0 && !isNaN(Number(remitFxRate)) && !!remitDate)}
+            disabled={isSubmitDisabled}
           >
             {t('dividend:remitSubmit')}
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </BaseDialog>
   );
 }

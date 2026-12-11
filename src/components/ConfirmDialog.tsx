@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
+import { BaseDialog } from './BaseDialog';
 
 interface ConfirmDialogProps {
   message: string;
@@ -19,15 +20,6 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const confirmedRef = useRef(false);
 
-  // Close on ESC
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onCancel]);
-
   const handleConfirm = () => {
     if (confirmedRef.current) return;
     confirmedRef.current = true;
@@ -35,26 +27,30 @@ export function ConfirmDialog({
   };
 
   return (
-    <div className="trade-form-overlay" onClick={onCancel}>
-      <div className="trade-form-modal" style={{ width: 400 }} onClick={e => e.stopPropagation()}>
-        <div className="trade-form-header">
-          <h2>{message}</h2>
-        </div>
-        <div className="trade-form">
-          <div className="form-actions" style={{ borderTop: 'none', paddingTop: 0 }}>
-            <button className="btn btn-secondary" onClick={onCancel}>
-              {cancelLabel}
-            </button>
-            <button
-              className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
-              onClick={handleConfirm}
-              autoFocus
-            >
-              {confirmLabel}
-            </button>
-          </div>
+    <BaseDialog
+      open={true}
+      onClose={onCancel}
+      title={message}
+      role="alertdialog"
+      size="sm"
+      hideCloseButton
+      overlayClassName="dialog-nested"
+    >
+      <div className="trade-form">
+        <div className="form-actions" style={{ borderTop: 'none', paddingTop: 0 }}>
+          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
+            onClick={handleConfirm}
+            autoFocus
+          >
+            {confirmLabel}
+          </button>
         </div>
       </div>
-    </div>
+    </BaseDialog>
   );
 }

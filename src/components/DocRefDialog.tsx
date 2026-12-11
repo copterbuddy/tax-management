@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BaseDialog } from './BaseDialog';
 
 interface DocRefDialogProps {
   /** Remittance label shown in the title, e.g. "ALLW · 2026-04-07". */
@@ -21,14 +22,6 @@ export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogPr
   const [error, setError] = useState<string | null>(null);
   const submittedRef = useRef(false);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
   const submitOnce = (next: string | null) => {
     if (submittedRef.current) return;
     submittedRef.current = true;
@@ -49,59 +42,57 @@ export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogPr
   };
 
   return (
-    <div
-      className="trade-form-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('remittance:docDialogTitle')}
-      onClick={onClose}
+    <BaseDialog
+      open={true}
+      onClose={onClose}
+      title={t('remittance:docDialogTitle')}
+      size="sm"
+      className="doc-dialog"
     >
-      <div className="trade-form-modal doc-dialog" onClick={e => e.stopPropagation()}>
-        <div className="trade-form-header">
-          <h2>{t('remittance:docDialogTitle')}</h2>
-          <button className="btn-close" onClick={onClose} aria-label={t('common:close')}>
-            &times;
+      <form
+        onSubmit={e => {
+          e.preventDefault();
+          handleSave();
+        }}
+        className="trade-form"
+        noValidate
+      >
+        <p className="filing-subtitle">{subject} — {t('remittance:docHint')}</p>
+
+        {value && (
+          <p className="doc-open-line">
+            <a href={value} target="_blank" rel="noopener noreferrer">{t('remittance:docOpen')}</a>
+          </p>
+        )}
+
+        <div className="form-group">
+          <label htmlFor="doc-ref-url">{t('remittance:docUrlLabel')}</label>
+          <input
+            id="doc-ref-url"
+            type="url"
+            inputMode="url"
+            placeholder="https://"
+            value={url}
+            onChange={e => { setUrl(e.target.value); setError(null); }}
+            className={error ? 'input-error' : ''}
+          />
+          {error && <span className="error-msg">{error}</span>}
+        </div>
+
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            {t('common:cancel')}
+          </button>
+          {value && (
+            <button type="button" className="btn btn-secondary" onClick={() => submitOnce(null)}>
+              {t('remittance:docRemove')}
+            </button>
+          )}
+          <button type="submit" className="btn btn-primary">
+            {t('remittance:docSave')}
           </button>
         </div>
-
-        <div className="trade-form">
-          <p className="filing-subtitle">{subject} — {t('remittance:docHint')}</p>
-
-          {value && (
-            <p className="doc-open-line">
-              <a href={value} target="_blank" rel="noopener noreferrer">{t('remittance:docOpen')}</a>
-            </p>
-          )}
-
-          <div className="form-group">
-            <label htmlFor="doc-ref-url">{t('remittance:docUrlLabel')}</label>
-            <input
-              id="doc-ref-url"
-              type="url"
-              inputMode="url"
-              placeholder="https://"
-              value={url}
-              onChange={e => { setUrl(e.target.value); setError(null); }}
-              className={error ? 'input-error' : ''}
-            />
-            {error && <span className="error-msg">{error}</span>}
-          </div>
-
-          <div className="form-actions">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              {t('common:cancel')}
-            </button>
-            {value && (
-              <button type="button" className="btn btn-secondary" onClick={() => submitOnce(null)}>
-                {t('remittance:docRemove')}
-              </button>
-            )}
-            <button type="button" className="btn btn-primary" onClick={handleSave}>
-              {t('remittance:docSave')}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      </form>
+    </BaseDialog>
   );
 }

@@ -47,8 +47,13 @@ function seedStorage() {
 async function renderDashboard() {
   seedStorage();
   const { store } = await import('../store');
+  const { setSelectedTaxYear } = await import('../store/tradeSlice');
+  const { setDividendDisplayYear } = await import('../store/dividendSlice');
   const { ThemeProvider } = await import('../context/ThemeContext');
   const { Dashboard } = await import('./Dashboard');
+
+  store.dispatch(setSelectedTaxYear(2026));
+  store.dispatch(setDividendDisplayYear(2026));
 
   return render(
     <ThemeProvider>
@@ -88,10 +93,12 @@ describe('tab navigation placement', () => {
     }
   });
 
-  it('renders the tab nav before the year filter and the trade table', async () => {
+  it('renders the global tax-year control before the tab nav, and tab nav before the trade table', async () => {
     const { container } = await renderDashboard();
     const nav = container.querySelector('.tab-nav')!;
-    expect(precedes(nav, container.querySelector('.year-filter')!)).toBe(true);
+    const globalYear = container.querySelector('#global-tax-year')!;
+    expect(globalYear).not.toBeNull();
+    expect(precedes(globalYear, nav)).toBe(true);
     expect(precedes(nav, container.querySelector('table')!)).toBe(true);
   });
 
@@ -108,27 +115,28 @@ describe('tab navigation placement', () => {
 // ─── Requirement: Capital-gain summary belongs to the Trades tab ────────────
 
 describe('tab-scoped capital-gain summary', () => {
-  it('shows the capital-gain cards and provider row on the Trades tab', async () => {
+  it('shows the 4 capital-gain cards and omits provider breakdown for a single active broker on Trades tab', async () => {
     const { container } = await renderDashboard();
     expect(container.querySelector('.trades-tab')).not.toBeNull();
-    expect(container.querySelector('.kpi-provider-row')).not.toBeNull();
+    expect(container.querySelector('.provider-breakdown')).toBeNull();
     expect(container.querySelectorAll('.trades-tab .kpi-grid:not(.kpi-provider-row) .kpi-card')).toHaveLength(4);
   });
 
-  it('shows no capital-gain card or provider row on the Dividend tab', async () => {
+  it('shows no capital-gain card or provider row on the Dividend tab while keeping global year control', async () => {
     const { container } = await renderDashboard();
     clickTab(container, 1);
-    // No capital-gain summary: the trades year selector and provider row are absent.
+    expect(container.querySelector('#global-tax-year')).not.toBeNull();
     expect(container.querySelector('#year-select')).toBeNull();
-    expect(container.querySelector('.kpi-provider-row')).toBeNull();
-    expect(container.querySelectorAll('.kpi-card')).toHaveLength(6);
+    expect(container.querySelector('.provider-breakdown')).toBeNull();
+    expect(container.querySelectorAll('.kpi-card')).toHaveLength(4);
   });
 
-  it('shows no capital-gain card or provider row on the Remittances tab', async () => {
+  it('shows no capital-gain card or provider row on the Remittances tab while keeping global year control', async () => {
     const { container } = await renderDashboard();
     clickTab(container, 2);
+    expect(container.querySelector('#global-tax-year')).not.toBeNull();
     expect(container.querySelector('#year-select')).toBeNull();
-    expect(container.querySelector('.kpi-provider-row')).toBeNull();
+    expect(container.querySelector('.provider-breakdown')).toBeNull();
     expect(container.querySelectorAll('.kpi-card')).toHaveLength(0);
   });
 });
@@ -197,31 +205,66 @@ describe('edit-mode type safety guards', () => {
   });
 });
 
-// ─── Requirement: The tax-year control is shown only where it applies ───────
+// ─── Requirement: Synchronized Global Tax Year selector in header ───────────
 
-describe('tab-scoped year controls', () => {
-  it('shows the tax-year selector on the Trades tab', async () => {
+describe('global header tax-year control', () => {
+  it('renders a single labeled #global-tax-year selector in header and no per-tab year controls', async () => {
     const { container } = await renderDashboard();
-    expect(container.querySelector('#year-select')).not.toBeNull();
-    // the trade table's own provider filter is not a year control
-    expect(container.querySelectorAll('.year-filter select')).toHaveLength(1);
-  });
+    expect(container.querySelector('.dashboard-header #global-tax-year')).not.toBeNull();
+    expect(within(container).getByLabelText(/ปีภาษี/)).toHaveAttribute('id', 'global-tax-year');
+    expect(container.querySelector('.year-filter')).toBeNull();
+    expect(container.querySelector('.data-freshness')).toBeNull();
 
-  it('shows no tax-year selector on the Dividend tab, only the dividend year control', async () => {
-    const { container } = await renderDashboard();
     clickTab(container, 1);
-    expect(container.querySelector('#year-select')).toBeNull();
+    expect(container.querySelector('.dashboard-header #global-tax-year')).not.toBeNull();
+    expect(container.querySelector('#dividend-year-select')).toBeNull();
+    expect(container.querySelector('.year-filter')).toBeNull();
+
+    clickTab(container, 2);
+    expect(container.querySelector('.dashboard-header #global-tax-year')).not.toBeNull();
     expect(container.querySelector('#remit-year-select')).toBeNull();
-    expect(container.querySelectorAll('select')).toHaveLength(1);
-    expect(container.querySelector('#dividend-year-select')).not.toBeNull();
+    expect(container.querySelector('.year-filter')).toBeNull();
+
+    await act(async () => { await i18next.changeLanguage('en'); });
+    expect(within(container).getByLabelText(/Tax Year/)).toHaveAttribute('id', 'global-tax-year');
   });
 
-  it('shows no tax-year selector on the Remittances tab, only the remittance year control', async () => {
+  it('synchronizes Trades, Dividends, Remittances, and FilingSummarySheet when #global-tax-year changes', async () => {
+    const { store } = await import('../store');
+    const { importDividends } = await import('../store/dividendSlice');
+    act(() => {
+      store.dispatch(importDividends(DIVIDENDS as never));
+    });
     const { container } = await renderDashboard();
+
+    const yearSelect = container.querySelector('#global-tax-year') as HTMLSelectElement;
+    expect(yearSelect).not.toBeNull();
+    const yearOptions = Array.from(yearSelect.options).map(o => Number(o.value));
+    expect(yearOptions).toContain(2025);
+    expect(yearOptions).toContain(2026);
+
+    fireEvent.change(yearSelect, { target: { value: '2025' } });
+    expect(store.getState().trade.selectedTaxYear).toBe(2025);
+    expect(store.getState().dividend.displayYear).toBe(2025);
+
+    // FilingSummarySheet reads synchronized year
+    fireEvent.click(container.querySelector('.filing-summary-btn') as HTMLElement);
+    expect(container.querySelector('.filing-sheet')?.textContent).toContain('2025');
+    fireEvent.click(container.querySelector('.filing-sheet .btn-close') as HTMLElement);
+
+    // Remittances tab reflects selected year (2025 shows only the 2025-12-01 remittance)
     clickTab(container, 2);
-    expect(container.querySelector('#year-select')).toBeNull();
-    expect(container.querySelector('#remit-year-select')).not.toBeNull();
-    expect(container.querySelectorAll('select')).toHaveLength(1);
+    expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(1);
+    expect(container.querySelector('.remit-log-table tbody')?.textContent).toContain('2025-12-01');
+
+    // Switching back to 2026 updates both Remittances and Dividends
+    fireEvent.change(yearSelect, { target: { value: '2026' } });
+    expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(1);
+    expect(container.querySelector('.remit-log-table tbody')?.textContent).toContain('2026-05-20');
+    expect(container.querySelector('.remit-log-table tbody')?.textContent).not.toContain('2025-12-01');
+
+    clickTab(container, 1);
+    expect(container.textContent).toContain('AAPL');
   });
 });
 
@@ -479,15 +522,18 @@ describe('active tab is addressable', () => {
     window.history.replaceState(null, '', '#dividends');
     const { container } = await renderDashboard();
 
-    expect(container.querySelector('#dividend-year-select')).not.toBeNull();
-    expect(container.querySelector('#year-select')).toBeNull();
+    const tabs = container.querySelectorAll('.tab-btn');
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(i18next.t('dividend:tabDividends'));
   });
 
   it('falls back to the trades tab for an unknown fragment', async () => {
     window.history.replaceState(null, '', '#not-a-tab');
     const { container } = await renderDashboard();
 
-    expect(container.querySelector('#year-select')).not.toBeNull();
+    const tabs = container.querySelectorAll('.tab-btn');
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(i18next.t('trade:tradeHistory'));
   });
 
   it('writes the fragment when a tab is clicked', async () => {
@@ -505,19 +551,21 @@ describe('active tab is addressable', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(container.querySelector('#dividend-year-select')).not.toBeNull();
+    expect(container.querySelectorAll('.tab-btn')[1]).toHaveAttribute('aria-selected', 'true');
+    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(i18next.t('dividend:tabDividends'));
   });
 });
 
 // ─── Requirement: one action opens the year's filing summary ────────────────
 
 describe('filing summary', () => {
-  it('opens from the header and reports the year', async () => {
+  it('opens from the header, shows a readiness dot, and reports the year', async () => {
     const { container } = await renderDashboard();
     const button = [...container.querySelectorAll('header button')]
       .find(b => /สรุปเพื่อยื่น/.test(b.textContent ?? '')) as HTMLElement;
 
     expect(button).toBeTruthy();
+    expect(button.querySelector('.filing-status-dot')).not.toBeNull();
     fireEvent.click(button);
 
     expect(container.querySelector('.filing-sheet')).not.toBeNull();
@@ -526,21 +574,28 @@ describe('filing summary', () => {
 });
 
 describe('display density toggle & semantic landmark', () => {
-  it('wraps tab content in a main landmark and toggles comfortable/compact density', async () => {
+  it('wraps tab content in a main landmark and toggles density inside HeaderMenu', async () => {
     localStorage.removeItem('tax_tracker_density');
     const { container } = await renderDashboard();
 
     expect(container.querySelector('main.dashboard-main')).not.toBeNull();
     expect(document.documentElement.getAttribute('data-density')).toBe('comfortable');
+    expect(container.querySelector('.header-right .density-toggle')).toBeNull();
 
-    const toggle = container.querySelector('.density-toggle') as HTMLButtonElement;
-    expect(toggle).not.toBeNull();
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(container.querySelector('.header-menu-btn') as HTMLButtonElement);
+    const panel = container.querySelector('.header-menu-panel') as HTMLElement;
+    expect(panel).not.toBeNull();
 
-    fireEvent.click(toggle);
+    const compactBtn = Array.from(panel.querySelectorAll('.mobile-sheet-seg-btn')).find(
+      b => b.textContent?.trim() === i18next.t('common:densityCompact'),
+    ) as HTMLButtonElement;
+    expect(compactBtn).toBeDefined();
+    expect(compactBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(compactBtn);
     expect(document.documentElement.getAttribute('data-density')).toBe('compact');
     expect(localStorage.getItem('tax_tracker_density')).toBe('compact');
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(compactBtn).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -617,10 +672,14 @@ describe('authenticated account controls and wait-for-server feedback', () => {
     });
 
     const { container } = await renderDashboard();
-    expect(container.querySelector('.header-account-name')?.textContent).toBe('Alice Tax');
+    expect(container.querySelector('.header-right .header-account')).toBeNull();
 
-    // Open Change Password dialog
-    const accountButtons = container.querySelectorAll('.header-account button');
+    // Open HeaderMenu to access user identity & account actions
+    const menuBtn = container.querySelector('.header-menu-btn') as HTMLButtonElement;
+    fireEvent.click(menuBtn);
+    expect(container.querySelector('.mobile-sheet-title')?.textContent).toBe('Alice Tax');
+
+    const accountButtons = container.querySelectorAll('.mobile-sheet-account-actions button');
     expect(accountButtons).toHaveLength(2);
     fireEvent.click(accountButtons[0]);
 
@@ -647,11 +706,12 @@ describe('authenticated account controls and wait-for-server feedback', () => {
       );
     });
 
-    // Click Sign Out
-    fireEvent.click(container.querySelectorAll('.header-account button')[1]);
+    // Reopen HeaderMenu and click Sign Out
+    fireEvent.click(menuBtn);
+    fireEvent.click(container.querySelectorAll('.mobile-sheet-account-actions button')[1]);
     await waitFor(() => {
       expect(authLogout).toHaveBeenCalledTimes(1);
-      expect(container.querySelector('.header-account')).toBeNull();
+      expect(container.querySelector('.mobile-sheet-account-actions')).toBeNull();
     });
   });
 
@@ -743,16 +803,22 @@ describe('authenticated account controls and wait-for-server feedback', () => {
 
     await waitFor(() => {
       expect(container.querySelector('.sync-status-badge.sync-status-syncing')).toBeNull();
-      expect(container.querySelector('[role="alertdialog"] .sync-error-modal')).not.toBeNull();
+      expect(container.querySelector('[role="alertdialog"].sync-error-modal')).not.toBeNull();
     });
 
     // Previous Redux state was restored by rollback
     expect(store.getState().trade.trades).toHaveLength(initialCount);
   });
 
-  it('displays the environment deploy badge in the top-right header', async () => {
+  it('moves full DeployBadge to HeaderMenu footer and shows a compact non-PRD pill in header', async () => {
     const { container } = await renderDashboard();
-    const badge = container.querySelector('.dashboard-header .header-right .deploy-badge');
+    expect(container.querySelector('.dashboard-header .header-right .deploy-badge')).toBeNull();
+    const pill = container.querySelector('.dashboard-header .header-env-pill');
+    expect(pill).not.toBeNull();
+    expect(pill!.textContent).toContain('LOCAL');
+
+    fireEvent.click(container.querySelector('.header-menu-btn') as HTMLButtonElement);
+    const badge = container.querySelector('.header-menu-panel .mobile-sheet-footer .deploy-badge');
     expect(badge).not.toBeNull();
     expect(badge!.textContent).toContain('LOCAL');
   });
@@ -836,7 +902,7 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     });
   }
 
-  it('opens MobileHeaderSheet via .header-menu-btn and displays preferences, account actions, and DeployBadge', async () => {
+  it('opens unified HeaderMenu via .header-menu-btn with no .header-secondary-controls or .header-subtitle in top bar', async () => {
     await loginAsAlice();
     const { container } = await renderDashboard();
 
@@ -844,17 +910,18 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     expect(menuBtn).not.toBeNull();
     expect(menuBtn).toHaveAttribute('aria-haspopup', 'dialog');
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
-    expect(container.querySelector('.mobile-header-sheet')).toBeNull();
+    expect(container.querySelector('.header-menu-panel')).toBeNull();
 
-    // Secondary controls are wrapped in .header-secondary-controls and filing button has full + short spans
-    expect(container.querySelector('.header-right .header-secondary-controls')).not.toBeNull();
+    // Decluttered top bar: secondary inline controls & subtitle removed; filing button retains full + short spans
+    expect(container.querySelector('.header-right .header-secondary-controls')).toBeNull();
+    expect(container.querySelector('.header-subtitle')).toBeNull();
     expect(container.querySelector('.filing-summary-btn .filing-label-full')).not.toBeNull();
     expect(container.querySelector('.filing-summary-btn .filing-label-short')).not.toBeNull();
 
     fireEvent.click(menuBtn);
 
     expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
-    const overlay = container.querySelector('.modal-overlay.mobile-sheet-overlay');
+    const overlay = container.querySelector('.header-menu-overlay.mobile-sheet-overlay');
     expect(overlay).not.toBeNull();
     expect(overlay).toHaveAttribute('role', 'dialog');
     expect(overlay).toHaveAttribute('aria-modal', 'true');
@@ -862,7 +929,7 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     expect(titleId).toBeTruthy();
     expect(container.querySelector(`#${CSS.escape(titleId!)}`)?.textContent).toBe('Alice Tax');
 
-    const sheet = container.querySelector('.mobile-header-sheet')!;
+    const sheet = container.querySelector('.header-menu-panel.mobile-header-sheet')!;
     expect(sheet).not.toBeNull();
     expect(sheet.textContent).toContain(i18next.t('common:themeLabel'));
     expect(sheet.textContent).toContain(i18next.t('common:langLabel'));
@@ -981,7 +1048,7 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('enforces single-row non-sticky mobile header CSS and hides secondary controls and subtitle under @media (max-width: 639px)', () => {
+  it('enforces non-sticky header, unified .header-menu-btn across viewports, and mobile single-row layout under @media (max-width: 639px)', () => {
     const indexCss = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
     const appCss = fs.readFileSync(path.resolve(__dirname, '../App.css'), 'utf8');
 
@@ -989,12 +1056,13 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     expect(appCss).not.toMatch(/position\s*:\s*(sticky|fixed)/i);
     expect(indexCss).not.toMatch(/\.dashboard-header\s*\{[^}]*position\s*:\s*(sticky|fixed)/i);
 
-    // Desktop: .header-menu-btn is hidden and declared after .theme-toggle so display: none wins
-    const themeToggleIdx = indexCss.indexOf('.theme-toggle {');
-    const desktopMenuBtnIdx = indexCss.indexOf('.header-menu-btn {');
-    expect(themeToggleIdx).toBeGreaterThan(-1);
-    expect(desktopMenuBtnIdx).toBeGreaterThan(themeToggleIdx);
-    expect(indexCss).toMatch(/\.header-menu-btn\s*\{[^}]*display\s*:\s*none/);
+    // Unified header menu button is visible across desktop, tablet, and mobile
+    expect(indexCss).toMatch(/\.header-menu-btn\s*\{[^}]*display\s*:\s*inline-flex/);
+    expect(indexCss).not.toMatch(/\.header-menu-btn\s*\{[^}]*display\s*:\s*none/);
+
+    // Responsive HeaderMenu styles: anchored popover on >= 640px and bottom sheet on <= 639px
+    expect(indexCss).toMatch(/@media\s*\(min-width:\s*640px\)[\s\S]*?\.header-menu-panel/);
+    expect(indexCss).toMatch(/@media\s*\(max-width:\s*639px\)[\s\S]*?\.header-menu-panel/);
 
     // Extract the main @media (max-width: 639px) block containing .dashboard-header
     const mobileBlockMatch = indexCss.match(
@@ -1006,11 +1074,8 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     expect(mobileBlock).toMatch(
       /\.dashboard-header\s*\{[^}]*flex-direction\s*:\s*row[^}]*flex-wrap\s*:\s*nowrap/,
     );
-    expect(mobileBlock).toMatch(/\.header-subtitle\s*\{[^}]*display\s*:\s*none/);
-    expect(mobileBlock).toMatch(/\.header-secondary-controls\s*\{[^}]*display\s*:\s*none/);
     expect(mobileBlock).toMatch(/\.filing-label-full\s*\{[^}]*display\s*:\s*none/);
     expect(mobileBlock).toMatch(/\.filing-label-short\s*\{[^}]*display\s*:\s*inline/);
-    expect(mobileBlock).toMatch(/\.header-menu-btn\s*\{[^}]*display\s*:\s*inline-flex/);
   });
 });
 

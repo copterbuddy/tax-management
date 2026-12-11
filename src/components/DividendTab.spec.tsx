@@ -48,8 +48,6 @@ const baseProps = {
   onEdit: () => {},
   onDelete: () => {},
   onRemit: () => {},
-  onYearChange: () => {},
-  availableYears: [2026, 2025],
   onDeleteRemittance: () => {},
   onSetRemittanceDocRef: () => {},
   pendingEntityKeys: [] as string[],
@@ -74,34 +72,34 @@ afterAll(() => {
   console.error = originalConsoleError;
 });
 
-// ─── Requirement: Every year control is labelled ────────────────────────────
+// ─── Requirement: Global tax year delegates out of tab ───────────────────────
 
-describe('DividendTab year control label', () => {
-  it('labels the year selector "ปีปันผล" in Thai', () => {
-    renderTab([record()]);
-    expect(screen.getByLabelText('ปีปันผล:')).toBeInTheDocument();
+describe('DividendTab global tax year delegation', () => {
+  it('renders no per-tab year selector when records are populated', () => {
+    const { container } = renderTab([record()]);
+    expect(container.querySelector('#dividend-year-select')).toBeNull();
+    expect(container.querySelector('.year-filter')).toBeNull();
   });
 
-  it('labels the year selector "Dividend Year" in English', async () => {
-    await act(async () => { await i18next.changeLanguage('en'); });
-    renderTab([record()]);
-    expect(screen.getByLabelText('Dividend Year:')).toBeInTheDocument();
-  });
-
-  it('labels the year selector in the empty state as well', () => {
-    renderTab([record()], { displayYear: 2025 });
-    expect(screen.getByLabelText('ปีปันผล:')).toBeInTheDocument();
+  it('renders no per-tab year selector in the empty state either', () => {
+    const { container } = renderTab([record()], { displayYear: 2025 });
+    expect(container.querySelector('#dividend-year-select')).toBeNull();
+    expect(container.querySelector('.year-filter')).toBeNull();
   });
 });
 
-// ─── Requirement: empty state points at this tab's own control ──────────────
+// ─── Requirement: empty state points at the global tax-year control ──────────
 
 describe('DividendTab empty state guidance', () => {
-  it('refers to the dividend year control, not the tax-year filter', () => {
-    const { container } = renderTab([record()], { displayYear: 2025 });
+  it('refers to the global tax-year control in Thai and English', async () => {
+    const { container, rerender } = renderTab([record()], { displayYear: 2025 });
     const hint = container.querySelector('.empty-state-desc')!;
-    expect(hint.textContent).toContain('ปีปันผล');
-    expect(hint.textContent).not.toContain('ปีภาษี');
+    expect(hint.textContent).toContain('ปีภาษี');
+    expect(hint.textContent).not.toContain('ปีปันผล');
+
+    await act(async () => { await i18next.changeLanguage('en'); });
+    rerender(<DividendTab dividends={[record()]} {...baseProps} displayYear={2025} />);
+    expect(container.querySelector('.empty-state-desc')!.textContent).toContain('Tax Year');
   });
 });
 
@@ -167,12 +165,33 @@ describe('DividendTab — amount to declare', () => {
   });
 });
 
-describe('DividendTab layout balance & stacked WHT cell', () => {
-  it('applies the balanced 3-column grid class to its 6 KPI cards', () => {
+describe('DividendTab layout balance & consolidated 4 KPI cards', () => {
+  it('renders 4 engine-backed KPI cards in .kpi-grid (PND 90 THB first) and places .trade-cards inside .trade-table-section', () => {
     const { container } = renderTab([record()]);
-    const grid = container.querySelector('.kpi-grid.kpi-grid-3');
-    expect(grid).not.toBeNull();
-    expect(grid!.querySelectorAll('.kpi-card')).toHaveLength(6);
+    expect(container.querySelector('.kpi-grid.kpi-grid-3')).toBeNull();
+
+    const cards = Array.from(container.querySelectorAll('.kpi-grid .kpi-card'));
+    expect(cards).toHaveLength(4);
+
+    // 1. Reportable Income THB (highlight)
+    expect(cards[0].classList.contains('kpi-highlight')).toBe(true);
+    expect(cards[0].querySelector('.kpi-value')?.textContent).toContain('5,751.50');
+    expect(cards[0].querySelector('.kpi-sub')?.textContent).toContain('4,888.80');
+
+    // 2. WHT Tax Credit THB (subValue displays withheld USD)
+    expect(cards[1].querySelector('.kpi-value')?.textContent).toContain('862.70');
+    expect(cards[1].querySelector('.kpi-sub')?.textContent).toContain('$30.00');
+
+    // 3. Gross Dividends USD (subValue displays remitted USD)
+    expect(cards[2].querySelector('.kpi-value')?.textContent).toContain('$200.00');
+    expect(cards[2].querySelector('.kpi-sub')?.textContent).toContain('$142.00');
+
+    // 4. Unremitted USD (warning when > 0)
+    expect(cards[3].querySelector('.kpi-value')?.textContent).toContain('$49.25');
+    expect(cards[3].classList.contains('kpi-warning')).toBe(true);
+
+    // .trade-cards sits inside .trade-table-section
+    expect(container.querySelector('.trade-table-section .trade-cards')).not.toBeNull();
   });
 
   it('shows both WHT USD amount and percentage in one stacked cell', () => {
@@ -183,7 +202,7 @@ describe('DividendTab layout balance & stacked WHT cell', () => {
     expect(whtCell.textContent).toContain('15%');
   });
 
-  it('filters dividend rows by remittance status pill and search input', () => {
+  it('filters dividend rows by status select, search input, and Clear filters recovery', () => {
     const remitted = record({ id: 'd1', symbol: 'AAPL', totalRemittedUSD: 102, remainingToRemitUSD: 0 });
     const unremitted = record({
       id: 'd2',
@@ -196,14 +215,22 @@ describe('DividendTab layout balance & stacked WHT cell', () => {
 
     expect(container.querySelectorAll('tbody tr.trade-row')).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'ยังไม่นำเข้า' }));
+    const statusSelect = container.querySelector('select.filter-select') as HTMLSelectElement;
+    expect(statusSelect).not.toBeNull();
+    fireEvent.change(statusSelect, { target: { value: 'UNREMITTED' } });
     expect(container.querySelectorAll('tbody tr.trade-row')).toHaveLength(1);
     expect(container.querySelector('tbody')!.textContent).toContain('NVDA');
 
-    fireEvent.click(screen.getByRole('button', { name: 'ทั้งหมด' }));
-    fireEvent.change(screen.getByPlaceholderText('ค้นหาหุ้นหรือหมายเหตุ...'), { target: { value: 'aapl' } });
+    fireEvent.change(statusSelect, { target: { value: 'ALL' } });
+    const searchInput = screen.getByPlaceholderText('ค้นหาหุ้นหรือหมายเหตุ...');
+    fireEvent.change(searchInput, { target: { value: 'aapl' } });
     expect(container.querySelectorAll('tbody tr.trade-row')).toHaveLength(1);
     expect(container.querySelector('tbody')!.textContent).toContain('AAPL');
+
+    fireEvent.change(searchInput, { target: { value: 'NOPE' } });
+    expect(screen.getByText('ไม่พบรายการปันผลที่ตรงกับตัวกรอง')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+    expect(container.querySelectorAll('tbody tr.trade-row')).toHaveLength(2);
   });
 
   it('uses monochrome SVG icon badge in empty state', () => {
@@ -343,6 +370,106 @@ describe('DividendTab mobile parity, sync guards, unremitted rows & displayYear 
     fireEvent.click(within(mobileCard).getByRole('button', { name: i18next.t('common:delete') }));
     expect(container.querySelector('.trade-form-overlay')).toBeNull();
     expect(onDelete).toHaveBeenCalledWith('d-del');
+  });
+});
+
+describe('DividendTab Phase 5 — 8-column responsive layout, sorting & disabled discoverability', () => {
+  it('renders 8 responsive desktop columns without inline widths, marks WHT Credit .col-tablet-hide, and combines mobile WHT cleanly', () => {
+    const { container } = renderTab([record()]);
+
+    const headers = Array.from(container.querySelectorAll('.trade-table thead th'));
+    expect(headers).toHaveLength(8);
+    headers.forEach(th => {
+      expect((th as HTMLElement).style.width).toBe('');
+    });
+    expect(headers[6]).toHaveClass('col-tablet-hide');
+    expect(container.querySelector('tbody tr.trade-row td.col-tablet-hide')).not.toBeNull();
+
+    // Symbol + country flag/code stacked
+    const firstRow = container.querySelector('tbody tr.trade-row') as HTMLElement;
+    expect(firstRow.textContent).toContain('AAPL');
+    expect(firstRow.textContent).toContain('US');
+
+    // Mobile card combines WHT USD + % in one row and drops .trade-card-divider
+    const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
+    expect(mobileCard.querySelector('.trade-card-divider')).toBeNull();
+    expect(mobileCard.textContent).toContain('$18.00 (15%)');
+  });
+
+  it('provides keyboard-accessible .row-expand-btn on remitted rows and omits it on unremitted rows', () => {
+    const remitted = record({ id: 'd-rem', symbol: 'AAPL' });
+    const unremitted = record({
+      id: 'd-unrem',
+      symbol: 'NVDA',
+      totalRemittedUSD: 0,
+      remainingToRemitUSD: 21.25,
+      remittances: [],
+    });
+    const { container } = renderTab([remitted, unremitted]);
+
+    const rows = container.querySelectorAll('tbody tr.trade-row');
+    const expandBtn = rows[0].querySelector('button.row-expand-btn') as HTMLButtonElement;
+    expect(expandBtn).not.toBeNull();
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(rows[1].querySelector('button.row-expand-btn')).toBeNull();
+
+    fireEvent.click(expandBtn);
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(container.querySelectorAll('.remittance-history-row')).toHaveLength(1);
+    expect(container.querySelector('.remittance-history-row td')).toHaveAttribute('colSpan', '8');
+  });
+
+  it('sorts Date, Symbol, Net/Gross USD, and Reportable THB columns with .is-sorted and aria-sort', () => {
+    const dEarly = record({ id: 'd1', date: '2026-01-10', symbol: 'NVDA', netAmountUSD: 50, grossAmountUSD: 60 });
+    const dLate = record({ id: 'd2', date: '2026-05-20', symbol: 'AAPL', netAmountUSD: 200, grossAmountUSD: 240 });
+    const { container } = renderTab([dEarly, dLate]);
+
+    const sortHeaders = Array.from(container.querySelectorAll('.trade-table thead th.sortable'));
+    expect(sortHeaders).toHaveLength(4);
+    expect(sortHeaders[0]).toHaveClass('is-sorted');
+    expect(sortHeaders[0]).toHaveAttribute('aria-sort', 'descending');
+
+    fireEvent.click(sortHeaders[1]); // Symbol -> AAPL before NVDA
+    expect(sortHeaders[1]).toHaveClass('is-sorted');
+    expect(sortHeaders[1]).toHaveAttribute('aria-sort', 'ascending');
+    const symbols = Array.from(container.querySelectorAll('tbody tr.trade-row .symbol-text')).map(el => el.textContent);
+    expect(symbols).toEqual(['AAPL', 'NVDA']);
+
+    fireEvent.click(sortHeaders[2]); // Net USD ascending -> 50 before 200
+    expect(sortHeaders[2]).toHaveClass('is-sorted');
+    expect(sortHeaders[2]).toHaveAttribute('aria-sort', 'ascending');
+    const orderedAfterNet = Array.from(container.querySelectorAll('tbody tr.trade-row .symbol-text')).map(el => el.textContent);
+    expect(orderedAfterNet).toEqual(['NVDA', 'AAPL']);
+
+    fireEvent.click(sortHeaders[3]); // Reportable THB
+    expect(sortHeaders[3]).toHaveClass('is-sorted');
+    expect(sortHeaders[3]).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('keeps visible disabled Edit and Delete buttons with explanatory tooltip on remitted dividends', () => {
+    const onEdit = jest.fn();
+    const onDelete = jest.fn();
+    const { container } = renderTab([record()], { onEdit, onDelete });
+
+    const desktopRow = container.querySelector('tbody tr.trade-row') as HTMLElement;
+    const dEdit = within(desktopRow).getByRole('button', { name: i18next.t('common:edit') });
+    const dDel = within(desktopRow).getByRole('button', { name: i18next.t('common:delete') });
+    expect(dEdit).toBeDisabled();
+    expect(dDel).toBeDisabled();
+    expect(dEdit).toHaveAttribute('title', i18next.t('dividend:hasRemittance'));
+    expect(dDel).toHaveAttribute('title', i18next.t('dividend:hasRemittance'));
+    fireEvent.click(dEdit);
+    fireEvent.click(dDel);
+
+    const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
+    const mEdit = within(mobileCard).getByRole('button', { name: i18next.t('common:edit') });
+    const mDel = within(mobileCard).getByRole('button', { name: i18next.t('common:delete') });
+    expect(mEdit).toBeDisabled();
+    expect(mDel).toBeDisabled();
+    expect(mEdit).toHaveAttribute('title', i18next.t('dividend:hasRemittance'));
+
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
   });
 });
 

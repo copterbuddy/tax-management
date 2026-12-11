@@ -161,7 +161,7 @@ describe('DividendRemitForm submit button state', () => {
       fireEvent.click(container.querySelector('.btn-primary')!);
     }
 
-    it('shows the engine reason and does not submit when the amount exceeds the balance', () => {
+    it('shows the engine reason and does not submit when the amount exceeds the balance', async () => {
       const onRemit = jest.fn();
       const onClose = jest.fn();
       const { container } = render(
@@ -170,6 +170,7 @@ describe('DividendRemitForm submit button state', () => {
 
       fillAndSubmit(container, '900');
 
+      await act(async () => {});
       const banner = container.querySelector('.form-error-banner');
       expect(banner).not.toBeNull();
       expect(banner!.textContent).toContain('850.00');
@@ -177,7 +178,7 @@ describe('DividendRemitForm submit button state', () => {
       expect(onClose).not.toHaveBeenCalled();
     });
 
-    it('keeps the dialog open with an inline message when the submit prop returns false', () => {
+    it('keeps the dialog open with an inline message when the submit prop returns false', async () => {
       const onRemit = jest.fn(() => false);
       const onClose = jest.fn();
       const { container } = render(
@@ -186,6 +187,7 @@ describe('DividendRemitForm submit button state', () => {
 
       fillAndSubmit(container, '100');
 
+      await act(async () => {});
       expect(onRemit).toHaveBeenCalledTimes(1);
       expect(onClose).not.toHaveBeenCalled();
       const banner = container.querySelector('.form-error-banner');
@@ -193,7 +195,7 @@ describe('DividendRemitForm submit button state', () => {
       expect(banner!.textContent).not.toBe('');
     });
 
-    it('closes when the submit prop accepts the remittance', () => {
+    it('closes when the submit prop accepts the remittance', async () => {
       const onRemit = jest.fn(() => true);
       const onClose = jest.fn();
       const { container } = render(
@@ -202,9 +204,73 @@ describe('DividendRemitForm submit button state', () => {
 
       fillAndSubmit(container, '100');
 
+      await act(async () => {});
       expect(onRemit).toHaveBeenCalledWith(
         expect.objectContaining({ dividendId: 'div-1', amountUSD: 100, remitDate: '2026-10-10' }),
       );
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+describe('DividendRemitForm RHF + Zod ergonomics and BaseDialog', () => {
+  const dividend = {
+    id: 'div-1',
+    date: '2026-09-01',
+    symbol: 'AAPL',
+    country: 'US' as const,
+    grossAmountUSD: 1000,
+    whtRate: 15,
+    whtAmountUSD: 150,
+    netAmountUSD: 850,
+    dividendFxRate: 35,
+    grossAmountTHB: 35000,
+    whtAmountTHB: 5250,
+    netAmountTHB: 29750,
+    totalRemittedUSD: 0,
+    remainingToRemitUSD: 850,
+    remittances: [],
+    notes: '',
+  };
+
+  beforeEach(async () => {
+    await act(async () => { await i18next.changeLanguage('en'); });
+  });
+
+  it('defaults remitDate to today with max=today, starts numeric inputs empty with inputMode="decimal", and renders accessible BaseDialog', () => {
+    const { container } = render(
+      <DividendRemitForm open={true} onClose={jest.fn()} onRemit={jest.fn()} dividend={dividend} />,
+    );
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(container.querySelector('form')).not.toBeNull();
+
+    const today = new Date().toISOString().split('T')[0];
+    const dateInput = container.querySelector('#dremit-date') as HTMLInputElement;
+    expect(dateInput.value).toBe(today);
+    expect(dateInput.max).toBe(today);
+
+    const amountInput = container.querySelector('#dremit-amount') as HTMLInputElement;
+    const fxInput = container.querySelector('#dremit-fx') as HTMLInputElement;
+    expect(amountInput.value).toBe('');
+    expect(fxInput.value).toBe('');
+    expect(amountInput).toHaveAttribute('inputMode', 'decimal');
+    expect(fxInput).toHaveAttribute('inputMode', 'decimal');
+  });
+
+  it('submits via form Enter/submit event and localizes engine rejection without substring hacks', async () => {
+    const onRemit = jest.fn(() => true);
+    const { container } = render(
+      <DividendRemitForm open={true} onClose={jest.fn()} onRemit={onRemit} dividend={dividend} />,
+    );
+
+    fireEvent.change(container.querySelector('#dremit-amount')!, { target: { value: '900' } });
+    fireEvent.change(container.querySelector('#dremit-fx')!, { target: { value: '35' } });
+    fireEvent.submit(container.querySelector('form')!);
+
+    await act(async () => {});
+    expect(onRemit).not.toHaveBeenCalled();
+    expect(container.querySelector('.form-error-banner')?.textContent).toContain('850.00');
+  });
+});

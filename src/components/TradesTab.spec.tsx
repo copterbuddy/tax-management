@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { act } from 'react';
 import i18next from '../i18n/index';
 import { TradesTab } from './TradesTab';
@@ -49,16 +49,13 @@ function renderTab(overrides: Partial<Parameters<typeof TradesTab>[0]> = {}) {
       gains={[]}
       summary={summary}
       selectedYear={2026}
-      availableYears={[2026, 2025]}
-      lastUpdated="2026-04-01"
-      onYearChange={() => {}}
       onEdit={() => {}}
       onDelete={() => {}}
       onAddNew={() => {}}
       onRemitGain={() => {}}
       onMarkReinvested={() => {}}
-            ledgerError={null}
-            onDismissLedgerError={() => {}}
+      ledgerError={null}
+      onDismissLedgerError={() => {}}
       {...overrides}
     />,
   );
@@ -77,20 +74,32 @@ describe('TradesTab capital-gain summary', () => {
     expect(grid.querySelectorAll('.kpi-card')).toHaveLength(4);
   });
 
-  it('renders one card per provider in the breakdown row', () => {
+  it('omits the provider breakdown when 1 or fewer brokers have remittances', () => {
     const { container } = renderTab();
-    const row = container.querySelector('.kpi-provider-row')!;
-    expect(row.querySelectorAll('.kpi-card')).toHaveLength(1);
-    expect(row.textContent).toContain('Dime');
+    expect(container.querySelector('.provider-breakdown')).toBeNull();
+    expect(container.querySelector('.kpi-provider-row')).toBeNull();
   });
 
-  it('renders no provider card for a provider missing from the breakdown', () => {
-    const { container } = renderTab();
-    expect(container.querySelector('.kpi-provider-row')!.textContent).not.toContain('Liberator');
+  it('renders a collapsed <details class="provider-breakdown"> when > 1 brokers have remittances', () => {
+    const multiSummary = {
+      ...summary,
+      providerBreakdown: [
+        ...summary.providerBreakdown,
+        { provider: 'Liberator' as const, taxableGainTHB: 5000, totalRemittedUSD: 600, taxableGainUSD: 250, gainInRemittancesUSD: 250, sellCount: 1 },
+      ],
+    };
+    const { container } = renderTab({ summary: multiSummary });
+    const details = container.querySelector('details.provider-breakdown')!;
+    expect(details).not.toBeNull();
+    expect(details.hasAttribute('open')).toBe(false);
+    expect(details.querySelector('summary .chevron-icon')).not.toBeNull();
+    expect(details.textContent).toContain('Dime');
+    expect(details.textContent).toContain('Liberator');
   });
 
-  it('renders no provider row when the summary has no breakdown', () => {
-    const { container } = renderTab({ summary: undefined, lastUpdated: null });
+  it('renders no provider breakdown when the summary has no breakdown', () => {
+    const { container } = renderTab({ summary: undefined });
+    expect(container.querySelector('.provider-breakdown')).toBeNull();
     expect(container.querySelector('.kpi-provider-row')).toBeNull();
     expect(container.querySelectorAll('.kpi-grid .kpi-card')).toHaveLength(4);
   });
@@ -124,15 +133,19 @@ describe('TradesTab not-yet-returned card', () => {
 // ─── Outstanding proceeds list ──────────────────────────────────────────────
 
 describe('TradesTab outstanding proceeds list', () => {
-  it('lists each gain with an outstanding balance and the year in the heading', () => {
+  it('starts collapsed with a chevron, count badge, and year in summary, and expands on click', () => {
     const { container } = renderTab();
-    const section = container.querySelector('details.outstanding-proceeds')!;
+    const section = container.querySelector('details.outstanding-proceeds') as HTMLDetailsElement;
     expect(section).not.toBeNull();
-    expect(section.hasAttribute('open')).toBe(true);
+    expect(section.hasAttribute('open')).toBe(false);
+    expect(section.querySelector('.outstanding-summary .chevron-icon')).not.toBeNull();
     expect(section.querySelector('h3')!.textContent).toContain('2026');
     expect(section.querySelector('.outstanding-count-badge')!.textContent).toContain('1 · $146.43');
     expect(section.textContent).toContain('ALLW');
     expect(section.textContent).toContain('146.43');
+
+    fireEvent.click(section.querySelector('.outstanding-summary')!);
+    expect(section.textContent).toContain('ALLW');
   });
 
   it('hides the list when nothing is outstanding', () => {
@@ -170,27 +183,13 @@ describe('TradesTab remitted card', () => {
   });
 });
 
-// ─── Tax-year control ───────────────────────────────────────────────────────
+// ─── Tax-year delegation & freshness cleanup ──────────────────────────────────
 
-describe('TradesTab tax-year control', () => {
-  it('labels the year selector "ปีภาษี" in Thai', () => {
-    renderTab();
-    expect(screen.getByLabelText('ปีภาษี:')).toBeInTheDocument();
-  });
-
-  it('labels the year selector "Tax Year" in English', async () => {
-    await act(async () => { await i18next.changeLanguage('en'); });
-    renderTab();
-    expect(screen.getByLabelText('Tax Year:')).toBeInTheDocument();
-  });
-
-  it('shows the data-freshness indicator when a last-updated date exists', () => {
+describe('TradesTab global tax year delegation', () => {
+  it('renders no per-tab year selector, year-filter bar, or data-freshness text', () => {
     const { container } = renderTab();
-    expect(container.querySelector('.data-freshness')).not.toBeNull();
-  });
-
-  it('hides the data-freshness indicator when there is no last-updated date', () => {
-    const { container } = renderTab({ lastUpdated: null });
+    expect(container.querySelector('#year-select')).toBeNull();
+    expect(container.querySelector('.year-filter')).toBeNull();
     expect(container.querySelector('.data-freshness')).toBeNull();
   });
 });

@@ -45,9 +45,11 @@ function detectLanguage(): SupportedLang {
 
 // ─── Init ──────────────────────────────────────────────────────────────────
 
+const initialLang = detectLanguage();
+
 i18next.use(initReactI18next).init({
   resources,
-  lng: detectLanguage(),
+  lng: initialLang,
   fallbackLng: FALLBACK_LANG,
   ns: ['common', 'trade', 'remittance', 'dividend', 'auth'],
   defaultNS: 'common',
@@ -55,6 +57,16 @@ i18next.use(initReactI18next).init({
     escapeValue: false, // React already escapes
   },
   returnNull: false,    // Return key name instead of null on missing key
+});
+
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = i18next.language || initialLang;
+}
+
+i18next.on('languageChanged', (lng) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = lng;
+  }
 });
 
 // ─── Language Persistence ──────────────────────────────────────────────────

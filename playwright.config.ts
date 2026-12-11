@@ -19,6 +19,14 @@ export default defineConfig({
       },
     },
     {
+      name: 'tablet',
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 768, height: 1024 },
+        hasTouch: true,
+      },
+    },
+    {
       name: 'mobile',
       use: {
         browserName: 'chromium',

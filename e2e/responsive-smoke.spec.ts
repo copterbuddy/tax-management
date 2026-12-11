@@ -1,15 +1,41 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { seedAppStorage } from './fixtures';
 
-test.describe('Responsive desktop & mobile smoke journeys', () => {
+async function assertNoHorizontalOverflow(page: Page) {
+  const { docScroll, bodyScroll, innerWidth } = await page.evaluate(() => ({
+    docScroll: document.documentElement.scrollWidth,
+    bodyScroll: document.body.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(docScroll).toBeLessThanOrEqual(innerWidth);
+  expect(bodyScroll).toBeLessThanOrEqual(innerWidth);
+}
+
+test.describe('Responsive 3-tier E2E journeys (desktop 1280, tablet 768, mobile 390)', () => {
   test.beforeEach(async ({ page }) => {
     await seedAppStorage(page, 'th');
   });
 
-  test('switches cleanly between desktop table and mobile cards on Trades & Dividends tabs', async ({ page }, testInfo) => {
+  test('renders unified HeaderMenu, global tax-year sync, collapsed Outstanding Proceeds, and zero horizontal overflow across all 3 tabs', async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
+    const isTablet = testInfo.project.name === 'tablet';
+
     await page.goto('/');
 
+    // Global tax year lives in header & per-tab year filter is removed
+    const yearSelect = page.locator('#global-tax-year');
+    await expect(yearSelect).toBeVisible();
+    await expect(yearSelect).toHaveValue('2026');
+    await expect(page.locator('.year-filter')).toHaveCount(0);
+
+    // Outstanding Proceeds starts collapsed on Trades tab and expands cleanly
+    const outstanding = page.locator('details.outstanding-proceeds');
+    await expect(outstanding).toBeVisible();
+    await expect(outstanding).not.toHaveAttribute('open', '');
+    await outstanding.locator('summary').click();
+    await expect(outstanding).toHaveAttribute('open', '');
+
+    // Responsive Trades view + zero overflow
     if (isMobile) {
       await expect(page.locator('.trade-cards')).toBeVisible();
       await expect(page.locator('.trade-table')).toBeHidden();
@@ -17,20 +43,54 @@ test.describe('Responsive desktop & mobile smoke journeys', () => {
       await expect(page.locator('.trade-table')).toBeVisible();
       await expect(page.locator('.trade-cards')).toBeHidden();
     }
+    await assertNoHorizontalOverflow(page);
 
-    // Switch to Dividends tab
+    // Switch to Dividends tab: 4 KPI cards, responsive .col-tablet-hide, zero overflow
     await page.locator('.tab-btn').nth(1).click();
-
+    await expect(page.locator('.kpi-grid .kpi-card')).toHaveCount(4);
+    await expect(page.locator('#global-tax-year')).toHaveValue('2026');
     if (isMobile) {
       await expect(page.locator('.trade-cards')).toBeVisible();
       await expect(page.locator('.trade-table')).toBeHidden();
     } else {
       await expect(page.locator('.trade-table')).toBeVisible();
       await expect(page.locator('.trade-cards')).toBeHidden();
+      if (isTablet) {
+        await expect(page.locator('.trade-table thead th.col-tablet-hide')).toBeHidden();
+      } else {
+        await expect(page.locator('.trade-table thead th.col-tablet-hide')).toBeVisible();
+      }
     }
+    await assertNoHorizontalOverflow(page);
+
+    // Switch to Remittances tab: desktop/tablet table vs mobile cards + summary banner, zero overflow
+    await page.locator('.tab-btn').nth(2).click();
+    await expect(page.locator('#global-tax-year')).toHaveValue('2026');
+    if (isMobile) {
+      await expect(page.locator('.trade-cards')).toBeVisible();
+      await expect(page.locator('.remit-cards-summary')).toBeVisible();
+      await expect(page.locator('.remit-cards-summary')).toContainText('$500.00');
+      await expect(page.locator('.remit-log-table')).toBeHidden();
+    } else {
+      const remitTable = page.locator('.remit-log-table');
+      await expect(remitTable).toBeVisible();
+      await expect(remitTable).toContainText('2026-03-01');
+      await expect(remitTable).toContainText('Wire to SCB');
+      await expect(page.locator('.trade-cards')).toBeHidden();
+    }
+    await assertNoHorizontalOverflow(page);
+
+    // Unified HeaderMenu works on all viewports
+    const menuBtn = page.locator('.header-menu-btn');
+    await expect(menuBtn).toBeVisible();
+    await menuBtn.click();
+    const menuPanel = page.locator('.header-menu-panel');
+    await expect(menuPanel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menuPanel).toBeHidden();
   });
 
-  test('displays visible dividend remittance history & doc-ref dialog on both desktop and mobile', async ({ page }, testInfo) => {
+  test('displays visible dividend remittance history & doc-ref dialog on desktop, tablet, and mobile', async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/#dividends');
 
@@ -49,13 +109,12 @@ test.describe('Responsive desktop & mobile smoke journeys', () => {
       await expect(history).toContainText('฿3,508.80');
       await expect(history).toContainText('฿619.20');
 
-      // Open doc-ref dialog from mobile history
       await history.locator('.doc-link').click();
       await expect(page.getByRole('dialog')).toBeVisible();
     } else {
       const aaplRow = page.locator('.trade-table tbody tr.trade-row', { hasText: 'AAPL' });
       await expect(aaplRow).toBeVisible();
-      await aaplRow.click();
+      await aaplRow.locator('.row-expand-btn').click();
 
       const historyRow = page.locator('.remittance-history-row');
       await expect(historyRow).toBeVisible();
@@ -69,17 +128,23 @@ test.describe('Responsive desktop & mobile smoke journeys', () => {
     }
   });
 
-  test('does not expand unremitted dividends and deletes with a single confirmation dialog', async ({ page }, testInfo) => {
+  test('keeps remitted delete disabled and deletes unremitted dividends via BaseDialog confirm', async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/#dividends');
 
     if (isMobile) {
+      const aaplCard = page.locator('.trade-cards .trade-card', { hasText: 'AAPL' });
+      await expect(aaplCard.locator('.btn-delete')).toBeDisabled();
+
       const nvdaCard = page.locator('.trade-cards .trade-card', { hasText: 'NVDA' });
       await expect(nvdaCard).toBeVisible();
       await expect(nvdaCard.getByRole('button', { name: /ประวัติการนำเข้า/ })).toHaveCount(0);
 
       await nvdaCard.locator('.btn-delete').click();
     } else {
+      const aaplRow = page.locator('.trade-table tbody tr.trade-row', { hasText: 'AAPL' });
+      await expect(aaplRow.locator('.btn-delete')).toBeDisabled();
+
       const nvdaRow = page.locator('.trade-table tbody tr.trade-row', { hasText: 'NVDA' });
       await expect(nvdaRow).toBeVisible();
       await nvdaRow.click();
@@ -88,14 +153,13 @@ test.describe('Responsive desktop & mobile smoke journeys', () => {
       await nvdaRow.locator('.btn-delete').click();
     }
 
-    const confirmOverlay = page.locator('.trade-form-overlay');
-    await expect(confirmOverlay).toHaveCount(1);
-    await expect(confirmOverlay).toBeVisible();
+    const confirmDialog = page.getByRole('alertdialog');
+    await expect(confirmDialog).toHaveCount(1);
+    await expect(confirmDialog).toBeVisible();
 
-    await confirmOverlay.locator('.btn-danger').click();
+    await confirmDialog.locator('.btn-danger').click();
 
-    // No second confirmation dialog should appear, and NVDA should be removed
-    await expect(page.locator('.trade-form-overlay')).toHaveCount(0);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
     if (isMobile) {
       await expect(page.locator('.trade-cards .trade-card', { hasText: 'NVDA' })).toHaveCount(0);
     } else {
@@ -103,7 +167,7 @@ test.describe('Responsive desktop & mobile smoke journeys', () => {
     }
   });
 
-  test('expands trade fee breakdown and notes on desktop rows and mobile cards', async ({ page }, testInfo) => {
+  test('expands trade fee breakdown and notes on desktop/tablet rows and mobile cards', async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/');
 
@@ -120,7 +184,7 @@ test.describe('Responsive desktop & mobile smoke journeys', () => {
     } else {
       const sellRow = page.locator('.trade-table tbody tr.row-sell');
       await expect(sellRow).toBeVisible();
-      await sellRow.click();
+      await sellRow.locator('.row-expand-btn').click();
 
       const detail = page.locator('.trade-detail-row');
       await expect(detail).toBeVisible();
@@ -129,25 +193,23 @@ test.describe('Responsive desktop & mobile smoke journeys', () => {
       await expect(detail).toContainText('Partial profit take');
     }
   });
+});
 
-  test('renders Remittance Log tab and responsive header controls / mobile menu sheet', async ({ page }, testInfo) => {
-    const isMobile = testInfo.project.name === 'mobile';
-    await page.goto('/#remittances');
+test.describe('English locale & dark theme switch smoke', () => {
+  test('renders English labels and toggles dark theme cleanly without horizontal overflow', async ({ page }) => {
+    await seedAppStorage(page, 'en');
+    await page.goto('/');
 
-    const remitTable = page.locator('.remit-log-table');
-    await expect(remitTable).toBeVisible();
-    await expect(remitTable).toContainText('2026-03-01');
-    await expect(remitTable).toContainText('Wire to SCB');
+    await expect(page.getByRole('tab', { name: /Trade Log/ })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Dividends/ })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Remittance Log/ })).toBeVisible();
 
-    if (isMobile) {
-      await expect(page.locator('.header-secondary-controls')).toBeHidden();
-      const menuBtn = page.locator('.header-menu-btn');
-      await expect(menuBtn).toBeVisible();
-      await menuBtn.click();
-      await expect(page.locator('.mobile-header-sheet')).toBeVisible();
-    } else {
-      await expect(page.locator('.header-secondary-controls')).toBeVisible();
-      await expect(page.locator('.header-menu-btn')).toBeHidden();
-    }
+    await page.locator('.header-menu-btn').click();
+    const menuPanel = page.locator('.header-menu-panel');
+    await menuPanel.getByRole('button', { name: /Dark/i }).click();
+
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.keyboard.press('Escape');
+    await assertNoHorizontalOverflow(page);
   });
 });

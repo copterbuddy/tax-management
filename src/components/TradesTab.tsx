@@ -17,7 +17,7 @@ import type {
 import { formatGainIndicator } from '../engine/fifoEngine';
 import { KpiCard } from './KpiCard';
 import { TradeTable } from './TradeTable';
-import { IconBuilding, IconGlobe, IconLandmark, IconTrendingUp, IconWallet } from './Icons';
+import { IconBuilding, IconChevronDown, IconGlobe, IconLandmark, IconTrendingUp, IconWallet } from './Icons';
 
 /** Each refusal code owns exactly one message key — no branching in the JSX. */
 const LEDGER_ERROR_KEYS = {
@@ -29,16 +29,13 @@ interface TradesTabProps {
   gains: RealizedGainResult[];
   summary: TaxSummary | undefined;
   selectedYear: number;
-  availableYears: number[];
-  lastUpdated: string | null;
-  onYearChange: (year: number) => void;
   onEdit: (trade: TradeTransaction) => void;
   onDelete: (id: string) => void;
   onAddNew: () => void;
   onRemitGain: (sellTradeId: string) => void;
   onMarkReinvested: (row: OutstandingProceedsRow) => void;
-    ledgerError: LedgerError | null;
-    onDismissLedgerError: () => void;
+  ledgerError: LedgerError | null;
+  onDismissLedgerError: () => void;
   pendingEntityKeys?: string[];
 }
 
@@ -47,16 +44,13 @@ export function TradesTab({
   gains,
   summary,
   selectedYear,
-  availableYears,
-  lastUpdated,
-  onYearChange,
   onEdit,
   onDelete,
   onAddNew,
   onRemitGain,
   onMarkReinvested,
-    ledgerError,
-    onDismissLedgerError,
+  ledgerError,
+  onDismissLedgerError,
   pendingEntityKeys = [],
 }: TradesTabProps) {
   const { t } = useTranslation();
@@ -71,26 +65,6 @@ export function TradesTab({
 
   return (
     <div className="trades-tab">
-      {/* Year Filter + Data Freshness */}
-      <div className="year-filter">
-        <label htmlFor="year-select">{t('common:taxYear')}:</label>
-        <select
-          id="year-select"
-          value={selectedYear}
-          onChange={e => onYearChange(Number(e.target.value))}
-        >
-          {availableYears.map(year => (
-            <option key={year} value={year}>{year}</option>
-          ))}
-        </select>
-        {lastUpdated && (
-          <span className="data-freshness">
-            <span className="fresh-dot" />
-            {t('common:lastUpdated')}: {lastUpdated}
-          </span>
-        )}
-      </div>
-
       {/* KPI Cards */}
       <div className="kpi-grid">
         <KpiCard
@@ -142,71 +116,80 @@ export function TradesTab({
               </div>
             )}
 
-            {/* Outstanding proceeds — the gains behind the "not yet returned" figure */}
+      {/* Outstanding proceeds — the gains behind the "not yet returned" figure */}
       {outstandingRows.length > 0 && (
-              <details className="outstanding-proceeds" open>
-                <summary className="outstanding-summary">
-                  <span className="outstanding-summary-left">
-                    <h3>{t('common:outstandingTitle', { year: selectedYear })}</h3>
-                  </span>
-                  <span className="outstanding-count-badge">
-                    {outstandingRows.length} · ${fmtUSD(outstandingRows.reduce((s, r) => s + r.availableBalanceUSD, 0))}
-                  </span>
-                </summary>
-                <p className="outstanding-hint">{t('common:outstandingHint')}</p>
-                <ul className="outstanding-list">
-                  {outstandingRows.map(row => (
-                    <li key={row.sellTradeId} className="outstanding-row">
-                      <span className="outstanding-identity">
-                        <strong>{row.symbol}</strong> · {row.provider} · {row.sellDate}
-                      </span>
-                      <span className="outstanding-balance">
-                        {t('common:outstandingBalanceLabel')}: ${fmtUSD(row.availableBalanceUSD)}
-                      </span>
-                      <span className="outstanding-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => onRemitGain(row.sellTradeId)}
-                        >
-                          {t('common:outstandingRemitAction')}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => onMarkReinvested(row)}
-                        >
-                          {t('common:outstandingMarkReinvestedAction')}
-                        </button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+        <details className="outstanding-proceeds">
+          <summary className="outstanding-summary">
+            <span className="outstanding-summary-left">
+              <IconChevronDown size={16} className="chevron-icon" />
+              <h3>{t('common:outstandingTitle', { year: selectedYear })}</h3>
+            </span>
+            <span className="outstanding-count-badge">
+              {outstandingRows.length} · ${fmtUSD(outstandingRows.reduce((s, r) => s + r.availableBalanceUSD, 0))}
+            </span>
+          </summary>
+          <p className="outstanding-hint">{t('common:outstandingHint')}</p>
+          <ul className="outstanding-list">
+            {outstandingRows.map(row => (
+              <li key={row.sellTradeId} className="outstanding-row">
+                <span className="outstanding-identity">
+                  <strong>{row.symbol}</strong> · {row.provider} · {row.sellDate}
+                </span>
+                <span className="outstanding-balance">
+                  {t('common:outstandingBalanceLabel')}: ${fmtUSD(row.availableBalanceUSD)}
+                </span>
+                <span className="outstanding-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => onRemitGain(row.sellTradeId)}
+                  >
+                    {t('common:outstandingRemitAction')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => onMarkReinvested(row)}
+                  >
+                    {t('common:outstandingMarkReinvestedAction')}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
-      {/* Provider KPI Row */}
-      {summary?.providerBreakdown && summary.providerBreakdown.length > 0 && (
-        <div className="kpi-grid kpi-provider-row">
-          {summary.providerBreakdown.map(pb => {
-            const pctText = summary.taxableGainTHB > 0
-              ? ` (${((pb.taxableGainTHB / summary.taxableGainTHB) * 100).toFixed(0)}%)`
-              : '';
-            return (
-              <KpiCard
-                key={pb.provider}
-                title={pb.provider}
-                icon={<IconBuilding size={16} />}
-                value={formatGainIndicator(pb.taxableGainTHB)}
-                subValue={`$${fmtUSD(pb.totalRemittedUSD)} ${t('common:providerRemittedSuffix')}${pctText}`}
-                subValue2={pb.sellCount > 0
-                  ? `${pb.sellCount} ${t('common:sellsCount')} · ${t('common:providerGainLabel')}: ${pb.gainInRemittancesUSD >= 0 ? '+' : ''}$${fmtUSD(pb.gainInRemittancesUSD)}`
-                  : t('common:noData')}
-                variant={pb.taxableGainTHB > 0 ? 'positive' : pb.taxableGainTHB < 0 ? 'negative' : 'neutral'}
-              />
-            );
-          })}
-        </div>
+      {/* Provider Breakdown — shown only when > 1 brokers have remittances in the selected year */}
+      {summary?.providerBreakdown && summary.providerBreakdown.length > 1 && (
+        <details className="provider-breakdown">
+          <summary className="provider-breakdown-summary">
+            <span className="outstanding-summary-left">
+              <IconChevronDown size={16} className="chevron-icon" />
+              <span>{t('common:providerBreakdownTitle', { count: summary.providerBreakdown.length })}</span>
+            </span>
+          </summary>
+          <div className="kpi-grid kpi-provider-row">
+            {summary.providerBreakdown.map(pb => {
+              const pctText = summary.taxableGainTHB > 0
+                ? ` (${((pb.taxableGainTHB / summary.taxableGainTHB) * 100).toFixed(0)}%)`
+                : '';
+              return (
+                <KpiCard
+                  key={pb.provider}
+                  title={pb.provider}
+                  icon={<IconBuilding size={16} />}
+                  value={formatGainIndicator(pb.taxableGainTHB)}
+                  subValue={`$${fmtUSD(pb.totalRemittedUSD)} ${t('common:providerRemittedSuffix')}${pctText}`}
+                  subValue2={pb.sellCount > 0
+                    ? `${pb.sellCount} ${t('common:sellsCount')} · ${t('common:providerGainLabel')}: ${pb.gainInRemittancesUSD >= 0 ? '+' : ''}$${fmtUSD(pb.gainInRemittancesUSD)}`
+                    : t('common:noData')}
+                  variant={pb.taxableGainTHB > 0 ? 'positive' : pb.taxableGainTHB < 0 ? 'negative' : 'neutral'}
+                />
+              );
+            })}
+          </div>
+        </details>
       )}
 
       <TradeTable

@@ -65,7 +65,20 @@ describe('FilingSummarySheet', () => {
     expect(screen.getByText(/No remittances recorded for 2026/)).toBeInTheDocument();
   });
 
-  it('calls export and close', () => {
+  it('separates withholding tax credit below total assessable income', () => {
+    const { container } = render(
+      <FilingSummarySheet figures={figures} issues={[]} onExport={() => {}} onClose={() => {}} onLock={() => {}} onUnlock={() => {}} />,
+    );
+
+    const assessableSection = container.querySelector('.filing-figures')!;
+    const creditSection = container.querySelector('.filing-credit-section')!;
+    expect(assessableSection).not.toBeNull();
+    expect(creditSection).not.toBeNull();
+    expect(assessableSection.textContent).not.toContain('฿2.39');
+    expect(creditSection.textContent).toContain('฿2.39');
+  });
+
+  it('calls export and header close without a duplicate footer Close button', () => {
     const onExport = jest.fn();
     const onClose = jest.fn();
     const { container } = render(
@@ -73,8 +86,11 @@ describe('FilingSummarySheet', () => {
         onLock={() => {}} onUnlock={() => {}} />,
     );
 
+    const footerButtons = container.querySelectorAll('.form-actions button');
+    expect(footerButtons).toHaveLength(2);
+
     fireEvent.click(screen.getByRole('button', { name: /CSV/ }));
-    fireEvent.click(container.querySelector('.form-actions .btn-secondary') as HTMLElement);
+    fireEvent.click(container.querySelector('.btn-close') as HTMLElement);
 
     expect(onExport).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);

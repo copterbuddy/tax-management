@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatApiError } from '../i18n/index';
 import type { SyncFailureNotice } from '../store/syncSlice';
+import { BaseDialog } from './BaseDialog';
 
 export interface SyncErrorDialogProps {
   errors: SyncFailureNotice[];
@@ -17,15 +17,6 @@ export function SyncErrorDialog({ errors, onRetry, onDismiss }: SyncErrorDialogP
   const { t } = useTranslation();
   const current = errors[0];
 
-  useEffect(() => {
-    if (!current) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onDismiss(current.id);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [current, onDismiss]);
-
   if (!current) return null;
 
   const rollbackText =
@@ -40,78 +31,66 @@ export function SyncErrorDialog({ errors, onRetry, onDismiss }: SyncErrorDialogP
   const reasonText = formatApiError(current.error, t);
 
   return (
-    <div
-      className="trade-form-overlay"
+    <BaseDialog
+      open={Boolean(current)}
+      onClose={() => onDismiss(current.id)}
       role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="sync-error-dialog-title"
-      aria-describedby="sync-error-dialog-desc"
-      onClick={() => onDismiss(current.id)}
+      size="sm"
+      overlayClassName="dialog-nested"
+      className="sync-error-modal"
+      headerClassName="sync-error-header"
+      ariaDescribedBy="sync-error-dialog-desc"
+      title={
+        <span className="sync-error-title-group">
+          <span>{t('common:syncErrorTitle')}</span>
+          {errors.length > 1 && (
+            <span className="sync-error-queue-badge">
+              {t('common:syncErrorQueueCount', { current: 1, total: errors.length })}
+            </span>
+          )}
+        </span>
+      }
     >
-      <div
-        className="trade-form-modal sync-error-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="trade-form-header sync-error-header">
-          <div className="sync-error-title-group">
-            <h2 id="sync-error-dialog-title">{t('common:syncErrorTitle')}</h2>
-            {errors.length > 1 && (
-              <span className="sync-error-queue-badge">
-                {t('common:syncErrorQueueCount', { current: 1, total: errors.length })}
-              </span>
-            )}
+      <div className="trade-form sync-error-body">
+        <p id="sync-error-dialog-desc" className="sync-error-summary">
+          {rollbackText}
+        </p>
+
+        <p className="sync-error-reason">
+          {t('common:syncErrorReason', { reason: reasonText })}
+        </p>
+
+        {current.cascadedLabels.length > 0 && (
+          <div className="sync-error-cascaded">
+            <p className="sync-error-cascaded-title">{t('common:syncErrorCascadedTitle')}</p>
+            <ul>
+              {current.cascadedLabels.map((lbl, idx) => (
+                <li key={`${lbl}-${idx}`}>{lbl}</li>
+              ))}
+            </ul>
           </div>
+        )}
+
+        <div className="form-actions sync-error-actions">
           <button
             type="button"
-            className="btn-close"
+            className="btn btn-secondary"
             onClick={() => onDismiss(current.id)}
-            aria-label={t('common:close')}
           >
-            &times;
+            {t('common:close')}
           </button>
-        </div>
-
-        <div className="trade-form sync-error-body">
-          <p id="sync-error-dialog-desc" className="sync-error-summary">
-            {rollbackText}
-          </p>
-
-          <p className="sync-error-reason">
-            {t('common:syncErrorReason', { reason: reasonText })}
-          </p>
-
-          {current.cascadedLabels.length > 0 && (
-            <div className="sync-error-cascaded">
-              <p className="sync-error-cascaded-title">{t('common:syncErrorCascadedTitle')}</p>
-              <ul>
-                {current.cascadedLabels.map((lbl, idx) => (
-                  <li key={`${lbl}-${idx}`}>{lbl}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="form-actions sync-error-actions">
+          {current.retryable && (
             <button
               type="button"
-              className="btn btn-secondary"
-              onClick={() => onDismiss(current.id)}
+              className="btn btn-primary"
+              onClick={() => onRetry(current.id)}
+              autoFocus
             >
-              {t('common:close')}
+              {t('common:syncErrorRetry')}
             </button>
-            {current.retryable && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => onRetry(current.id)}
-                autoFocus
-              >
-                {t('common:syncErrorRetry')}
-              </button>
-            )}
-          </div>
+          )}
         </div>
       </div>
-    </div>
+    </BaseDialog>
   );
 }

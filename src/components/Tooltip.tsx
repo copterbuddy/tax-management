@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode } from 'react';
 import { IconInfo } from './Icons';
 
 interface TooltipProps {
@@ -7,12 +7,29 @@ interface TooltipProps {
   position?: 'top' | 'bottom' | 'left' | 'right';
 }
 
+type TooltipAlign = 'start' | 'center' | 'end';
+
 export function Tooltip({ content, children, position = 'bottom' }: TooltipProps) {
   const [open, setOpen] = useState(false);
+  const [align, setAlign] = useState<TooltipAlign>('center');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => setOpen(false), []);
+
+  // Clamp horizontal alignment so popovers near viewport edges stay on-screen
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    if (rect.left < 160) {
+      setAlign('start');
+    } else if (vw - rect.right < 160) {
+      setAlign('end');
+    } else {
+      setAlign('center');
+    }
+  }, [open]);
 
   // Close on click outside
   useEffect(() => {
@@ -57,7 +74,7 @@ export function Tooltip({ content, children, position = 'bottom' }: TooltipProps
       {open && (
         <div
           ref={tooltipRef}
-          className={`tooltip-popover tooltip-${position}`}
+          className={`tooltip-popover tooltip-${position} tooltip-align-${align}`}
           role="tooltip"
         >
           <div className="tooltip-content">

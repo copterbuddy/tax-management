@@ -87,4 +87,20 @@ describe('TradeTypeToggle', () => {
     fireEvent.keyDown(sellButton(), { key: 'End' });
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('prevents interaction when disabled is true', () => {
+    const onChange = jest.fn();
+    render(
+      <div>
+        <label id="trade-type-label">Trade Type</label>
+        <TradeTypeToggle value="BUY" onChange={onChange} labelId="trade-type-label" disabled />
+      </div>,
+    );
+
+    expect(buyButton()).toBeDisabled();
+    expect(sellButton()).toBeDisabled();
+    fireEvent.click(sellButton());
+    fireEvent.keyDown(buyButton(), { key: 'ArrowRight' });
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

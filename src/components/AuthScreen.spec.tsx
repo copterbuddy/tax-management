@@ -203,7 +203,7 @@ describe('AuthScreen', () => {
 
     await waitFor(() => {
       expect(localStorage.getItem('lang')).toBe('th');
-      expect(container.textContent).toContain(thAuth.loginTitle);
+      expect(container.textContent).toContain(thAuth.loginSubmit);
     });
 
     // Switch back to English
@@ -214,13 +214,27 @@ describe('AuthScreen', () => {
 
     await waitFor(() => {
       expect(localStorage.getItem('lang')).toBe('en');
-      expect(container.textContent).toContain(enAuth.loginTitle);
+      expect(container.textContent).toContain(enAuth.loginSubmit);
     });
 
     // Toggle theme
     const themeBefore = document.documentElement.getAttribute('data-theme');
     fireEvent.click(container.querySelector('.theme-toggle')!);
     expect(document.documentElement.getAttribute('data-theme')).not.toBe(themeBefore);
+  });
+
+  it('uses two mode tabs (Sign In | Sign Up), omits duplicate form h2, and gates dev notice in PRD', () => {
+    const { container, getAllByRole, getByText } = renderAuthScreen({ buildEnv: 'PRD' });
+    expect(getAllByRole('tab')).toHaveLength(2);
+    expect(container.querySelector('.auth-form-title')).toBeNull();
+
+    // Forgot Password is reached via link, and dev notice is hidden in PRD
+    fireEvent.click(getByText(i18next.t('auth:forgotLink')));
+    expect(container.querySelector('.auth-dev-notice')).toBeNull();
+    expect(container.querySelector('.auth-form-title')?.textContent).toBe(i18next.t('auth:forgotTitle'));
+
+    fireEvent.click(getByText(i18next.t('auth:backToLogin')));
+    expect(container.querySelector('#auth-login-email')).not.toBeNull();
   });
 
   it('renders error banner, clears error on mode change, and disables submit while loading', () => {
@@ -254,9 +268,10 @@ describe('AuthScreen', () => {
     expect(submit.textContent).toBe(i18next.t('auth:submitting'));
   });
 
-  it('displays the environment deploy badge in the top-right auth toolbar', () => {
+  it('displays the environment deploy badge in the auth card footer rather than auth toolbar', () => {
     const { container } = renderAuthScreen();
-    const badge = container.querySelector('.auth-toolbar .deploy-badge');
+    expect(container.querySelector('.auth-toolbar .deploy-badge')).toBeNull();
+    const badge = container.querySelector('.auth-card-footer .deploy-badge');
     expect(badge).not.toBeNull();
     expect(badge!.textContent).toContain('LOCAL');
   });

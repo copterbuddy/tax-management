@@ -58,24 +58,31 @@ export function calculateWhtCredit(
 
 // ─── Validate Remittance ────────────────────────────────────────────────────
 
+export type ValidationErrorCode = 'nonPositive' | 'exceedsRemaining';
+
 export interface ValidationResult {
   valid: boolean;
+  code?: ValidationErrorCode;
   message?: string;
 }
 
 /**
  * Check that a remittance amount does not exceed the remaining amount.
- * Returns { valid: true } or { valid: false, message }.
+ * Returns { valid: true } or { valid: false, code, message }.
  */
 export function validateRemittance(
   dividend: DividendRecord,
   amountUSD: number,
 ): ValidationResult {
   if (amountUSD <= 0) {
-    return { valid: false, message: 'จำนวนเงินต้องมากกว่า 0' };
+    return { valid: false, code: 'nonPositive', message: 'จำนวนเงินต้องมากกว่า 0' };
   }
   if (amountUSD > dividend.remainingToRemitUSD + MONEY_TOLERANCE_USD) {
-    return { valid: false, message: `จำนวนเงินเกินที่สามารถนำเข้าได้ ($ ${dividend.remainingToRemitUSD.toFixed(2)})` };
+    return {
+      valid: false,
+      code: 'exceedsRemaining',
+      message: `จำนวนเงินเกินที่สามารถนำเข้าได้ ($ ${dividend.remainingToRemitUSD.toFixed(2)})`,
+    };
   }
   return { valid: true };
 }

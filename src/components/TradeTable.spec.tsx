@@ -84,16 +84,26 @@ describe('TradeTable totals match the engine', () => {
     expect(expected).toBe('$6636.27');
   });
 
-  it('includes VAT, TAF, and the rebate in the mobile fee figure', () => {
+  it('includes VAT, TAF, and the rebate in the expanded mobile fee figure without duplicating it when collapsed', () => {
     const trade = makeTrade({ id: 'sell-2', grossAmountUSD: 6647.13 });
     const { container } = renderTable([trade]);
-    const card = container.querySelector('.trade-card')!;
-    const feeRow = Array.from(card.querySelectorAll('.trade-card-row')).find(
+    const card = container.querySelector('.trade-card') as HTMLElement;
+    expect(card.querySelector('.mobile-trade-detail')).toBeNull();
+
+    // Collapsed summary rows must not duplicate Total Fees (USD)
+    const collapsedFeeRow = Array.from(card.querySelectorAll('.trade-card-row')).find(
+      row => row.querySelector('.card-label')?.textContent === 'Total Fees (USD)',
+    );
+    expect(collapsedFeeRow).toBeUndefined();
+
+    fireEvent.click(within(card).getByRole('button', { name: /Details/i }));
+    const detail = card.querySelector('.mobile-trade-detail') as HTMLElement;
+    const detailFeeRow = Array.from(detail.querySelectorAll('.trade-card-row')).find(
       row => row.querySelector('.card-label')?.textContent === 'Total Fees (USD)',
     )!;
 
     // 9.97 + 0.14 + 0.05 + 0.70 − 0
-    expect(feeRow.querySelector('.card-value')).toHaveTextContent('$10.86');
+    expect(detailFeeRow.querySelector('.card-value')).toHaveTextContent('$10.86');
   });
 });
 
@@ -115,11 +125,17 @@ describe('TradeTable fallback highlight', () => {
     expect(desktopTotals(container)).toEqual(['$6636.27']);
   });
 
-  it('adds no focusable element to the row', () => {
-    const { container } = renderTable([makeTrade({ id: 'no-gross' })]);
-    const row = container.querySelector('.trade-table tbody tr')!;
+  it('adds no extra focusable element for the fallback warning', () => {
+    const fallbackView = renderTable([makeTrade({ id: 'no-gross' })]);
+    const fallbackRow = fallbackView.container.querySelector('.trade-table tbody tr')!;
+    const fallbackFocusables = fallbackRow.querySelectorAll('button, a, input, select, textarea, [tabindex]').length;
 
-    expect(row.querySelectorAll('button, a, input, select, textarea, [tabindex]')).toHaveLength(2);
+    const slipView = renderTable([makeTrade({ id: 'with-gross', grossAmountUSD: 6647.13 })]);
+    const slipRow = slipView.container.querySelector('.trade-table tbody tr')!;
+    const slipFocusables = slipRow.querySelectorAll('button, a, input, select, textarea, [tabindex]').length;
+
+    expect(fallbackFocusables).toBe(3); // row expand button + edit + delete
+    expect(fallbackFocusables).toBe(slipFocusables);
   });
 });
 
@@ -162,15 +178,18 @@ describe('TradeTable visual foundation', () => {
     expect(label).toHaveTextContent('$3000 / $6636');
   });
 
-  it('renders monochrome SVG icons for edit and delete actions', () => {
+  it('renders monochrome SVG icons for edit and delete actions and omits buys/sells subtitle', () => {
     const { container } = renderTable([makeTrade({ id: 'svg-1' })]);
     const actionSvgs = container.querySelectorAll('.trade-table .actions-cell button svg[aria-hidden="true"]');
     expect(actionSvgs).toHaveLength(2);
+    const countText = container.querySelector('.trade-count')!.textContent!;
+    expect(countText).not.toContain('buys');
+    expect(countText).not.toContain('sells');
   });
 });
 
-describe('TradeTable progressive disclosure and quick filters', () => {
-  it('expands itemized fee breakdown and notes when clicking a row, and collapses on second click', () => {
+describe('TradeTable progressive disclosure, sorting, and quick filters', () => {
+  it('expands itemized fee breakdown via leading keyboard-accessible button and collapses on second click', () => {
     const trade = makeTrade({
       id: 'exp-1',
       grossAmountUSD: 6647.13,
@@ -181,7 +200,12 @@ describe('TradeTable progressive disclosure and quick filters', () => {
     expect(container.querySelector('.trade-detail-row')).toBeNull();
 
     const row = container.querySelector('.trade-table tbody tr')!;
-    fireEvent.click(row);
+    const expandBtn = row.querySelector('button.row-expand-btn') as HTMLButtonElement;
+    expect(expandBtn).not.toBeNull();
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(expandBtn);
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'true');
 
     const detail = container.querySelector('.trade-detail-row')!;
     expect(detail).not.toBeNull();
@@ -190,13 +214,14 @@ describe('TradeTable progressive disclosure and quick filters', () => {
     expect(detail.textContent).toContain('$10.86');
     expect(detail.textContent).toContain('Dime slip #42');
 
-    fireEvent.click(row);
+    fireEvent.click(expandBtn);
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
     expect(container.querySelector('.trade-detail-row')).toBeNull();
   });
 
-  it('filters trades by search query and trade type pills', () => {
-    const t1 = makeTrade({ id: 'b1', type: 'BUY', symbol: 'AAPL', notes: 'core holding' });
-    const t2 = makeTrade({ id: 's1', type: 'SELL', symbol: 'NVDA', notes: 'trim' });
+  it('filters trades by search query, type pills, and select.filter-select and restores with Clear filters', () => {
+    const t1 = makeTrade({ id: 'b1', type: 'BUY', symbol: 'AAPL', provider: 'Dime', notes: 'core holding' });
+    const t2 = makeTrade({ id: 's1', type: 'SELL', symbol: 'NVDA', provider: 'Liberator', notes: 'trim' });
     const { container } = renderTable([t1, t2]);
 
     expect(container.querySelectorAll('.trade-table tbody tr')).toHaveLength(2);
@@ -206,22 +231,86 @@ describe('TradeTable progressive disclosure and quick filters', () => {
     expect(container.querySelector('.trade-table tbody')!.textContent).toContain('AAPL');
 
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    fireEvent.change(screen.getByPlaceholderText('Search symbol or notes...'), { target: { value: 'nvda' } });
+    const providerSelect = container.querySelector('select.filter-select.provider-filter') as HTMLSelectElement;
+    expect(providerSelect).not.toBeNull();
+    fireEvent.change(providerSelect, { target: { value: 'Liberator' } });
     expect(container.querySelectorAll('.trade-table tbody tr')).toHaveLength(1);
     expect(container.querySelector('.trade-table tbody')!.textContent).toContain('NVDA');
+
+    fireEvent.change(screen.getByPlaceholderText('Search symbol or notes...'), { target: { value: 'MISSING' } });
+    expect(screen.getByText('No trades match the current filters')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(container.querySelectorAll('.trade-table tbody tr')).toHaveLength(2);
   });
 
-  it('marks the active sort column with .is-sorted and aria-sort', () => {
-    const { container } = renderTable([makeTrade({ id: 's1' })]);
-    const headers = container.querySelectorAll('.trade-table thead th.sortable');
+  it('sorts Date, Symbol, Total (USD), and Gain (USD) with .is-sorted and aria-sort', () => {
+    const low = makeTrade({ id: 's1', date: '2026-02-01', symbol: 'NVDA', quantity: 1, priceUSD: 100, grossAmountUSD: 100, commissionUSD: 0, exchangeFeeUSD: 0, tafFeeUSD: 0, vatUSD: 0 });
+    const high = makeTrade({ id: 's2', date: '2026-01-10', symbol: 'AAPL', quantity: 5, priceUSD: 200, grossAmountUSD: 1000, commissionUSD: 0, exchangeFeeUSD: 0, tafFeeUSD: 0, vatUSD: 0 });
+    const { container } = render(
+      <TradeTable
+        trades={[low, high]}
+        gains={[
+          {
+            sellTradeId: 's1',
+            sellDate: '2026-02-01',
+            symbol: 'NVDA',
+            provider: 'Dime',
+            sellQuantity: 1,
+            sellRevenueUSD: 100,
+            buyCostBasisUSD: 80,
+            gainUSD: 20,
+            gainPercent: 0.2,
+            matchedLots: [],
+            totalRemittedUSD: 0,
+            remainingProceedsUSD: 100,
+            remittances: [],
+            taxableGainTHB: 0,
+          },
+          {
+            sellTradeId: 's2',
+            sellDate: '2026-01-10',
+            symbol: 'AAPL',
+            provider: 'Dime',
+            sellQuantity: 5,
+            sellRevenueUSD: 1000,
+            buyCostBasisUSD: 500,
+            gainUSD: 500,
+            gainPercent: 0.5,
+            matchedLots: [],
+            totalRemittedUSD: 0,
+            remainingProceedsUSD: 1000,
+            remittances: [],
+            taxableGainTHB: 0,
+          },
+        ]}
+        selectedYear={2026}
+        onEdit={() => {}}
+        onDelete={() => {}}
+        onAddNew={() => {}}
+      />,
+    );
+
+    const headers = Array.from(container.querySelectorAll('.trade-table thead th.sortable'));
+    expect(headers).toHaveLength(4);
     expect(headers[0]).toHaveClass('is-sorted');
     expect(headers[0]).toHaveAttribute('aria-sort', 'ascending');
     expect(headers[1]).toHaveAttribute('aria-sort', 'none');
+    expect(headers[2]).toHaveAttribute('aria-sort', 'none');
+    expect(headers[3]).toHaveAttribute('aria-sort', 'none');
 
     fireEvent.click(headers[1]);
     expect(headers[1]).toHaveClass('is-sorted');
     expect(headers[1]).toHaveAttribute('aria-sort', 'ascending');
     expect(headers[0]).not.toHaveClass('is-sorted');
+
+    fireEvent.click(headers[2]); // Total USD ascending -> s1 ($100) then s2 ($1000)
+    expect(headers[2]).toHaveClass('is-sorted');
+    expect(headers[2]).toHaveAttribute('aria-sort', 'ascending');
+    expect(desktopTotals(container)).toEqual(['$100.00', '$1000.00']);
+
+    fireEvent.click(headers[3]); // Gain USD ascending -> +$20 then +$500
+    expect(headers[3]).toHaveClass('is-sorted');
+    expect(headers[3]).toHaveAttribute('aria-sort', 'ascending');
   });
 
   it('expands itemized fee breakdown, fallback note, and trade notes inside mobile card on toggle', () => {

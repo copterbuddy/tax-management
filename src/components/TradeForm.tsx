@@ -6,6 +6,7 @@ import type { TradeTransaction, TradeType, ProviderType, FifoLot } from '../type
 import { PROVIDER_OPTIONS, DATE_LIMITS, VALIDATION } from '../constants';
 import { notionalMismatchUSD } from '../engine/fifoEngine';
 import { useTranslation } from 'react-i18next';
+import { BaseDialog } from './BaseDialog';
 import { TradeTypeToggle } from './TradeTypeToggle';
 import { IconChevronDown, IconChevronRight } from './Icons';
 
@@ -29,6 +30,8 @@ const tradeFormSchema = z.object({
 });
 
 type TradeFormData = z.infer<typeof tradeFormSchema>;
+
+const EMPTY_NUMERIC = '' as unknown as number;
 
 // ─── Props ─────────────────────────────────────────────────────────────────
 
@@ -82,14 +85,14 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       symbol: trade?.symbol ?? '',
       type: (trade?.type as 'BUY' | 'SELL') ?? 'BUY',
       provider: (trade?.provider as string) ?? 'Dime',
-      quantity: trade?.quantity ?? 0,
-      priceUSD: trade?.priceUSD ?? 0,
+      quantity: trade ? trade.quantity : EMPTY_NUMERIC,
+      priceUSD: trade ? trade.priceUSD : EMPTY_NUMERIC,
       grossAmountUSD: trade?.grossAmountUSD,
-      commissionUSD: trade?.commissionUSD ?? 0,
-      exchangeFeeUSD: trade?.exchangeFeeUSD ?? 0,
-      tafFeeUSD: trade?.tafFeeUSD ?? 0,
-      commissionRebateUSD: trade?.commissionRebateUSD ?? 0,
-      vatUSD: trade?.vatUSD ?? 0,
+      commissionUSD: trade && trade.commissionUSD > 0 ? trade.commissionUSD : EMPTY_NUMERIC,
+      exchangeFeeUSD: trade && trade.exchangeFeeUSD > 0 ? trade.exchangeFeeUSD : EMPTY_NUMERIC,
+      tafFeeUSD: trade ? (trade.tafFeeUSD > 0 ? trade.tafFeeUSD : (trade.type === 'SELL' ? EMPTY_NUMERIC : 0)) : 0,
+      commissionRebateUSD: trade && trade.commissionRebateUSD > 0 ? trade.commissionRebateUSD : EMPTY_NUMERIC,
+      vatUSD: trade && trade.vatUSD > 0 ? trade.vatUSD : EMPTY_NUMERIC,
       notes: trade?.notes ?? '',
     },
   });
@@ -110,14 +113,14 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       symbol: trade?.symbol ?? '',
       type: (trade?.type as 'BUY' | 'SELL') ?? 'BUY',
       provider: (trade?.provider as string) ?? 'Dime',
-      quantity: trade?.quantity ?? 0,
-      priceUSD: trade?.priceUSD ?? 0,
+      quantity: trade ? trade.quantity : EMPTY_NUMERIC,
+      priceUSD: trade ? trade.priceUSD : EMPTY_NUMERIC,
       grossAmountUSD: trade?.grossAmountUSD,
-      commissionUSD: trade?.commissionUSD ?? 0,
-      exchangeFeeUSD: trade?.exchangeFeeUSD ?? 0,
-      tafFeeUSD: trade?.tafFeeUSD ?? 0,
-      commissionRebateUSD: trade?.commissionRebateUSD ?? 0,
-      vatUSD: trade?.vatUSD ?? 0,
+      commissionUSD: trade && trade.commissionUSD > 0 ? trade.commissionUSD : EMPTY_NUMERIC,
+      exchangeFeeUSD: trade && trade.exchangeFeeUSD > 0 ? trade.exchangeFeeUSD : EMPTY_NUMERIC,
+      tafFeeUSD: trade ? (trade.tafFeeUSD > 0 ? trade.tafFeeUSD : (trade.type === 'SELL' ? EMPTY_NUMERIC : 0)) : 0,
+      commissionRebateUSD: trade && trade.commissionRebateUSD > 0 ? trade.commissionRebateUSD : EMPTY_NUMERIC,
+      vatUSD: trade && trade.vatUSD > 0 ? trade.vatUSD : EMPTY_NUMERIC,
       notes: trade?.notes ?? '',
     });
     syncGrossAmountInput(trade?.grossAmountUSD);
@@ -195,15 +198,6 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   );
   const [secondaryOpen, setSecondaryOpen] = useState(hasInitialSecondaryData);
 
-  // Close modal on Escape
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onCancel]);
-
   // ─── Slip gross amount vs quantity × price (warn, never block) ───────────
 
   const grossMismatch = useMemo(() => {
@@ -267,14 +261,14 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       symbol: '',
       type: next,
       provider: 'Dime',
-      quantity: 0,
-      priceUSD: 0,
+      quantity: EMPTY_NUMERIC,
+      priceUSD: EMPTY_NUMERIC,
       grossAmountUSD: undefined,
-      commissionUSD: 0,
-      exchangeFeeUSD: 0,
-      tafFeeUSD: 0,
-      commissionRebateUSD: 0,
-      vatUSD: 0,
+      commissionUSD: EMPTY_NUMERIC,
+      exchangeFeeUSD: EMPTY_NUMERIC,
+      tafFeeUSD: next === 'SELL' ? EMPTY_NUMERIC : 0,
+      commissionRebateUSD: EMPTY_NUMERIC,
+      vatUSD: EMPTY_NUMERIC,
       notes: '',
     });
     syncGrossAmountInput(undefined);
@@ -370,58 +364,64 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   };
 
   return (
-    <div className="trade-form-overlay">
-      <div className="trade-form-modal">
-        <div className="trade-form-header">
-          <h2>{trade ? t('trade:formEditTitle') : t('trade:formAddTitle')}</h2>
-          <button className="btn-close" onClick={onCancel} aria-label={t('common:close')}>&times;</button>
+    <BaseDialog
+      open={true}
+      onClose={onCancel}
+      title={trade ? t('trade:formEditTitle') : t('trade:formAddTitle')}
+      size="lg"
+    >
+      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
+        <div className="form-group">
+          <label id="trade-type-label">{t('trade:formTradeType')}</label>
+          <TradeTypeToggle
+            value={watchedType}
+            onChange={handleTypeChange}
+            labelId="trade-type-label"
+            disabled={Boolean(trade)}
+          />
         </div>
-        <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
+        <div className="form-row">
           <div className="form-group">
-            <label id="trade-type-label">{t('trade:formTradeType')}</label>
-            <TradeTypeToggle value={watchedType} onChange={handleTypeChange} labelId="trade-type-label" />
+            <label htmlFor="trade-date">{t('trade:formDate')}</label>
+            <input
+              id="trade-date"
+              type="date"
+              min={dateConstraints.min}
+              max={dateConstraints.max}
+              {...register('date')}
+              className={errors.date ? 'input-error' : ''}
+            />
+            {errors.date && <span className="error-msg">{errors.date.message}</span>}
           </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="trade-date">{t('trade:formDate')}</label>
-              <input
-                id="trade-date"
-                type="date"
-                min={dateConstraints.min}
-                max={dateConstraints.max}
-                {...register('date')}
-                className={errors.date ? 'input-error' : ''}
-              />
-              {errors.date && <span className="error-msg">{errors.date.message}</span>}
-            </div>
-            <div className="form-group">
-              <label htmlFor="trade-symbol">{t('trade:formSymbol')}</label>
-              {watchedType === 'SELL' ? (
-                <Controller
-                  name="symbol"
-                  control={control}
-                  render={({ field }) => {
-                    const selectValue = field.value
-                      ? `sell|${field.value}|${watchedProvider}`
-                      : '';
+          <div className="form-group">
+            <label htmlFor="trade-symbol">{t('trade:formSymbol')}</label>
+            {watchedType === 'SELL' ? (
+              <Controller
+                name="symbol"
+                control={control}
+                render={({ field }) => {
+                  const selectValue = field.value
+                    ? `sell|${field.value}|${watchedProvider}`
+                    : '';
 
-                    if (allSellableOptions.length === 0) {
-                      return (
-                        <>
-                          <select
-                            id="trade-symbol"
-                            disabled
-                            className={`select-empty${errors.symbol ? ' input-error' : ''}`}
-                          >
-                            <option>{t('trade:sellSymbolEmpty')}</option>
-                          </select>
-                          {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
-                        </>
-                      );
-                    }
-
+                  if (allSellableOptions.length === 0) {
                     return (
                       <>
+                        <select
+                          id="trade-symbol"
+                          disabled
+                          className={`select-empty${errors.symbol ? ' input-error' : ''}`}
+                        >
+                          <option>{t('trade:sellSymbolEmpty')}</option>
+                        </select>
+                        {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
+                      </>
+                    );
+                  }
+
+                  return (
+                    <>
+                      <div className="form-symbol-with-pill">
                         <select
                           id="trade-symbol"
                           value={selectValue}
@@ -454,26 +454,42 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                             );
                           })}
                         </select>
-                        {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
-                      </>
-                    );
-                  }}
+                        {watchedSymbol && (
+                          <span className="provider-inline-pill">{watchedProvider}</span>
+                        )}
+                      </div>
+                      {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
+                      {!watchedSymbol && (
+                        <span className="hint-text">ⓘ {t('trade:sellSelectFirst')}</span>
+                      )}
+                      {watchedSymbol && currentAvailableQty !== null && currentAvailableQty === 0 && (
+                        <span className="error-msg">
+                          {t('trade:noLotsAvailable', { symbol: watchedSymbol, provider: watchedProvider })}
+                        </span>
+                      )}
+                      {errors.provider && (
+                        <span className="error-msg">{errors.provider.message}</span>
+                      )}
+                    </>
+                  );
+                }}
+              />
+            ) : (
+              <>
+                <input
+                  id="trade-symbol"
+                  type="text"
+                  placeholder="e.g. AAPL"
+                  {...register('symbol')}
+                  className={errors.symbol ? 'input-error' : ''}
                 />
-              ) : (
-                <>
-                  <input
-                    id="trade-symbol"
-                    type="text"
-                    placeholder="e.g. AAPL"
-                    {...register('symbol')}
-                    className={errors.symbol ? 'input-error' : ''}
-                  />
-                  {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
-                </>
-              )}
-            </div>
+                {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
+              </>
+            )}
           </div>
+        </div>
 
+        {watchedType === 'BUY' && (
           <div className="form-row">
             <div className="form-group">
               <label htmlFor="trade-provider">{t('trade:formProvider')}</label>
@@ -481,19 +497,13 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                 name="provider"
                 control={control}
                 render={({ field }) => (
-                  <select id="trade-provider" {...field} disabled={watchedType === 'SELL'}>
+                  <select id="trade-provider" {...field}>
                     {PROVIDER_OPTIONS.map(p => {
                       const label = p === 'Dime' ? t('trade:providerDime') :
                                     p === 'Liberator' ? t('trade:providerLiberator') :
                                     t('trade:providerFinansiaSyrus');
-                      const availQty = watchedType === 'SELL' && watchedSymbol
-                        ? getAvailableQty(watchedSymbol, p)
-                        : null;
-                      const availText = availQty !== null
-                        ? ` (${availQty} ${watchedSymbol} ${t('trade:available')})`
-                        : '';
                       return (
-                        <option key={p} value={p}>{label}{availText}</option>
+                        <option key={p} value={p}>{label}</option>
                       );
                     })}
                   </select>
@@ -502,217 +512,229 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
               {errors.provider && (
                 <span className="error-msg">{errors.provider.message}</span>
               )}
-              {watchedType === 'SELL' && watchedSymbol && currentAvailableQty !== null && currentAvailableQty === 0 && (
-                <span className="error-msg">
-                  {t('trade:noLotsAvailable', { symbol: watchedSymbol, provider: watchedProvider })}
-                </span>
-              )}
-              {watchedType === 'SELL' && (
-                <span className="hint-text">
-                  {watchedSymbol
-                    ? `ⓘ ${t('trade:sellAutoFilled')}`
-                    : `ⓘ ${t('trade:sellSelectFirst')}`}
-                </span>
-              )}
             </div>
           </div>
+        )}
 
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="trade-quantity">{t('trade:formQuantity')}</label>
-              <input
-                id="trade-quantity"
-                type="number"
-                step="any"
-                min="0"
-                placeholder="e.g. 10"
-                {...register('quantity', { valueAsNumber: true })}
-                className={errors.quantity ? 'input-error' : ''}
-              />
-              {errors.quantity && <span className="error-msg">{errors.quantity.message}</span>}
-            </div>
-            <div className="form-group">
-              <label htmlFor="trade-price">{t('trade:formPrice')}</label>
-              <input
-                id="trade-price"
-                type="number"
-                step="any"
-                min="0"
-                placeholder="e.g. 185.50"
-                {...register('priceUSD', { valueAsNumber: true })}
-                className={errors.priceUSD ? 'input-error' : ''}
-              />
-              {errors.priceUSD && <span className="error-msg">{errors.priceUSD.message}</span>}
-            </div>
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="trade-quantity">{t('trade:formQuantity')}</label>
+            <input
+              id="trade-quantity"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              placeholder="e.g. 10"
+              {...register('quantity', {
+                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              })}
+              className={errors.quantity ? 'input-error' : ''}
+            />
+            {errors.quantity && <span className="error-msg">{errors.quantity.message}</span>}
           </div>
+          <div className="form-group">
+            <label htmlFor="trade-price">{t('trade:formPrice')}</label>
+            <input
+              id="trade-price"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              placeholder="e.g. 185.50"
+              {...register('priceUSD', {
+                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              })}
+              className={errors.priceUSD ? 'input-error' : ''}
+            />
+            {errors.priceUSD && <span className="error-msg">{errors.priceUSD.message}</span>}
+          </div>
+        </div>
 
-          <details
-            className="form-collapsible"
-            open={isSecondaryExpanded}
-            onToggle={e => setSecondaryOpen((e.currentTarget as HTMLDetailsElement).open)}
-          >
-            <summary className="form-collapsible-summary">
-              <span className="form-collapsible-title">
-                {isSecondaryExpanded ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
-                <span>{t('trade:formSecondarySection')}</span>
-              </span>
+        <details
+          className="form-collapsible"
+          open={isSecondaryExpanded}
+          onToggle={e => setSecondaryOpen((e.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary className="form-collapsible-summary">
+            <span className="form-collapsible-title">
+              {isSecondaryExpanded ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
+              <span>{t('trade:formSecondarySection')}</span>
+            </span>
+            {liveSummary.gross <= 0 && (
               <span className="form-collapsible-badge">
                 {t('trade:formNetFeesBadge')}: ${liveSummary.netFees.toFixed(2)}
               </span>
-            </summary>
+            )}
+          </summary>
 
-            <div className="form-collapsible-body">
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="trade-gross-amount">{t('trade:formGrossAmount')}</label>
-                  <input
-                    id="trade-gross-amount"
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="e.g. 6647.13"
-                    {...grossAmountInputProps}
-                    className={errors.grossAmountUSD ? 'input-error' : ''}
-                  />
-                  {errors.grossAmountUSD && (
-                    <span className="error-msg">{errors.grossAmountUSD.message}</span>
-                  )}
-                  {grossMismatch ? (
-                    <span className="warning-msg">
-                      {t('trade:formGrossMismatch', {
-                        derived: grossMismatch.derived.toFixed(2),
-                        gross: grossMismatch.gross.toFixed(2),
-                      })}
-                    </span>
-                  ) : (
-                    <span className="hint-text">{t('trade:formGrossHint')}</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="form-row form-row-fees">
-                <div className="form-group">
-                  <label htmlFor="trade-commission">{t('trade:formFee')}</label>
-                  <input
-                    id="trade-commission"
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="e.g. 1.50"
-                    {...register('commissionUSD', { valueAsNumber: true })}
-                    className={errors.commissionUSD ? 'input-error' : ''}
-                  />
-                  {errors.commissionUSD && <span className="error-msg">{errors.commissionUSD.message}</span>}
-                </div>
-                <div className="form-group">
-                  <label htmlFor="trade-vat">{t('trade:formVat')}</label>
-                  <input
-                    id="trade-vat"
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="e.g. 0.11"
-                    {...register('vatUSD', { valueAsNumber: true })}
-                    className={errors.vatUSD ? 'input-error' : ''}
-                  />
-                  {errors.vatUSD && <span className="error-msg">{errors.vatUSD.message}</span>}
-                </div>
-                <div className="form-group">
-                  <label htmlFor="trade-exchange-fee">{t('trade:formExchangeFee')}</label>
-                  <input
-                    id="trade-exchange-fee"
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="e.g. 0.25"
-                    {...register('exchangeFeeUSD', { valueAsNumber: true })}
-                    className={errors.exchangeFeeUSD ? 'input-error' : ''}
-                  />
-                  {errors.exchangeFeeUSD && <span className="error-msg">{errors.exchangeFeeUSD.message}</span>}
-                </div>
-                {watchedType === 'SELL' && (
-                  <div className="form-group">
-                    <label htmlFor="trade-taf-fee">{t('trade:formTafFee')}</label>
-                    <input
-                      id="trade-taf-fee"
-                      type="number"
-                      step="any"
-                      min="0"
-                      placeholder="e.g. 0.10"
-                      {...register('tafFeeUSD', { valueAsNumber: true })}
-                      className={errors.tafFeeUSD ? 'input-error' : ''}
-                    />
-                    {errors.tafFeeUSD && <span className="error-msg">{errors.tafFeeUSD.message}</span>}
-                  </div>
+          <div className="form-collapsible-body">
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="trade-gross-amount">{t('trade:formGrossAmount')}</label>
+                <input
+                  id="trade-gross-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 6647.13"
+                  {...grossAmountInputProps}
+                  className={errors.grossAmountUSD ? 'input-error' : ''}
+                />
+                {errors.grossAmountUSD && (
+                  <span className="error-msg">{errors.grossAmountUSD.message}</span>
+                )}
+                {grossMismatch ? (
+                  <span className="warning-msg">
+                    {t('trade:formGrossMismatch', {
+                      derived: grossMismatch.derived.toFixed(2),
+                      gross: grossMismatch.gross.toFixed(2),
+                    })}
+                  </span>
+                ) : (
+                  <span className="hint-text">{t('trade:formGrossHint')}</span>
                 )}
               </div>
+            </div>
 
-              <div className="form-row">
+            <div className="form-row form-row-fees">
+              <div className="form-group">
+                <label htmlFor="trade-commission">{t('trade:formFee')}</label>
+                <input
+                  id="trade-commission"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 1.50"
+                  {...register('commissionUSD', {
+                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                  })}
+                  className={errors.commissionUSD ? 'input-error' : ''}
+                />
+                {errors.commissionUSD && <span className="error-msg">{errors.commissionUSD.message}</span>}
+              </div>
+              <div className="form-group">
+                <label htmlFor="trade-vat">{t('trade:formVat')}</label>
+                <input
+                  id="trade-vat"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 0.11"
+                  {...register('vatUSD', {
+                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                  })}
+                  className={errors.vatUSD ? 'input-error' : ''}
+                />
+                {errors.vatUSD && <span className="error-msg">{errors.vatUSD.message}</span>}
+              </div>
+              <div className="form-group">
+                <label htmlFor="trade-exchange-fee">{t('trade:formExchangeFee')}</label>
+                <input
+                  id="trade-exchange-fee"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 0.25"
+                  {...register('exchangeFeeUSD', {
+                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                  })}
+                  className={errors.exchangeFeeUSD ? 'input-error' : ''}
+                />
+                {errors.exchangeFeeUSD && <span className="error-msg">{errors.exchangeFeeUSD.message}</span>}
+              </div>
+              {watchedType === 'SELL' && (
                 <div className="form-group">
-                  <label htmlFor="trade-rebate">{t('trade:formRebate')}</label>
+                  <label htmlFor="trade-taf-fee">{t('trade:formTafFee')}</label>
                   <input
-                    id="trade-rebate"
+                    id="trade-taf-fee"
                     type="number"
+                    inputMode="decimal"
                     step="any"
                     min="0"
-                    placeholder="e.g. 0.50"
-                    {...register('commissionRebateUSD', { valueAsNumber: true })}
-                    className={errors.commissionRebateUSD ? 'input-error' : ''}
+                    placeholder="e.g. 0.10"
+                    {...register('tafFeeUSD', {
+                      setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                    })}
+                    className={errors.tafFeeUSD ? 'input-error' : ''}
                   />
-                  {errors.commissionRebateUSD && <span className="error-msg">{errors.commissionRebateUSD.message}</span>}
+                  {errors.tafFeeUSD && <span className="error-msg">{errors.tafFeeUSD.message}</span>}
                 </div>
-              </div>
+              )}
+            </div>
 
+            <div className="form-row">
               <div className="form-group">
-                <label htmlFor="trade-notes">{t('trade:formNotes')}</label>
+                <label htmlFor="trade-rebate">{t('trade:formRebate')}</label>
                 <input
-                  id="trade-notes"
-                  type="text"
-                  placeholder={t('trade:formNotesPlaceholder')}
-                  {...register('notes')}
+                  id="trade-rebate"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="e.g. 0.50"
+                  {...register('commissionRebateUSD', {
+                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                  })}
+                  className={errors.commissionRebateUSD ? 'input-error' : ''}
                 />
+                {errors.commissionRebateUSD && <span className="error-msg">{errors.commissionRebateUSD.message}</span>}
               </div>
             </div>
-          </details>
 
-          {liveSummary.gross > 0 && (
-            <div className="trade-live-summary" aria-live="polite">
-              <div className="trade-live-summary-item">
-                <span className="trade-live-summary-label">{t('trade:formSummaryGross')}</span>
-                <span className="trade-live-summary-value">${liveSummary.gross.toFixed(2)}</span>
-              </div>
-              <div className="trade-live-summary-item">
-                <span className="trade-live-summary-label">{t('trade:formSummaryFees')}</span>
-                <span className="trade-live-summary-value">${liveSummary.netFees.toFixed(2)}</span>
-              </div>
-              <div className="trade-live-summary-item is-total">
-                <span className="trade-live-summary-label">
-                  {watchedType === 'BUY' ? t('trade:formSummaryBuyNet') : t('trade:formSummarySellNet')}
-                </span>
-                <span className="trade-live-summary-value">${liveSummary.netTotal.toFixed(2)}</span>
-              </div>
+            <div className="form-group">
+              <label htmlFor="trade-notes">{t('trade:formNotes')}</label>
+              <input
+                id="trade-notes"
+                type="text"
+                placeholder={t('trade:formNotesPlaceholder')}
+                {...register('notes')}
+              />
             </div>
-          )}
-
-          {errors.root && (
-            <div className="validation-error">{errors.root.message}</div>
-          )}
-
-          <div className="form-actions">
-            <button type="button" className="btn btn-secondary" onClick={onCancel}>
-              {t('trade:formCancel')}
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={!!hasQuantityError}
-              title={hasQuantityError ? t('trade:insufficientLots') : undefined}
-            >
-              {trade ? t('trade:formUpdate') : t('trade:formSubmit')}
-            </button>
           </div>
-        </form>
-      </div>
-    </div>
+        </details>
+
+        {liveSummary.gross > 0 && (
+          <div className="trade-live-summary" aria-live="polite">
+            <div className="trade-live-summary-item">
+              <span className="trade-live-summary-label">{t('trade:formSummaryGross')}</span>
+              <span className="trade-live-summary-value">${liveSummary.gross.toFixed(2)}</span>
+            </div>
+            <div className="trade-live-summary-item">
+              <span className="trade-live-summary-label">{t('trade:formSummaryFees')}</span>
+              <span className="trade-live-summary-value">${liveSummary.netFees.toFixed(2)}</span>
+            </div>
+            <div className="trade-live-summary-item is-total">
+              <span className="trade-live-summary-label">
+                {watchedType === 'BUY' ? t('trade:formSummaryBuyNet') : t('trade:formSummarySellNet')}
+              </span>
+              <span className="trade-live-summary-value">${liveSummary.netTotal.toFixed(2)}</span>
+            </div>
+          </div>
+        )}
+
+        {errors.root && (
+          <div className="validation-error">{errors.root.message}</div>
+        )}
+
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+            {t('trade:formCancel')}
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={!!hasQuantityError}
+            title={hasQuantityError ? t('trade:insufficientLots') : undefined}
+          >
+            {trade ? t('trade:formUpdate') : t('trade:formSubmit')}
+          </button>
+        </div>
+      </form>
+    </BaseDialog>
   );
 }

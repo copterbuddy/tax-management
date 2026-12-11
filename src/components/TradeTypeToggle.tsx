@@ -7,20 +7,23 @@ interface TradeTypeToggleProps {
   value: TradeType;
   onChange: (type: TradeType) => void;
   labelId: string;
+  disabled?: boolean;
 }
 
 const OPTIONS: readonly TradeType[] = ['BUY', 'SELL'];
 
-export function TradeTypeToggle({ value, onChange, labelId }: TradeTypeToggleProps) {
+export function TradeTypeToggle({ value, onChange, labelId, disabled = false }: TradeTypeToggleProps) {
   const { t } = useTranslation();
   const buttonsRef = useRef<Record<TradeType, HTMLButtonElement | null>>({ BUY: null, SELL: null });
 
   const select = (next: TradeType) => {
+    if (disabled) return;
     onChange(next);
     buttonsRef.current[next]?.focus();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
     const index = OPTIONS.indexOf(value);
     let nextIndex: number | null = null;
 
@@ -66,7 +69,8 @@ export function TradeTypeToggle({ value, onChange, labelId }: TradeTypeTogglePro
             role="radio"
             aria-checked={checked}
             aria-label={label}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={checked && !disabled ? 0 : -1}
+            disabled={disabled}
             className={`trade-type-btn trade-type-btn--${type.toLowerCase()}`}
             onClick={() => select(type)}
             onKeyDown={handleKeyDown}

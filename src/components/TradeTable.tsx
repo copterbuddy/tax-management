@@ -20,7 +20,7 @@ interface TradeTableProps {
   pendingEntityKeys?: string[];
 }
 
-type SortField = 'date' | 'symbol' | 'provider';
+type SortField = 'date' | 'symbol' | 'total' | 'gain';
 type TypeFilter = 'ALL' | TradeType;
 
 function totalFeesUSD(trade: TradeTransaction): number {
@@ -83,7 +83,7 @@ export function TradeTable({
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
-      setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+      setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
       setSortDir('asc');
@@ -96,15 +96,26 @@ export function TradeTable({
       cmp = a.date.localeCompare(b.date);
     } else if (sortField === 'symbol') {
       cmp = a.symbol.localeCompare(b.symbol);
+    } else if (sortField === 'total') {
+      cmp = tradeTotalUSD(a) - tradeTotalUSD(b);
     } else {
-      cmp = a.provider.localeCompare(b.provider);
+      const gainA = gainMap.get(a.id)?.gainUSD;
+      const gainB = gainMap.get(b.id)?.gainUSD;
+      const hasA = gainA !== undefined;
+      const hasB = gainB !== undefined;
+      if (hasA !== hasB) return hasA ? -1 : 1;
+      cmp = (gainA ?? 0) - (gainB ?? 0);
     }
     return sortDir === 'asc' ? cmp : -cmp;
   });
 
-  const totalBuys = yearTrades.filter(tc => tc.type === 'BUY').length;
-  const totalSells = yearTrades.filter(tc => tc.type === 'SELL').length;
   const isFiltered = providerFilter !== 'All' || typeFilter !== 'ALL' || normalizedQuery.length > 0;
+
+  const clearFilters = () => {
+    setProviderFilter('All');
+    setTypeFilter('ALL');
+    setSearchQuery('');
+  };
 
   const translateTradeType = (type: string) =>
     type === 'BUY' ? t('trade:tradeTypeBuy') : t('trade:tradeTypeSell');
@@ -178,7 +189,6 @@ export function TradeTable({
           <h2>{t('trade:tradeHistory')} — {selectedYear}</h2>
           <span className="trade-count">
             {yearTrades.length} {t('trade:trades')}
-            ({totalBuys} {t('common:buys')} / {totalSells} {t('common:sells')})
             {isFiltered && ` · ${filteredTrades.length}`}
           </span>
         </div>
@@ -219,8 +229,8 @@ export function TradeTable({
           <select
             value={providerFilter}
             onChange={e => setProviderFilter(e.target.value as ProviderType | 'All')}
-            className="provider-filter"
-            aria-label="Filter by provider"
+            className="filter-select provider-filter"
+            aria-label={t('remittance:filterProviderLabel')}
           >
             <option value="All">{t('trade:allProviders')}</option>
             {PROVIDER_OPTIONS.map(p => (
@@ -228,7 +238,7 @@ export function TradeTable({
             ))}
           </select>
 
-          <button className="btn btn-primary" onClick={onAddNew}>
+          <button type="button" className="btn btn-primary" onClick={onAddNew}>
             {t('trade:addTrade')}
           </button>
         </div>
@@ -239,13 +249,18 @@ export function TradeTable({
           <div className="empty-icon-badge"><IconBarChart size={26} /></div>
           <p>{t('trade:noTrades')} {selectedYear}</p>
           <p className="empty-hint">{t('trade:noTradesHint')}</p>
-          <button className="btn btn-primary" onClick={onAddNew}>
+          <button type="button" className="btn btn-primary" onClick={onAddNew}>
             {t('trade:addFirstTrade')}
           </button>
         </div>
       ) : sortedTrades.length === 0 ? (
         <div className="empty-state">
           <p>{t('trade:noMatchingTrades')}</p>
+          {isFiltered && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={clearFilters}>
+              {t('common:clearFilters')}
+            </button>
+          )}
         </div>
       ) : (
         <div className="table-wrapper">
@@ -268,8 +283,20 @@ export function TradeTable({
                 </th>
                 <th>{t('trade:colType')}</th>
                 <th className="num">{t('trade:colQty')}</th>
-                <th className="num">{t('trade:colTotal')}</th>
-                <th className="num">{t('trade:colGain')}</th>
+                <th
+                  className={`num sortable${sortField === 'total' ? ' is-sorted' : ''}`}
+                  aria-sort={sortField === 'total' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  onClick={() => handleSort('total')}
+                >
+                  {t('trade:colTotal')} {sortField === 'total' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+                </th>
+                <th
+                  className={`num sortable${sortField === 'gain' ? ' is-sorted' : ''}`}
+                  aria-sort={sortField === 'gain' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  onClick={() => handleSort('gain')}
+                >
+                  {t('trade:colGain')} {sortField === 'gain' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
+                </th>
                 <th className="num col-optional col-remitted">{t('trade:colRemitted')}</th>
                 <th className="num">{t('trade:colTaxable')}</th>
                 <th style={{ textAlign: 'center' }}>{t('common:actions')}</th>
@@ -294,7 +321,23 @@ export function TradeTable({
                       className={`trade-row-clickable ${trade.type === 'SELL' ? 'row-sell' : 'row-buy'}${isPending ? ' row-pending-sync' : ''}`}
                       onClick={() => setExpandedId(isExpanded ? null : trade.id)}
                     >
-                      <td>{trade.date}</td>
+                      <td>
+                        <div className="cell-with-expand">
+                          <button
+                            type="button"
+                            className="row-expand-btn"
+                            aria-expanded={isExpanded}
+                            aria-label={t('common:expandDetails')}
+                            onClick={e => {
+                              e.stopPropagation();
+                              setExpandedId(isExpanded ? null : trade.id);
+                            }}
+                          >
+                            {isExpanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                          </button>
+                          <span>{trade.date}</span>
+                        </div>
+                      </td>
                       <td>
                         <div className="cell-stack">
                           <span className="symbol-badge">
@@ -357,6 +400,7 @@ export function TradeTable({
                       <td className="actions-cell">
                         <div className="action-buttons">
                           <button
+                            type="button"
                             className="btn-icon btn-edit"
                             onClick={e => { e.stopPropagation(); onEdit(trade); }}
                             disabled={isPending}
@@ -366,6 +410,7 @@ export function TradeTable({
                             <IconPencil size={15} />
                           </button>
                           <button
+                            type="button"
                             className="btn-icon btn-delete"
                             onClick={e => { e.stopPropagation(); onDelete(trade.id); }}
                             disabled={isPending}
@@ -374,9 +419,6 @@ export function TradeTable({
                           >
                             <IconTrash size={15} />
                           </button>
-                          <span className="trade-expand-indicator">
-                            {isExpanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
-                          </span>
                         </div>
                       </td>
                     </tr>
@@ -415,8 +457,8 @@ export function TradeTable({
                     </span>
                     <span className="trade-card-provider">{trade.provider}</span>
                     <div className="trade-card-actions">
-                      <button className="btn-icon btn-edit" onClick={() => onEdit(trade)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:edit')} aria-label={t('common:edit')}><IconPencil size={15} /></button>
-                      <button className="btn-icon btn-delete" onClick={() => onDelete(trade.id)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:delete')} aria-label={t('common:delete')}><IconTrash size={15} /></button>
+                      <button type="button" className="btn-icon btn-edit" onClick={() => onEdit(trade)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:edit')} aria-label={t('common:edit')}><IconPencil size={15} /></button>
+                      <button type="button" className="btn-icon btn-delete" onClick={() => onDelete(trade.id)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:delete')} aria-label={t('common:delete')}><IconTrash size={15} /></button>
                     </div>
                   </div>
                   <div className="trade-card-body">
@@ -427,10 +469,6 @@ export function TradeTable({
                     <div className="trade-card-row">
                       <span className="card-label">{t('trade:colQty')}</span>
                       <span className="card-value">{trade.quantity} × ${trade.priceUSD.toFixed(2)}</span>
-                    </div>
-                    <div className="trade-card-row">
-                      <span className="card-label">{t('trade:colTotalFees')}</span>
-                      <span className="card-value">${fees.toFixed(2)}</span>
                     </div>
                     <div className="trade-card-row">
                       <span className="card-label">{t('trade:colTotal')}</span>

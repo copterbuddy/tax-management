@@ -1,4 +1,4 @@
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DisplayDensity } from '../hooks/useDensity';
 import type { SupportedLang } from '../i18n/index';
@@ -6,7 +6,7 @@ import type { AuthUser } from '../services/apiTypes';
 import { DeployBadge } from './DeployBadge';
 import { IconMoon, IconSun } from './Icons';
 
-export interface MobileHeaderSheetProps {
+export interface HeaderMenuProps {
   authUser: AuthUser | null;
   authLoading: boolean;
   theme: 'light' | 'dark';
@@ -18,13 +18,19 @@ export interface MobileHeaderSheetProps {
   onChangePassword: () => void;
   onSignOut: () => void;
   onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
+export type MobileHeaderSheetProps = HeaderMenuProps;
+
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
 /**
- * Pure presentational bottom-sheet modal for mobile header preferences,
+ * Unified popover / mobile bottom-sheet menu for header preferences,
  * account actions, and deployment metadata.
  */
-export function MobileHeaderSheet({
+export function HeaderMenu({
   authUser,
   authLoading,
   theme,
@@ -36,27 +42,72 @@ export function MobileHeaderSheet({
   onChangePassword,
   onSignOut,
   onClose,
-}: MobileHeaderSheetProps) {
+  returnFocusRef,
+}: HeaderMenuProps) {
   const { t } = useTranslation();
   const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const explicitReturnTarget = returnFocusRef?.current ?? null;
+    const panel = panelRef.current;
+
+    if (panel) {
+      const initial = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (initial ?? panel).focus();
+    }
+
+    const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+
+    const handleFocusTrap = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !panel) return;
+      const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusables.length === 0) return;
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      if (e.shiftKey) {
+        if (document.activeElement === first || !panel.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !panel.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleFocusTrap);
+
+    return () => {
+      window.removeEventListener('keydown', handleEscape);
+      document.removeEventListener('keydown', handleFocusTrap);
+      const restoreTarget = explicitReturnTarget ?? previouslyFocused;
+      if (restoreTarget && typeof restoreTarget.focus === 'function' && document.contains(restoreTarget)) {
+        restoreTarget.focus();
+      }
+    };
+  }, [onClose, returnFocusRef]);
 
   return (
     <div
-      className="modal-overlay mobile-sheet-overlay"
+      className="modal-overlay mobile-sheet-overlay header-menu-overlay"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
       onClick={onClose}
     >
-      <div className="mobile-header-sheet" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="mobile-header-sheet header-menu-panel"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mobile-sheet-handle" aria-hidden="true" />
 
         <div className="mobile-sheet-header">
@@ -198,3 +249,5 @@ export function MobileHeaderSheet({
     </div>
   );
 }
+
+export const MobileHeaderSheet = HeaderMenu;

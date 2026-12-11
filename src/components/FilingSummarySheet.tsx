@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { changedFilingFields, type FilingFigures, type FilingIssue } from '../engine/filingSummary';
 import type { YearLock } from '../store/filingSlice';
+import { BaseDialog } from './BaseDialog';
 import { IconCheck, IconCopy } from './Icons';
 
 interface FilingSummarySheetProps {
@@ -36,14 +37,6 @@ export function FilingSummarySheet({
     n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 2000);
     return () => window.clearTimeout(timer);
@@ -62,32 +55,20 @@ export function FilingSummarySheet({
   };
 
   return (
-    <div
-      className="trade-form-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('common:filingSummaryTitle', { year: figures.year })}
-      onClick={onClose}
+    <BaseDialog
+      open={true}
+      onClose={onClose}
+      title={t('common:filingSummaryTitle', { year: figures.year })}
+      size="md"
+      className="filing-sheet"
     >
-      <div className="trade-form-modal filing-sheet" onClick={e => e.stopPropagation()}>
-        <div className="trade-form-header">
-          <h2>{t('common:filingSummaryTitle', { year: figures.year })}</h2>
-          <button className="btn-close" onClick={onClose} aria-label={t('common:close')}>
-            &times;
-          </button>
-        </div>
-
-        <div className="trade-form">
-          <p className="filing-subtitle">{t('common:filingSummarySubtitle', { year: figures.year })}</p>
+      <div className="trade-form">
+        <p className="filing-subtitle">{t('common:filingSummarySubtitle', { year: figures.year })}</p>
 
           <dl className="filing-figures">
             <div>
               <dt>{t('common:filingDividendGross')}</dt>
               <dd className="mono">฿{fmt(figures.dividendGrossTHB)}</dd>
-            </div>
-            <div>
-              <dt>{t('common:filingDividendCredit')}</dt>
-              <dd className="mono">฿{fmt(figures.dividendCreditTHB)}</dd>
             </div>
             <div>
               <dt>{t('common:filingCapitalGain')}</dt>
@@ -98,6 +79,14 @@ export function FilingSummarySheet({
               <dd className="mono">฿{fmt(figures.totalAssessableTHB)}</dd>
             </div>
           </dl>
+
+          <section className="filing-credit-section" aria-label={t('common:filingCreditTitle')}>
+            <div className="filing-credit-row">
+              <span className="filing-credit-label">{t('common:filingDividendCredit')}</span>
+              <span className="mono filing-credit-value">฿{fmt(figures.dividendCreditTHB)}</span>
+            </div>
+            <p className="filing-credit-note">{t('common:filingCreditNote')}</p>
+          </section>
 
           <div className="filing-issues">
             {issues.length === 0 ? (
@@ -156,9 +145,6 @@ export function FilingSummarySheet({
           </div>
 
           <div className="form-actions">
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
-              {t('common:filingClose')}
-            </button>
             <button type="button" className="btn btn-secondary" onClick={handleCopy}>
               {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
               <span>{copied ? t('common:filingCopied') : t('common:filingCopy')}</span>
@@ -167,8 +153,7 @@ export function FilingSummarySheet({
               {t('common:filingExport')}
             </button>
           </div>
-        </div>
       </div>
-    </div>
+    </BaseDialog>
   );
 }

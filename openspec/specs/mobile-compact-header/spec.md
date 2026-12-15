@@ -8,48 +8,47 @@ Defines the responsive single-row mobile dashboard header (`<= 639px`) and on-de
 
 ### Requirement: Mobile dashboard header renders as a single compact horizontal row
 
-On mobile viewports (`max-width: 639px`), `.dashboard-header` SHALL render as a single non-wrapping horizontal row in normal document flow (neither `position: sticky` nor `position: fixed`). `.header-subtitle` SHALL be hidden and `.header-left h1` SHALL truncate cleanly with `text-overflow: ellipsis` so the header stays compact above `TabNav`.
+Across Mobile (`<= 639px`), Tablet (`640px–1023px`), and Desktop (`>= 1024px`), `.dashboard-header` SHALL render cleanly without horizontal overflow and omit the outdated `.header-subtitle`. On mobile viewports (`<= 639px`), `.dashboard-header` SHALL remain in normal document flow (neither `position: sticky` nor `position: fixed`), render as a single non-wrapping horizontal row, and truncate `.header-left h1` cleanly with `text-overflow: ellipsis`.
 
 #### Scenario: Mobile viewport collapses header to a single row without subtitle
 
 - **WHEN** the dashboard renders at viewport width `<= 639px`
 - **THEN** `.dashboard-header` uses `flex-direction: row` and `flex-wrap: nowrap`
-- **AND** `.header-subtitle` is hidden via `@media (max-width: 639px)`
+- **AND** `.header-subtitle` is not rendered on any viewport
 - **AND** `.dashboard-header` remains in normal document flow without `position: sticky` or `position: fixed`
+
+#### Scenario: Tablet viewport renders header without horizontal overflow
+
+- **WHEN** the dashboard renders at viewport widths between `640px` and `1023px`
+- **THEN** `.dashboard-header` fits within the viewport width without overflowing or clipping controls
 
 ### Requirement: Mobile top bar retains only primary status, filing action, and menu trigger
 
-On mobile viewports (`max-width: 639px`), `.header-right` SHALL show only `SyncStatusBadge` (compact when active), the Filing Summary button (icon + short label, `min-height: 40px`), and `.header-menu-btn` (`IconMenu`, `>= 40px` touch target, `aria-haspopup="dialog"`, `aria-expanded`). Secondary controls SHALL be hidden on mobile and remain directly visible in `.header-right` on desktop (`>= 640px`).
+Across ALL viewports (`<= 639px`, `640px–1023px`, and `>= 1024px`), `.header-right` SHALL retain only the synchronized Global Tax Year selector, the Filing Summary button (`min-height: 40px` desktop, `>= 44px` on touch/mobile), `SyncStatusBadge` (stable layout footprint with a compact icon cue on mobile), and `.header-menu-btn` (`aria-haspopup="dialog"`, `aria-expanded`). Secondary controls (Account actions, Theme, Language, Density, and `DeployBadge`) SHALL NOT render inline in `.header-right` on any viewport.
 
-#### Scenario: Desktop header keeps all controls visible and hides mobile menu trigger
+#### Scenario: Desktop, tablet, and mobile headers consolidate secondary controls behind the menu trigger
 
-- **WHEN** the dashboard renders at viewport width `>= 640px`
-- **THEN** `.header-secondary-controls` displays account, density, theme, language, and deploy badge directly in `.header-right`
-- **AND** `.header-menu-btn` is hidden
-
-#### Scenario: Mobile header hides secondary controls and shows menu trigger
-
-- **WHEN** the dashboard renders at viewport width `<= 639px`
-- **THEN** `.header-secondary-controls` is hidden
-- **AND** `.header-menu-btn` and the compact Filing Summary button remain visible on the single top row
+- **WHEN** the dashboard renders at `1280x800`, `768x1024`, or `390x844`
+- **THEN** `.header-secondary-controls` is absent from the top bar
+- **AND** `.header-right` displays the Global Tax Year selector, Filing Summary button, `SyncStatusBadge` slot, and `.header-menu-btn`
 
 ### Requirement: Mobile menu opens as an accessible bottom sheet for preferences, account, and metadata
 
-Clicking `.header-menu-btn` SHALL mount `MobileHeaderSheet` as a bottom-anchored dialog (`role="dialog"`, `aria-modal="true"`, `aria-labelledby`) with touch-friendly (`>= 44px`) rows for Theme, Language (`TH`/`EN`), Density, Account actions (Change Password, Sign Out when signed in), and a `DeployBadge` footer. It SHALL dismiss on close button, backdrop click, or `Escape`, and respect `prefers-reduced-motion`.
+Clicking `.header-menu-btn` SHALL open `HeaderMenu` (`role="dialog"`, `aria-modal="true"`, `aria-labelledby`) containing touch-friendly controls for Theme, Language (`TH`/`EN`), Density (`Comfortable`/`Compact`), Account actions (`Change Password`, `Sign Out` when signed in), and the `DeployBadge` footer. It SHALL present as an anchored popover panel on `>= 640px` and a bottom-anchored sheet on `<= 639px`, trap keyboard focus while open, restore focus to `.header-menu-btn` on close, dismiss on close button, backdrop click, or `Escape`, and respect `prefers-reduced-motion`.
 
-#### Scenario: Opening mobile menu reveals preferences, account actions, and deploy badge
+#### Scenario: Opening header menu reveals preferences, account actions, and deploy badge on any viewport
 
-- **WHEN** the user clicks `.header-menu-btn`
-- **THEN** `MobileHeaderSheet` renders with `role="dialog"` and `aria-modal="true"`
+- **WHEN** the user clicks `.header-menu-btn` on desktop, tablet, or mobile
+- **THEN** `HeaderMenu` renders with `role="dialog"` and `aria-modal="true"`
 - **AND** displays Theme, Language (`TH`/`EN`), and Density controls, Change Password and Sign Out buttons (when signed in), and `DeployBadge`
 
-#### Scenario: Triggering Change Password from mobile menu closes the sheet and opens the password dialog
+#### Scenario: Triggering Change Password from header menu closes the menu and opens the password dialog
 
-- **WHEN** `MobileHeaderSheet` is open and the user clicks Change Password
-- **THEN** `MobileHeaderSheet` closes
+- **WHEN** `HeaderMenu` is open and the user clicks Change Password
+- **THEN** `HeaderMenu` closes
 - **AND** `ChangePasswordDialog` opens
 
-#### Scenario: Mobile menu dismisses on Escape and backdrop click
+#### Scenario: Header menu dismisses on Escape and backdrop click and restores focus
 
-- **WHEN** `MobileHeaderSheet` is open and the user presses `Escape` or clicks the backdrop overlay
-- **THEN** `MobileHeaderSheet` closes and `.header-menu-btn` updates `aria-expanded="false"`
+- **WHEN** `HeaderMenu` is open and the user presses `Escape` or clicks the backdrop overlay
+- **THEN** `HeaderMenu` closes, `.header-menu-btn` updates `aria-expanded="false"`, and focus returns to `.header-menu-btn`

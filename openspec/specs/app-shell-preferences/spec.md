@@ -22,12 +22,19 @@ Defines application-level shell behavior: light/dark theme persistence with tran
 
 ### Requirement: Application supports Thai and English i18n with persistent selection
 
-`i18next` SHALL initialize with `'th'` as the fallback language across the five namespaces (`common`, `trade`, `remittance`, `dividend`, `auth`), read initial language from `localStorage['lang']` (`'th'` or `'en'`), configure `returnNull: false`, and persist language switches made from the header or auth screen switcher via `persistLanguage`.
+`i18next` SHALL initialize with `'th'` as the fallback language across the five namespaces (`common`, `trade`, `remittance`, `dividend`, `auth`), read initial language from `localStorage['lang']` (`'th'` or `'en'`), configure `returnNull: false`, synchronize `document.documentElement.lang` to the active language on initialization and whenever language changes, disable `letter-spacing` distortions under `:lang(th)`, keep Thai and English locale copy free of untranslated mixed-language phrases and decorative emojis, and persist language switches made from the header menu or auth screen switcher via `persistLanguage`.
 
-#### Scenario: Switching language updates UI copy and persists to localStorage
+#### Scenario: Switching language updates UI copy, document lang, and persists to localStorage
 
-- **WHEN** the user clicks `EN` in the dashboard header or on the authentication screen
-- **THEN** `i18next` switches to `'en'`, updates copy across all five namespaces including `auth`, and stores `'en'` in `localStorage['lang']`
+- **WHEN** the user selects `EN` or `TH` in the unified header menu or on the authentication screen
+- **THEN** `i18next` switches to that language and updates copy across all five namespaces including `auth`
+- **AND** `document.documentElement.lang` updates to match the active language
+- **AND** the choice is stored in `localStorage['lang']`
+
+#### Scenario: Thai typography avoids letter-spacing distortion
+
+- **WHEN** `document.documentElement.lang` is `'th'`
+- **THEN** `.kpi-title` and `.trade-table th` render with `letter-spacing: 0`
 
 ### Requirement: AppErrorBoundary catches render errors with a localized recovery screen
 
@@ -40,7 +47,7 @@ Defines application-level shell behavior: light/dark theme persistence with tran
 
 ### Requirement: Top-right shell displays environment and deployment timestamp badge
 
-The application shell SHALL display a compact badge showing the active build environment (`DEV`, `PRD`, or `LOCAL`) and the formatted deployment timestamp in `Asia/Bangkok` (UTC+7) using `dd/MM/yyyy` and 24-hour `HH:mm` format. On `Dashboard`, `.deploy-badge` SHALL render inside `.header-right` (visible on desktop `>= 640px`, collapsed out of the mobile top bar at `<= 639px`) and inside `MobileHeaderSheet` when the mobile menu is open.
+The application shell SHALL display a compact badge showing the active build environment (`DEV`, `PRD`, or `LOCAL`) and the formatted deployment timestamp in `Asia/Bangkok` (UTC+7) using `dd/MM/yyyy` and 24-hour `HH:mm` format inside the unified `HeaderMenu` footer on `Dashboard` and inside the `.auth-card` footer on `AuthScreen`. In production (`PRD`), `.deploy-badge` SHALL NOT occupy the main top header bar or `.auth-toolbar`. When `env !== 'PRD'`, a compact non-production environment pill MAY appear beside the brand title.
 
 #### Scenario: Build metadata is injected during Vite build and CI deployment
 
@@ -53,16 +60,11 @@ The application shell SHALL display a compact badge showing the active build env
 - **WHEN** `formatBangkokDateTime24h('2026-12-10T05:35:00.000Z')` is called
 - **THEN** it returns `'10/12/2026 12:35'`
 
-#### Scenario: Badge renders in both AuthScreen and Dashboard top-right toolbars
+#### Scenario: Badge renders inside HeaderMenu footer and AuthScreen card footer instead of main top-right chrome
 
-- **WHEN** `AuthScreen` or `Dashboard` renders
-- **THEN** `.deploy-badge` is present inside `.auth-toolbar` on `AuthScreen` and inside `.header-right` on `Dashboard`
-- **AND** `DEV` carries `.deploy-badge-dev` while `PRD` carries `.deploy-badge-prd`
-
-#### Scenario: Badge is accessible in the mobile menu sheet footer
-
-- **WHEN** `MobileHeaderSheet` is opened from the `Dashboard` mobile menu trigger
-- **THEN** `.deploy-badge` renders in the sheet footer with the active environment and deployment timestamp
+- **WHEN** `Dashboard` renders in `PRD`
+- **THEN** `.deploy-badge` is absent from `.header-right` and renders inside the `HeaderMenu` footer when the menu is opened
+- **AND** on `AuthScreen`, `.deploy-badge` renders in the auth card footer rather than `.auth-toolbar`
 
 ### Requirement: Dashboard header scrolls naturally on mobile viewports
 
@@ -93,3 +95,28 @@ When `AuthGate` transitions to `status === 'authenticated'` in the GAS runtime (
 - **WHEN** a user submits the login form in `AuthGate` while an input element holds focus and the viewport is scrolled down
 - **THEN** upon transitioning to `'authenticated'`, `document.activeElement` is blurred
 - **AND** vertical scroll offsets on `window`, `document.documentElement`, and `document.body` are reset to `0`
+
+### Requirement: HTML viewport enables safe-area insets for notched mobile devices
+
+`index.html` SHALL declare `viewport-fit=cover` in its `<meta name="viewport">` tag so CSS `env(safe-area-inset-bottom)` padding takes effect on notched mobile browsers.
+
+#### Scenario: Viewport meta enables viewport-fit=cover
+
+- **WHEN** `index.html` is inspected
+- **THEN** the `<meta name="viewport">` content attribute includes `viewport-fit=cover`
+
+### Requirement: AuthScreen uses two primary tabs and gates developer reset notices by environment
+
+`AuthScreen` SHALL present two primary mode tabs (`Sign In` and `Sign Up`), reach password reset via the `Forgot password?` link (with a back-to-sign-in link on `ForgotPasswordForm`), omit redundant form `<h2>` titles that repeat the active tab name, and render `.auth-dev-notice` only when the build environment is not `PRD`.
+
+#### Scenario: AuthScreen displays two mode tabs and omits redundant form heading
+
+- **WHEN** `AuthScreen` renders
+- **THEN** `.auth-mode-tabs` contains two tabs (`Sign In` and `Sign Up`)
+- **AND** clicking `Forgot password?` opens `ForgotPasswordForm` with a back-to-login control
+- **AND** `LoginForm` and `SignupForm` do not repeat the active tab label in a separate `<h2>`
+
+#### Scenario: Production build hides auth dev notice
+
+- **WHEN** `AuthScreen` renders in `ForgotPasswordForm` with `env === 'PRD'`
+- **THEN** `.auth-dev-notice` is not rendered

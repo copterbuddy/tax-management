@@ -126,7 +126,7 @@ export function TradeTable({
 
     return (
       <tr className="trade-detail-row">
-        <td colSpan={9}>
+        <td colSpan={8}>
           <div className="trade-detail-pane">
             <div className="trade-detail-grid">
               <div className="trade-detail-item">
@@ -297,7 +297,6 @@ export function TradeTable({
                 >
                   {t('trade:colGain')} {sortField === 'gain' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                 </th>
-                <th className="num col-optional col-remitted">{t('trade:colRemitted')}</th>
                 <th className="num">{t('trade:colTaxable')}</th>
                 <th style={{ textAlign: 'center' }}>{t('common:actions')}</th>
               </tr>
@@ -375,16 +374,6 @@ export function TradeTable({
                         ) : (
                           <span className="gain-na">-</span>
                         )}
-                      </td>
-                      <td className="num remit-cell col-optional col-remitted">
-                        {gain ? (
-                          <div className="remit-progress-wrap">
-                            <div className="remit-progress">
-                              <div className="remit-bar" style={{ width: `${gain.sellRevenueUSD > 0 ? Math.min(100, (gain.totalRemittedUSD / gain.sellRevenueUSD) * 100) : 0}%` }} />
-                            </div>
-                            <span className="remit-text">${gain.totalRemittedUSD.toFixed(0)} / ${gain.sellRevenueUSD.toFixed(0)}</span>
-                          </div>
-                        ) : '-'}
                       </td>
                       <td className="num gain-cell">
                         {gain && gain.taxableGainTHB > 0 ? (
@@ -482,15 +471,6 @@ export function TradeTable({
                           <span className="card-label">{t('trade:gainLabel')}</span>
                           <span className={`card-value ${gain.gainUSD >= 0 ? 'gain-positive' : 'gain-negative'}`}>
                             {gain.gainUSD >= 0 ? '+' : ''}${gain.gainUSD.toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="trade-card-row">
-                          <span className="card-label">{t('trade:remittedLabel')}</span>
-                          <span className="card-value">
-                            <div className="remit-progress" style={{ display: 'inline-flex', width: 120 }}>
-                              <div className="remit-bar" style={{ width: `${gain.sellRevenueUSD > 0 ? Math.min(100, (gain.totalRemittedUSD / gain.sellRevenueUSD) * 100) : 0}%` }} />
-                            </div>
-                            {' '}${gain.totalRemittedUSD.toFixed(0)} / ${gain.sellRevenueUSD.toFixed(0)}
                           </span>
                         </div>
                         <div className="trade-card-row">

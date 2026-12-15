@@ -140,14 +140,17 @@ describe('TradeTable fallback highlight', () => {
 });
 
 describe('TradeTable visual foundation', () => {
-  it('renders remittance progress label outside the progress bar track so it is not clipped', () => {
-    const sell = makeTrade({ id: 'sell-remit', type: 'SELL' });
+  it('renders 8 desktop columns without a Remitted column or progress bar across BUY, profitable SELL, and loss SELL rows', () => {
+    const buy = makeTrade({ id: 'buy-1', type: 'BUY', symbol: 'AAPL', date: '2026-01-10' });
+    const sellProfit = makeTrade({ id: 'sell-profit', type: 'SELL', symbol: 'ALLW', date: '2026-05-18' });
+    const sellLoss = makeTrade({ id: 'sell-loss', type: 'SELL', symbol: 'NVDA', date: '2026-06-01' });
+
     const { container } = render(
       <TradeTable
-        trades={[sell]}
+        trades={[buy, sellProfit, sellLoss]}
         gains={[
           {
-            sellTradeId: 'sell-remit',
+            sellTradeId: 'sell-profit',
             sellDate: '2026-05-18',
             symbol: 'ALLW',
             provider: 'Dime',
@@ -160,6 +163,22 @@ describe('TradeTable visual foundation', () => {
             totalRemittedUSD: 3000,
             remainingProceedsUSD: 3636.27,
             remittances: [],
+            taxableGainTHB: 25143.5,
+          },
+          {
+            sellTradeId: 'sell-loss',
+            sellDate: '2026-06-01',
+            symbol: 'NVDA',
+            provider: 'Dime',
+            sellQuantity: 10,
+            sellRevenueUSD: 400,
+            buyCostBasisUSD: 500,
+            gainUSD: -100,
+            gainPercent: -0.25,
+            matchedLots: [],
+            totalRemittedUSD: 200,
+            remainingProceedsUSD: 200,
+            remittances: [],
             taxableGainTHB: 0,
           },
         ]}
@@ -170,12 +189,76 @@ describe('TradeTable visual foundation', () => {
       />,
     );
 
-    const wrap = container.querySelector('.trade-table .remit-progress-wrap')!;
-    expect(wrap).not.toBeNull();
-    const barTrack = wrap.querySelector('.remit-progress')!;
-    const label = wrap.querySelector('.remit-text')!;
-    expect(barTrack.contains(label)).toBe(false);
-    expect(label).toHaveTextContent('$3000 / $6636');
+    const headers = Array.from(container.querySelectorAll('.trade-table thead th')).map(th =>
+      th.textContent!.replace(/[▲▼]/g, '').trim(),
+    );
+    expect(headers).toEqual([
+      'Date',
+      'Symbol',
+      'Type',
+      'Qty',
+      'Total (USD)',
+      'Gain (USD)',
+      'Assessable (THB)',
+      'Actions',
+    ]);
+
+    expect(container.querySelector('.remit-progress-wrap')).toBeNull();
+    expect(container.querySelector('.remit-progress')).toBeNull();
+    expect(container.querySelector('.remit-bar')).toBeNull();
+    expect(container.querySelector('.remit-text')).toBeNull();
+
+    const tbodyText = container.querySelector('.trade-table tbody')!.textContent!;
+    expect(tbodyText).toContain('+฿25,143.50');
+    expect(tbodyText).toContain('Loss');
+  });
+
+  it('renders expanded detail row spanning all 8 columns', () => {
+    const { container } = renderTable([makeTrade({ id: 'span-1' })]);
+    const expandBtn = container.querySelector('.trade-table tbody tr button.row-expand-btn') as HTMLButtonElement;
+    fireEvent.click(expandBtn);
+    expect(container.querySelector('.trade-detail-row td')).toHaveAttribute('colSpan', '8');
+  });
+
+  it('omits Remitted progress row on mobile trade cards while keeping Gain and Assessable (THB)', () => {
+    const sellProfit = makeTrade({ id: 'sell-profit', type: 'SELL', symbol: 'ALLW', date: '2026-05-18' });
+    const { container } = render(
+      <TradeTable
+        trades={[sellProfit]}
+        gains={[
+          {
+            sellTradeId: 'sell-profit',
+            sellDate: '2026-05-18',
+            symbol: 'ALLW',
+            provider: 'Dime',
+            sellQuantity: 224,
+            sellRevenueUSD: 6636.27,
+            buyCostBasisUSD: 5000,
+            gainUSD: 1636.27,
+            gainPercent: 0.2465,
+            matchedLots: [],
+            totalRemittedUSD: 3000,
+            remainingProceedsUSD: 3636.27,
+            remittances: [],
+            taxableGainTHB: 25143.5,
+          },
+        ]}
+        selectedYear={2026}
+        onEdit={() => {}}
+        onDelete={() => {}}
+        onAddNew={() => {}}
+      />,
+    );
+
+    const card = container.querySelector('.trade-cards .trade-card.card-sell') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector('.remit-progress')).toBeNull();
+
+    const labels = Array.from(card.querySelectorAll('.card-label')).map(el => el.textContent?.trim());
+    expect(labels).toContain('Gain (USD)');
+    expect(labels).toContain('Assessable (THB)');
+    expect(labels).not.toContain('Remitted');
+    expect(card.textContent).toContain('+฿25,143.50');
   });
 
   it('renders monochrome SVG icons for edit and delete actions and omits buys/sells subtitle', () => {

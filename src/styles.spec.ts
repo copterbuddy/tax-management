@@ -78,3 +78,15 @@ describe('Phase 6 responsive tiers, touch ergonomics & GAS iframe contract', () 
     expect(css).toMatch(/\.tooltip-align-center\b/);
   });
 });
+
+describe('TradeTable remittance progress removal', () => {
+  it('removes unused remittance progress bar and optional-remitted CSS selectors while preserving .col-tablet-hide', () => {
+    expect(css).not.toMatch(/\.remit-progress-wrap\b/);
+    expect(css).not.toMatch(/\.remit-progress\b/);
+    expect(css).not.toMatch(/\.remit-bar\b/);
+    expect(css).not.toMatch(/\.remit-text\b/);
+    expect(css).not.toMatch(/\.col-optional\b/);
+    expect(css).not.toMatch(/\.col-remitted\b/);
+    expect(css).toMatch(/\.col-tablet-hide\b/);
+  });
+});

@@ -1107,3 +1107,38 @@ describe('Dashboard dividend deletion confirmation', () => {
     expect(remainingRows.some(row => row.textContent?.includes('NVDA'))).toBe(false);
   });
 });
+
+describe('Dashboard — ProceedsJourneyCard tab scoping & global tax-year sync', () => {
+  it('renders details.proceeds-journey collapsed on Trades tab only and updates when #global-tax-year changes', async () => {
+    const { store } = await import('../store');
+    const { hydrateTrades } = await import('../store/tradeSlice');
+    act(() => {
+      store.dispatch(
+        hydrateTrades({
+          trades: TRADES,
+          remittances: GAINS.flatMap(g => g.remittances),
+          saleMetadata: [],
+        }),
+      );
+    });
+    const { container } = await renderDashboard();
+
+    const journeyOnTrades = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
+    expect(journeyOnTrades).not.toBeNull();
+    expect(journeyOnTrades.hasAttribute('open')).toBe(false);
+    expect(journeyOnTrades.textContent).toContain('2026');
+
+    clickTab(container, 1);
+    expect(container.querySelector('details.proceeds-journey')).toBeNull();
+
+    clickTab(container, 2);
+    expect(container.querySelector('details.proceeds-journey')).toBeNull();
+
+    clickTab(container, 0);
+    const yearSelect = container.querySelector('#global-tax-year') as HTMLSelectElement;
+    fireEvent.change(yearSelect, { target: { value: '2025' } });
+    const updatedJourney = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
+    expect(updatedJourney).not.toBeNull();
+    expect(updatedJourney.textContent).toContain('2025');
+  });
+});

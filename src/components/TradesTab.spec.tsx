@@ -263,3 +263,55 @@ describe('TradesTab — assessable-income wording', () => {
     expect(tip).toContain('ไม่ใช่ภาษีที่ต้องจ่าย');
   });
 });
+
+// ─── Proceeds Journey Card (Concept B) ──────────────────────────────────────
+
+describe('TradesTab — ProceedsJourneyCard placement & engine delegation', () => {
+  it('renders details.proceeds-journey collapsed by default between .kpi-grid and .outstanding-proceeds', () => {
+    const { container } = renderTab();
+    const kpiGrid = container.querySelector('.kpi-grid:not(.kpi-provider-row)') as Element;
+    const journeyDetails = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
+    const outstanding = container.querySelector('details.outstanding-proceeds') as Element;
+
+    expect(journeyDetails).not.toBeNull();
+    expect(journeyDetails.hasAttribute('open')).toBe(false);
+    expect(Boolean(kpiGrid.compareDocumentPosition(journeyDetails) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(journeyDetails.compareDocumentPosition(outstanding) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it('uses an explicit journey prop verbatim when provided', () => {
+    const explicitJourney = {
+      taxYear: 2026,
+      saleYearRevenueUSD: 9999,
+      saleYearProfitableRevenueUSD: 9999,
+      saleYearLossRevenueUSD: 0,
+      fromPriorYearSalesUSD: 0,
+      poolTotalUSD: 9999,
+      yearRemittedUSD: 1234,
+      yearRemittedFromSameYearUSD: 1234,
+      yearRemittedFromPriorYearsUSD: 0,
+      cohortRemittedOtherYearsUSD: 0,
+      cohortReinvestedUSD: 0,
+      cohortRemainingOffshoreUSD: 8765,
+      fateTotalUSD: 9999,
+      hasUnclampedOverflow: false,
+      totalRemittedTHB: 43210,
+      taxFreePrincipalTHB: 40000,
+      assessableGainTHB: 3210,
+      assessableGainUSD: 91.7,
+      excludedLossesUSD: 0,
+      cohortRemainingGainSalesUSD: 8765,
+      cohortRemainingLossSalesUSD: 0,
+      cohortRemainingPotentialGainUSD: 700,
+      unappliedCount: 0,
+      unappliedAmountUSD: 0,
+      months: [],
+      activeMonthCount: 1,
+      showMonthlyChart: false,
+    };
+    const { container } = renderTab({ journey: explicitJourney });
+    const summaryStrip = container.querySelector('details.proceeds-journey summary')!;
+    expect(summaryStrip.textContent).toContain('฿3,210.00');
+    expect(summaryStrip.textContent).toContain('$8,765.00');
+  });
+});

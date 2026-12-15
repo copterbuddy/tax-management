@@ -15,7 +15,9 @@ import type {
   LedgerError,
 } from '../types/trade';
 import { formatGainIndicator } from '../engine/fifoEngine';
+import { computeTaxYearJourney, type TaxYearJourneySummary } from '../engine/taxJourney';
 import { KpiCard } from './KpiCard';
+import { ProceedsJourneyCard } from './ProceedsJourneyCard';
 import { TradeTable } from './TradeTable';
 import { IconBuilding, IconChevronDown, IconGlobe, IconLandmark, IconTrendingUp, IconWallet } from './Icons';
 
@@ -37,6 +39,8 @@ interface TradesTabProps {
   ledgerError: LedgerError | null;
   onDismissLedgerError: () => void;
   pendingEntityKeys?: string[];
+  /** Precomputed by Dashboard; falls back to `computeTaxYearJourney` when omitted. */
+  journey?: TaxYearJourneySummary;
 }
 
 export function TradesTab({
@@ -52,6 +56,7 @@ export function TradesTab({
   ledgerError,
   onDismissLedgerError,
   pendingEntityKeys = [],
+  journey,
 }: TradesTabProps) {
   const { t } = useTranslation();
 
@@ -62,6 +67,7 @@ export function TradesTab({
 
   const remitCount = summary?.totalRemittanceCount ?? 0;
   const outstandingRows = summary?.outstandingRows ?? [];
+  const resolvedJourney = journey ?? computeTaxYearJourney(gains, selectedYear);
 
   return (
     <div className="trades-tab">
@@ -105,6 +111,9 @@ export function TradesTab({
           tooltip={t('common:tooltipNotRemitted')}
         />
       </div>
+
+      {/* Collapsed-by-default 3-stage Proceeds Journey */}
+      <ProceedsJourneyCard journey={resolvedJourney} />
 
       {/* A refused ledger write — inline and dismissible, never a blocking alert */}
             {ledgerError && (

@@ -8,13 +8,14 @@ Verifies critical end-to-end user journeys and real CSS `@media` visibility in a
 
 ### Requirement: Playwright executes smoke tests across desktop and mobile viewport projects
 
-The repository SHALL configure Playwright (`playwright.config.ts`) with a `desktop` project (`1280x800`) and a `mobile` project (`390x844`) running against the local `vite preview` server (`npm run test:e2e`). Tests SHALL run deterministically in local-storage mode (where `AuthGate` bypasses GAS authentication) using seeded `localStorage` data without requiring live network or GAS services.
+The repository SHALL configure Playwright (`playwright.config.ts`) with three Chromium viewport projects: `desktop` (`1280x800`), `tablet` (`768x1024`), and `mobile` (`390x844`, `hasTouch: true`) running against `vite preview` (`npm run test:e2e`). All three projects SHALL verify zero horizontal page overflow (`document.documentElement.scrollWidth <= window.innerWidth`) across Trades, Dividends, and Remittance Log tabs, with desktop and tablet showing `.trade-table` (hiding `.trade-cards`) and mobile showing `.trade-cards` (hiding `.trade-table`) across all three tabs including `RemittanceLog`.
 
-#### Scenario: Desktop and mobile projects enforce opposite responsive layouts
+#### Scenario: Desktop, tablet, and mobile projects enforce paired layouts and zero horizontal overflow
 
-- **WHEN** the smoke suite opens the Dividends or Trades tab with seeded records
-- **THEN** in the `desktop` project (`1280x800`), the desktop `.trade-table` is visible and `.trade-cards` is hidden
-- **AND** in the `mobile` project (`390x844`), `.trade-cards` is visible and `.trade-table` is hidden
+- **WHEN** the smoke suite opens Trades, Dividends, and Remittance Log tabs with seeded records
+- **THEN** in `desktop` (`1280x800`) and `tablet` (`768x1024`), `.trade-table` is visible and `.trade-cards` is hidden across all three tabs
+- **AND** in `mobile` (`390x844`), `.trade-cards` is visible and `.trade-table` is hidden across all three tabs
+- **AND** `document.documentElement.scrollWidth <= window.innerWidth` holds on every tab and viewport
 
 ### Requirement: Smoke suite verifies dividend remittance history and single-confirm deletion on both viewports
 
@@ -32,10 +33,12 @@ The Playwright smoke suite SHALL verify that expanding a remitted dividend revea
 
 ### Requirement: Smoke suite verifies trade mobile details, remittance log, and mobile header menu
 
-The Playwright smoke suite SHALL verify that mobile trade cards expand to show visible fee breakdown and notes, that the Remittance Log tab displays seeded capital-gain remittances, and that the mobile compact header opens `MobileHeaderSheet` on `390x844` while desktop header controls remain visible on `1280x800`.
+The Playwright smoke suite SHALL verify that keyboard/click row expansion reveals itemized fee breakdown and notes on desktop/tablet and mobile, that `Outstanding Proceeds` starts collapsed and expands on click, that `DividendTab` renders 4 KPI cards, that `RemittanceLog` renders mobile cards + counted totals on `390x844` and desktop/tablet table on `768x1024`/`1280x800`, that changing the header Global Tax Year synchronizes Trades, Dividends, and Remittances, and that `.header-menu-btn` opens `HeaderMenu` across all three viewports without `.header-secondary-controls` cluttering the header bar.
 
-#### Scenario: Mobile user expands trade card details and opens header sheet
+#### Scenario: Unified header menu, global tax year, and responsive tabs pass end-to-end
 
-- **WHEN** a test in the `mobile` project (`390x844`) expands a trade card with notes
-- **THEN** the fee breakdown and notes text are visible inside the card
-- **AND** clicking the mobile menu button opens the visible `MobileHeaderSheet` dialog
+- **WHEN** the smoke suite runs across `desktop`, `tablet`, and `mobile`
+- **THEN** clicking `.header-menu-btn` opens `HeaderMenu` with Theme, Language, and Density controls
+- **AND** changing the Global Tax Year updates Trades, Dividends, and Remittances
+- **AND** `Outstanding Proceeds` begins collapsed and expands when toggled
+- **AND** `RemittanceLog` displays mobile cards and counted totals on `390x844` and `.trade-table` on `768x1024` and `1280x800`

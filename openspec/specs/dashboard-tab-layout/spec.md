@@ -26,60 +26,32 @@ navigation.
 
 ### Requirement: Capital-gain summary belongs to the Trades tab
 
-The four capital-gain summary cards (estimated tax payable, total remitted, net gain/loss, not yet
-remitted) and the per-provider breakdown row SHALL render only while the Trades tab is active. They
-SHALL NOT render while the Dividend or Remittances tab is active. The breakdown SHALL show one card
-per provider that has a remittance dated in the selected tax year, and no card for a provider that
-has none.
+The four capital-gain summary cards (assessable income, total remitted, realised gain, not yet remitted) and any per-provider breakdown SHALL render only while the Trades tab is active and SHALL NOT render while the Dividend or Remittances tab is active. When `<= 1` provider has remittances dated in the selected tax year, the per-provider breakdown SHALL NOT be rendered. When `> 1` providers have remittances in the selected tax year, the per-provider breakdown SHALL appear inside a compact collapsible disclosure (`<details className="provider-breakdown">`) with one summary entry per provider that has a remittance in that year.
 
-#### Scenario: Dividend tab shows no capital-gain cards
+#### Scenario: Single-provider year omits redundant provider breakdown
 
-- **WHEN** the Dividend tab is active
-- **THEN** no capital-gain summary card and no per-provider breakdown card is present in the rendered output
+- **WHEN** the Trades tab is active and only one provider has remittances in the selected tax year
+- **THEN** the four primary capital-gain KPI cards render and `.provider-breakdown` is not rendered
 
-#### Scenario: Trades tab shows the full capital-gain summary
+#### Scenario: Multi-provider year renders compact collapsible provider breakdown
 
-- **WHEN** the Trades tab is active
-- **THEN** the four capital-gain summary cards and one card per provider with a remittance in the selected year are
-  present
+- **WHEN** the Trades tab is active and two or more providers have remittances in the selected tax year
+- **THEN** `.provider-breakdown` renders a collapsible breakdown containing only those providers
 
-#### Scenario: A provider with no remittances in the year has no card
+#### Scenario: Dividend and Remittances tabs show no capital-gain cards
 
-- **WHEN** the Trades tab is active and a provider has no remittance dated in the selected tax year
-- **THEN** no card for that provider is rendered, and no card shows that provider at zero
-
-#### Scenario: Remittances tab shows no capital-gain cards
-
-- **WHEN** the Remittances tab is active
-- **THEN** no capital-gain summary card is present in the rendered output
+- **WHEN** the Dividend or Remittances tab is active
+- **THEN** no capital-gain summary card and no per-provider breakdown is present in the rendered output
 
 ### Requirement: The not-yet-remitted card reports proceeds not yet returned to Thailand
 
-The capital-gain "not yet remitted" card SHALL display the engine-provided outstanding-proceeds figure
-for the selected tax year. Its title, subtitle and tooltip SHALL describe sale proceeds that have not
-been returned to Thailand.
+The capital-gain "not yet remitted" card SHALL display the engine-provided outstanding-proceeds figure for the selected tax year. Its concise title and tooltip SHALL describe sale proceeds that have not been returned to Thailand without repeating a sentence-length subtitle or implying offshore cash custody.
 
-#### Scenario: Card shows the engine figure
+#### Scenario: Card shows the engine figure cleanly without verbose subtitle clutter
 
-- **WHEN** the Trades tab renders for a tax year whose outstanding proceeds are 0
-- **THEN** the card displays `$0.00` rather than a figure derived from revenue minus remittances
-
-#### Scenario: Card title names the population
-
-- **WHEN** the card is displayed
-- **THEN** its title states that the figure covers this year's sales not yet returned to Thailand, in the active
-  language, so the year selector reads as a tax year for the other cards and as a sell year for this one
-
-#### Scenario: Card follows the selected year
-
-- **WHEN** the user selects a different tax year
-- **THEN** the card displays that year's outstanding-proceeds figure
-
-#### Scenario: Copy does not claim the money is held as cash
-
-- **WHEN** the card's title, subtitle and tooltip are inspected in either language
-- **THEN** they describe proceeds not yet returned to Thailand
-- **AND** none of them states or implies that the money is sitting in an offshore cash account
+- **WHEN** the Trades tab renders for a tax year whose outstanding proceeds are `0`
+- **THEN** the card displays `$0.00` without sentence-length explanatory prose inside the card body
+- **AND** its title and tooltip describe proceeds not yet returned to Thailand without implying offshore cash accounts
 
 ### Requirement: Tab summaries are computed outside the components
 
@@ -163,48 +135,19 @@ sale year.
 - **WHEN** a provider card's labels are inspected in either language
 - **THEN** no label presents the figure as the provider's net gain or profit on its sales
 
-### Requirement: The tax-year control is shown only where it applies
-
-The tax-year selector SHALL render only while the Trades tab is active. A tab whose content is not
-filtered by the tax-year selection SHALL NOT display that selector.
-
-#### Scenario: Dividend tab exposes one year control, for dividends
-
-- **WHEN** the Dividend tab is active
-- **THEN** the dashboard exposes no tax-year selector, and exactly one year selector, which filters dividends
-
-#### Scenario: Remittances tab exposes one year control, for remittances
-
-- **WHEN** the Remittances tab is active
-- **THEN** the only year selector present is the remittance-year selector belonging to that tab
-
-### Requirement: Every year control is labelled with the period it filters
-
-Each year selector SHALL be accompanied by a visible label naming the period it filters, resolved
-through translation keys in the active language. Two year selectors with different meanings SHALL NOT
-be distinguishable only by their position on the page.
-
-#### Scenario: Dividend year control is labelled
-
-- **WHEN** the Dividend tab is active
-- **THEN** its year selector carries a visible label reading "ปีปันผล" in Thai and "Dividend Year" in English
-
-#### Scenario: Trades tax-year control is labelled
-
-- **WHEN** the Trades tab is active
-- **THEN** its year selector carries a visible label reading "ปีภาษี" in Thai and "Tax Year" in English
-
 ### Requirement: A tab's empty state points at the control that filters that tab
 
-When a tab has no rows for the selected period, the guidance it shows SHALL reference a control that
-is present on that tab and that changes which rows are shown. It SHALL NOT reference a control
-belonging to another tab.
+When a tab has no rows for the selected tax year, the guidance it shows SHALL reference the header Global Tax Year selector. When search or filter controls match zero rows within a populated year, the filtered-empty state SHALL display tab-appropriate copy and a Clear Filters button.
 
-#### Scenario: Dividend tab empty state references the dividend year control
+#### Scenario: Empty year state references the global tax year selector
 
-- **WHEN** the Dividend tab has no records for the selected dividend year
-- **THEN** the guidance refers to the dividend year control on that tab, and does not refer to a
-  tax-year control elsewhere on the page
+- **WHEN** `TradesTab`, `DividendTab`, or `RemittanceLog` has no records for the selected global tax year
+- **THEN** the empty state guidance refers to the global Tax Year selector
+
+#### Scenario: Filtered-empty state shows tab-specific copy and Clear Filters action
+
+- **WHEN** search or filter selections in `TradeTable`, `DividendTab`, or `RemittanceLog` hide all rows
+- **THEN** the empty state renders tab-specific no-match copy and a Clear Filters button that resets active search and filter controls
 
 ### Requirement: Summary cards use only defined visual variants
 
@@ -300,3 +243,27 @@ The dashboard SHALL read the active tab from the URL fragment on load and SHALL 
 
 - **WHEN** the user navigates back to a previous fragment
 - **THEN** the tab that fragment names becomes active
+
+### Requirement: A single labeled global tax-year selector synchronizes all tabs and filing summary
+
+The dashboard header SHALL render one visibly labeled Global Tax Year selector (`Tax Year` in English, `ปีภาษี` in Thai) populated with the sorted union of years across trades, capital-gain remittances, dividends, and the current calendar year. Changing this selector SHALL update `selectedTaxYear` for Trades, `displayYear` for Dividends, the filtered year for `RemittanceLog`, and `FilingSummarySheet` simultaneously, and per-tab `.year-filter` bars and the Trades-only `.data-freshness` indicator SHALL NOT be rendered.
+
+#### Scenario: Changing the global tax year updates all three tabs and Filing Summary together
+
+- **WHEN** the user changes the header Global Tax Year selector from `2026` to `2025`
+- **THEN** Trades KPIs/table, Dividends KPIs/table, Remittance Log rows/totals, and the `FilingSummarySheet` year all update to `2025`
+
+#### Scenario: Tabs do not render redundant per-tab year bars or data-freshness dots
+
+- **WHEN** `TradesTab`, `DividendTab`, or `RemittanceLog` renders
+- **THEN** no per-tab `.year-filter` row or `.data-freshness` indicator is rendered inside tab content
+
+### Requirement: Proceeds journey disclosure belongs to TradesTab and starts collapsed
+
+`ProceedsJourneyCard` SHALL render only while the Trades tab is active, positioned below the four capital-gain KPI cards and above `.outstanding-proceeds`. It SHALL start collapsed by default (`<details className="proceeds-journey">` without the `open` attribute) so `TradeTable` stays compact above the fold, SHALL read all Stage 1–3 figures exclusively from the engine-computed `TaxYearJourneySummary` (never deriving summary math inline in the component), and SHALL NOT render on the Dividends or Remittances tabs.
+
+#### Scenario: Proceeds journey card stays scoped to TradesTab and collapsed initially
+
+- **WHEN** `Dashboard` renders the Trades tab
+- **THEN** `details.proceeds-journey` renders below the 4 capital-gain KPI cards without the `open` attribute
+- **AND** switching to the Dividends or Remittances tab does not render `details.proceeds-journey`

@@ -50,6 +50,7 @@ import { MarkReinvestedDialog } from './MarkReinvestedDialog';
 import type { ReinvestedAmountInput } from './MarkReinvestedDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RemittanceLog } from './RemittanceLog';
+import { computeTaxYearJourney, computeYearRemittanceBreakdowns } from '../engine/taxJourney';
 import { DividendTab } from './DividendTab';
 import { DividendForm } from './DividendForm';
 import { DividendRemitForm } from './DividendRemitForm';
@@ -366,6 +367,14 @@ export function Dashboard() {
     () => buildFilingFigures(selectedTaxYear, summary, dividendSummary ?? undefined),
     [selectedTaxYear, summary, dividendSummary],
   );
+  const remittanceBreakdowns = useMemo(
+    () => computeYearRemittanceBreakdowns(gains, selectedTaxYear),
+    [gains, selectedTaxYear],
+  );
+  const taxYearJourney = useMemo(
+    () => computeTaxYearJourney(gains, selectedTaxYear),
+    [gains, selectedTaxYear],
+  );
   const filingIssues = useMemo(
     () => findFilingIssues(gains, selectedTaxYear),
     [gains, selectedTaxYear],
@@ -611,6 +620,7 @@ export function Dashboard() {
           trades={trades}
           gains={gains}
           summary={summary}
+          journey={taxYearJourney}
           selectedYear={selectedTaxYear}
           onEdit={handleEditTrade}
           onDelete={handleDeleteTrade}
@@ -647,6 +657,8 @@ export function Dashboard() {
         />
       ) : (
         <RemittanceLog
+          breakdowns={remittanceBreakdowns}
+          journey={taxYearJourney}
           gains={gains}
           selectedYear={selectedTaxYear}
           onSetDocRef={(sellTradeId, remittanceId, docRef) => {

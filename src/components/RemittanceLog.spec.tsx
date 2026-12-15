@@ -283,3 +283,174 @@ describe('RemittanceLog — global tax-year sync', () => {
     expect(container.querySelectorAll('tbody tr')).toHaveLength(0);
   });
 });
+
+// ─── Tax visualization (Concept A) ──────────────────────────────────────────
+
+function renderGains(gains: RealizedGainResult[], selectedYear = 2026) {
+  return render(
+    <RemittanceLog
+      gains={gains}
+      selectedYear={selectedYear}
+      onRecordRemit={jest.fn()}
+      onEditRemittance={jest.fn()}
+      onDeleteRemittance={jest.fn()}
+      onSetDocRef={jest.fn()}
+    />,
+  );
+}
+
+const profitGain: RealizedGainResult = {
+  ...gain,
+  remittances: [{ id: 'p1', sellTradeId: 'sell_allw', amountUSD: 100, remitDate: '2026-03-09', fxRateTHB: 30 }],
+  totalRemittedUSD: 100,
+  remainingProceedsUSD: 0,
+};
+
+const lossGain: RealizedGainResult = {
+  ...gain,
+  sellTradeId: 'sell_loss',
+  symbol: 'LOSS',
+  buyCostBasisUSD: 120,
+  gainUSD: -20,
+  gainPercent: -0.2,
+  remittances: [{ id: 'l1', sellTradeId: 'sell_loss', amountUSD: 50, remitDate: '2026-03-10', fxRateTHB: 30 }],
+  totalRemittedUSD: 50,
+  remainingProceedsUSD: 50,
+};
+
+describe('RemittanceLog — §40(4)(g) loss clamp', () => {
+  it('shows ฿0.00 assessable for a loss remittance and never styles it as a gain', () => {
+    const { container } = renderGains([lossGain]);
+    const cell = container.querySelector('.remit-log-table tbody .gain-cell') as HTMLElement;
+    expect(cell.textContent).toBe('฿0.00');
+    expect(container.querySelector('.remit-log-table tbody .gain-positive')).toBeNull();
+  });
+
+  it('does not let a loss reduce the footer and mobile assessable totals', () => {
+    const { container } = renderGains([profitGain, lossGain]);
+    // profit: 100 * 0.4 * 30 = 1200; loss clamps to 0 → 1,200.00
+    expect(container.querySelector('.remit-log-table tfoot .gain-cell')!.textContent).toBe('฿1,200.00');
+    expect(container.querySelector('.remit-cards-summary-metrics .gain-positive')!.textContent).toBe('฿1,200.00');
+  });
+});
+
+describe('RemittanceLog — TaxSplitBar, sold-year chip and FIFO trace', () => {
+  it('renders a TaxSplitBar in desktop rows and mobile cards', () => {
+    const { container } = renderGains([profitGain, lossGain]);
+    expect(container.querySelectorAll('.remit-log-table tbody .tax-split')).toHaveLength(2);
+    expect(container.querySelectorAll('.trade-cards .trade-card .tax-split')).toHaveLength(2);
+  });
+
+  it('shows a [Sold YYYY] chip only for sales from an earlier year', () => {
+    const cross: RealizedGainResult = {
+      ...profitGain,
+      sellTradeId: 'sell_old',
+      sellDate: '2025-12-20',
+      remittances: [{ id: 'c1', sellTradeId: 'sell_old', amountUSD: 10, remitDate: '2026-01-05', fxRateTHB: 30 }],
+    };
+    const { container } = renderGains([profitGain, cross]);
+    const chips = container.querySelectorAll('.remit-log-table tbody .sold-year-chip');
+    expect(chips).toHaveLength(1);
+    expect(chips[0].textContent).toContain('2025');
+  });
+
+  it('toggles the 4-step FIFO-to-THB trace from the desktop row button', () => {
+    const { container } = renderGains([profitGain]);
+    const btn = container.querySelector('.remit-log-table .remit-trace-toggle') as HTMLButtonElement;
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.remit-log-table .remit-trace-pane')).toBeNull();
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelectorAll('.remit-log-table .remit-trace-pane .remit-trace-step')).toHaveLength(4);
+    fireEvent.click(btn);
+    expect(container.querySelector('.remit-log-table .remit-trace-pane')).toBeNull();
+  });
+
+  it('toggles the trace from the mobile card button', () => {
+    const { container } = renderGains([profitGain]);
+    const btn = container.querySelector('.trade-cards .remit-trace-toggle') as HTMLButtonElement;
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelectorAll('.trade-cards .remit-trace-pane .remit-trace-step')).toHaveLength(4);
+  });
+});
+
+// ─── Monthly chart & month filtering (Concept D) ───────────────────────────
+
+describe('RemittanceLog — MonthlyRemittanceChart & month filter', () => {
+  const twoMonthGain: RealizedGainResult = {
+    ...gain,
+    sellTradeId: 'sell_two',
+    remittances: [
+      { id: 'm3', sellTradeId: 'sell_two', amountUSD: 100, remitDate: '2026-03-09', fxRateTHB: 30, notes: 'March wire' },
+      { id: 'm5', sellTradeId: 'sell_two', amountUSD: 50, remitDate: '2026-05-15', fxRateTHB: 30, notes: 'May wire' },
+    ],
+    totalRemittedUSD: 150,
+    remainingProceedsUSD: 0,
+  };
+
+  const multiYearGains: RealizedGainResult[] = [
+    twoMonthGain,
+    {
+      ...gain,
+      sellTradeId: 'sell_2025',
+      sellDate: '2025-01-10',
+      remittances: [
+        { id: 'y25a', sellTradeId: 'sell_2025', amountUSD: 40, remitDate: '2025-03-01', fxRateTHB: 32 },
+        { id: 'y25b', sellTradeId: 'sell_2025', amountUSD: 60, remitDate: '2025-07-01', fxRateTHB: 32 },
+      ],
+    },
+  ];
+
+  it('hides MonthlyRemittanceChart when fewer than 2 months have applied remittances (even with unapplied in a 2nd month)', () => {
+    const { container } = renderLog(); // 1 applied in March + 1 unapplied in April
+    expect(container.querySelector('details.monthly-remit-chart')).toBeNull();
+  });
+
+  it('expands MonthlyRemittanceChart, filters rows/cards/totals on month click, integrates with Clear filters, and resets on selectedYear change', () => {
+    const { container, rerender } = render(
+      <RemittanceLog
+        gains={multiYearGains}
+        selectedYear={2026}
+        onRecordRemit={jest.fn()}
+        onEditRemittance={jest.fn()}
+        onDeleteRemittance={jest.fn()}
+        onSetDocRef={jest.fn()}
+      />,
+    );
+
+    const chartDetails = container.querySelector('details.monthly-remit-chart') as HTMLDetailsElement;
+    expect(chartDetails).not.toBeNull();
+    expect(chartDetails.hasAttribute('open')).toBe(false);
+
+    fireEvent.click(chartDetails.querySelector('summary')!);
+    fireEvent.click(chartDetails.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement);
+
+    // Filtered to March only ($100.00 remitted, ฿1,200.00 assessable)
+    expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(1);
+    expect(container.querySelector('.remit-log-table tbody')!.textContent).toContain('March wire');
+    expect(container.querySelector('.remit-log-table tfoot')!.textContent).toContain('$100.00');
+    expect(container.querySelectorAll('.trade-cards .trade-card')).toHaveLength(1);
+    expect(container.querySelector('.remit-cards-summary')!.textContent).toContain('$100.00');
+
+    // Clear filters button restores both months
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(2);
+
+    // Re-filter then switch selectedYear -> month filter resets
+    fireEvent.click(chartDetails.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement);
+    expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(1);
+
+    rerender(
+      <RemittanceLog
+        gains={multiYearGains}
+        selectedYear={2025}
+        onRecordRemit={jest.fn()}
+        onEditRemittance={jest.fn()}
+        onDeleteRemittance={jest.fn()}
+        onSetDocRef={jest.fn()}
+      />,
+    );
+    expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(2);
+  });
+});

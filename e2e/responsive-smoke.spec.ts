@@ -213,3 +213,51 @@ test.describe('English locale & dark theme switch smoke', () => {
     await assertNoHorizontalOverflow(page);
   });
 });
+
+test.describe('Sell-to-remittance tax visualization flows', () => {
+  test.beforeEach(async ({ page }) => {
+    await seedAppStorage(page, 'th');
+  });
+
+  test('supports collapsed ProceedsJourneyCard + FX simulator, TaxSplitBar + 4-step trace, and MonthlyRemittanceChart month filter without horizontal overflow', async ({ page }, testInfo) => {
+    const isMobile = testInfo.project.name === 'mobile';
+
+    // 1. Trades tab: collapsed ProceedsJourneyCard + FX simulator
+    await page.goto('/');
+    const journey = page.locator('details.proceeds-journey');
+    await expect(journey).toBeVisible();
+    await expect(journey).not.toHaveAttribute('open', '');
+    await journey.locator('summary').click();
+    await expect(journey).toHaveAttribute('open', '');
+
+    await journey.locator('.journey-fx-input').fill('35');
+    await expect(journey.locator('.journey-sim-result')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    // 2. Remittances tab: TaxSplitBar + 4-step FIFO trace
+    await page.locator('.tab-btn').nth(2).click();
+    const scope = isMobile ? page.locator('.trade-cards') : page.locator('.remit-log-table');
+    await expect(scope.locator('.tax-split').first()).toBeVisible();
+    await scope.locator('.remit-trace-toggle').first().click();
+    await expect(scope.locator('.remit-trace-pane').first()).toBeVisible();
+    await expect(scope.locator('.remit-trace-pane').first()).toContainText('2026-01-10');
+    await assertNoHorizontalOverflow(page);
+
+    // 3. Collapsed MonthlyRemittanceChart + month click filter
+    const chart = page.locator('details.monthly-remit-chart');
+    await expect(chart).toBeVisible();
+    await expect(chart).not.toHaveAttribute('open', '');
+    await chart.locator('summary').click();
+    await expect(chart).toHaveAttribute('open', '');
+    await expect(chart.locator('.monthly-chart-svg')).toBeVisible();
+
+    await chart.locator('.monthly-chart-month-btn[data-month="3"]').click();
+    await expect(chart.locator('.monthly-chart-inspector')).toBeVisible();
+    await expect(scope).toContainText('2026-03-01');
+    await expect(scope).not.toContainText('2026-05-10');
+
+    await page.locator('.month-filter-bar button').click();
+    await expect(scope).toContainText('2026-05-10');
+    await assertNoHorizontalOverflow(page);
+  });
+});

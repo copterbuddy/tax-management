@@ -8,12 +8,17 @@ Defines visual comfort, contrast, typography, iconography, and CSS integrity req
 
 ### Requirement: Typography loads Thai-friendly sans and tabular monospace fonts
 
-The HTML entry point SHALL load `Sarabun` for Thai/English prose and `JetBrains Mono` for numeric/tabular values so typography matches the design system tokens.
+The HTML entry point SHALL load `Sarabun` for Thai/English prose and `JetBrains Mono` for numeric/tabular values, `src/index.css` SHALL define `.mono` as a top-level utility applying `JetBrains Mono` and `font-variant-numeric: tabular-nums` to all `.mono` elements across tables, dialogs, and summaries, and `.kpi-value` SHALL scale cleanly with `clamp()` and `white-space: nowrap` instead of breaking mid-number with `word-break: break-all`.
 
-#### Scenario: Font stylesheet links are present in index.html
+#### Scenario: Top-level mono utility applies tabular monospace font
 
-- **WHEN** `index.html` is inspected
-- **THEN** it includes stylesheet links loading `Sarabun` and `JetBrains Mono`
+- **WHEN** `src/index.css` is inspected
+- **THEN** `.mono` is defined as a top-level class (not nested inside another selector) with `JetBrains Mono` and `font-variant-numeric: tabular-nums`
+
+#### Scenario: KPI values do not split mid-digit on narrow cards
+
+- **WHEN** `src/index.css` is inspected for `.kpi-value`
+- **THEN** `.kpi-value` uses responsive `clamp()` font sizing and `white-space: nowrap` rather than `word-break: break-all`
 
 ### Requirement: Tertiary text maintains comfortable contrast in both themes
 
@@ -27,55 +32,30 @@ The stylesheet SHALL define `--color-text-tertiary` with AA-readable contrast ag
 
 ### Requirement: KPI variants maintain calm hierarchy without noisy full-card gradients
 
-State-signalling KPI variants (`positive`, `negative`, `highlight`, `warning`) SHALL each have a distinct stylesheet rule in `src/index.css`. Non-hero state variants (`positive`, `negative`, `warning`) SHALL use clean surface backgrounds with subtle accent borders rather than competing full-card gradients, while `highlight` MAY use a soft tinted surface.
+State-signalling KPI variants (`positive`, `negative`, `highlight`, `warning`) SHALL each have a distinct stylesheet rule in `src/index.css` with clean surfaces and subtle accent borders, and non-interactive `.kpi-card` elements SHALL NOT apply hover elevation (`translateY`) that implies clickability.
 
-#### Scenario: Every state variant has a visible rule in CSS
+#### Scenario: Non-interactive KPI cards do not lift on hover
 
-- **WHEN** `src/index.css` is inspected
-- **THEN** `.kpi-card.kpi-positive`, `.kpi-card.kpi-negative`, `.kpi-card.kpi-highlight`, and `.kpi-card.kpi-warning` each have explicit rules
+- **WHEN** `src/index.css` is inspected for `.kpi-card:hover`
+- **THEN** `.kpi-card` does not apply `transform: translateY(...)`
 
 ### Requirement: UI chrome uses consistent monochrome SVG icons
 
-Navigation tabs, theme toggle, KPI icons, and table action buttons SHALL render crisp monochrome SVG icons (`aria-hidden="true"`) from `src/components/Icons.tsx` instead of multi-colored emoji characters, while preserving accessible `title` / `aria-label` attributes on interactive controls.
+Navigation tabs, theme toggle, KPI icons, toolbar buttons, empty states, and locale labels across all five translation namespaces SHALL use crisp monochrome SVG icons (`aria-hidden="true"`) from `src/components/Icons.tsx` and SHALL NOT embed decorative emojis inside translated button/heading strings.
 
-#### Scenario: Tabs and table actions render SVG icons
+#### Scenario: Locale bundles contain no decorative UI emojis
 
-- **WHEN** `TabNav`, `TradesTab`, `TradeTable`, `DividendTab`, and `RemittanceLog` render
-- **THEN** their navigation and action buttons contain `<svg>` elements with `aria-hidden="true"`
-
-### Requirement: Remittance progress label is not clipped by the progress bar track
-
-In `TradeTable`, the remittance progress text (`$remitted / $total`) SHALL be rendered outside the 6px `.remit-progress` bar track so it is fully visible and never clipped by `overflow: hidden`.
-
-#### Scenario: Remittance amount text sits outside the bar track
-
-- **WHEN** `TradeTable` renders a SELL row with a realized gain
-- **THEN** `.remit-text` is a sibling of `.remit-progress` inside `.remit-progress-wrap`, not a child of `.remit-progress`
-
-### Requirement: Six-card KPI grids use a balanced 3-column desktop layout
-
-When a tab displays 6 KPI summary cards (such as `DividendTab`), its KPI grid SHALL use `.kpi-grid-3` so desktop viewports render two balanced rows of 3 cards rather than an unbalanced 4 + 2 layout.
-
-#### Scenario: Dividend tab KPI grid uses balanced 3-column class
-
-- **WHEN** `DividendTab` renders its 6 summary cards
-- **THEN** the card grid carries both `kpi-grid` and `kpi-grid-3` classes
+- **WHEN** `src/i18n/locales/{th,en}/*.json` are inspected
+- **THEN** UI labels, tab names, headings, and button strings contain no decorative emojis (`📊`, `➕`, `✏️`, `💰`, `🏦`, `💡`, `💾`, `🧾`, `👁️`, `⚠️`, `✅`, `▶`, `▼`)
 
 ### Requirement: Trade table supports quick search, type filtering, stacked cells, and expandable row details
 
-`TradeTable` SHALL reduce horizontal column density by stacking `Symbol` with `Provider` and `Quantity` with `Unit Price`, and SHALL reveal itemized fee breakdown (Commission, VAT, Exchange fee, TAF fee, Rebate, Total fees), slip gross amount, and notes in an expandable detail row when a trade row is clicked. Clicking action buttons inside a row SHALL NOT toggle expansion. `TradeTable` SHALL also provide a search input (symbol or notes) and `All / BUY / SELL` type filter alongside the provider filter, resetting cleanly when the tax year changes.
+`TradeTable` SHALL reduce horizontal column density by stacking `Symbol` with `Provider` and `Quantity` with `Unit Price`, provide a keyboard-accessible leading expand button (`aria-expanded`) that toggles itemized fee breakdown, slip gross amount, and notes (without duplicating `Total Fees` across collapsed/expanded mobile card sections or repeating `buys / sells` counts in the table subtitle), support sorting by Date, Symbol, Amount, and Gain, and provide a responsive search input, type filter, provider `<select>`, and Clear Filters reset action.
 
-#### Scenario: Clicking a trade row expands itemized fee and note details
+#### Scenario: Keyboard user expands trade row details via button
 
-- **WHEN** a user clicks a trade row in `TradeTable`
-- **THEN** an expandable detail row appears directly beneath it showing itemized fees, gross amount / fallback note, and trade notes
-- **AND** clicking the row again collapses the detail row
-
-#### Scenario: Quick search and type filter narrow displayed trades
-
-- **WHEN** a user types a symbol in the search input or selects `BUY` or `SELL` in the type filter
-- **THEN** only matching trades for the selected year are rendered
-- **AND** all existing totals and engine-backed figures remain accurate
+- **WHEN** a user activates the row expand button (`aria-expanded`) in `TradeTable` on desktop or mobile
+- **THEN** the itemized fee breakdown, gross amount, and notes toggle open and `aria-expanded` updates accordingly
 
 ### Requirement: Dividend table consolidates withholding rate and amount into one stacked cell
 
@@ -98,18 +78,12 @@ When `Dashboard` blocks an edit or delete action (such as editing a SELL trade o
 
 ### Requirement: TradeForm groups secondary fee/slip fields into a collapsible section and shows a live total summary
 
-`TradeForm` SHALL separate primary trade inputs (type, date, symbol, provider, quantity, unit price) from secondary inputs (slip gross amount, commission, VAT, exchange fee, TAF fee, rebate, notes) using a native `<details className="form-collapsible">` section whose `<summary>` displays the live net fee total. All inputs SHALL remain mounted in the DOM for form state and accessibility. When positive quantity and unit price (or slip gross amount) are entered, `TradeForm` SHALL render a live summary bar showing subtotal, net fees, and estimated net cost (BUY) or net proceeds (SELL).
+`TradeForm` SHALL separate primary inputs from secondary fee/slip/notes fields inside `<details className="form-collapsible">`, show live `Net fees` once inside the live summary bar (and in the collapsible header only when collapsed), lock `TradeTypeToggle` when editing an existing trade, omit the redundant disabled `Provider` `<select>` in SELL mode (showing the selected symbol's provider as an inline read-only badge), leave empty numeric inputs blank with placeholders instead of literal `0` defaults, and attach `inputMode="decimal"` to numeric fields.
 
-#### Scenario: TradeForm displays live cost/proceeds summary while typing
+#### Scenario: TradeForm SELL mode displays inline provider badge without disabled dropdown
 
-- **WHEN** the user enters quantity `10`, unit price `185.5`, and commission `1.5` for a BUY trade
-- **THEN** the live summary bar displays the subtotal `$1855.00`, net fees `$1.50`, and estimated net cost `$1856.50`
-
-#### Scenario: Collapsible secondary section stays mounted and summarizes net fees
-
-- **WHEN** `TradeForm` renders
-- **THEN** fee, slip gross, and notes inputs live inside `.form-collapsible`
-- **AND** the summary header reflects the live net fees total
+- **WHEN** `TradeForm` is in SELL mode
+- **THEN** no disabled `Provider` `<select>` is rendered and the selected symbol's provider displays inline next to the symbol field
 
 ### Requirement: Data-entry modals dismiss on Escape
 
@@ -122,53 +96,49 @@ When `Dashboard` blocks an edit or delete action (such as editing a SELL trade o
 
 ### Requirement: All modal dialogs share consistent padded body containers, close button styling, and Escape dismissal
 
-`FilingSummarySheet`, `DocRefDialog`, `MarkReinvestedDialog`, and `DividendRemitForm` SHALL wrap their body content in a padded modal container (`.trade-form` or `.modal-body`), use `.btn-close` for the header close button, dismiss when `Escape` is pressed, and dismiss when clicking the backdrop overlay.
+All application dialogs and sheets (`TradeForm`, `RemitForm`, `DividendForm`, `DividendRemitForm`, `MarkReinvestedDialog`, `DocRefDialog`, `ConfirmDialog`, `ChangePasswordDialog`, `SyncErrorDialog`, and `FilingSummarySheet`) SHALL render through one shared `BaseDialog` primitive providing `role="dialog"` (or `"alertdialog"`), `aria-modal="true"`, keyboard focus trapping, focus restoration on close, sticky header and action footer, `Escape` and backdrop dismissal, responsive bottom/full-height `100dvh` sheet sizing on `<= 639px`, and zero hardcoded inline pixel widths (`width: 400`) or missing legacy CSS classes.
 
-#### Scenario: FilingSummarySheet and DocRefDialog dismiss on Escape and backdrop click
+#### Scenario: Dialogs trap focus and present uniform full-height sheet on mobile
 
-- **WHEN** `FilingSummarySheet` or `DocRefDialog` is open and the user presses `Escape` or clicks the overlay backdrop
-- **THEN** `onClose` is invoked
-
-#### Scenario: DividendRemitForm and MarkReinvestedDialog dismiss on Escape
-
-- **WHEN** `DividendRemitForm` or `MarkReinvestedDialog` is open and the user presses `Escape`
-- **THEN** its close/cancel callback is invoked
+- **WHEN** any form or dialog opens via `BaseDialog`
+- **THEN** focus moves inside the dialog, stays trapped while open, restores on close, and uses responsive `BaseDialog` layout without `.modal-content` divergence or inline fixed widths
 
 ### Requirement: Tooltip trigger uses a monochrome SVG info icon
 
-`Tooltip` SHALL render `IconInfo` (`<svg aria-hidden="true">`) as its default trigger icon when no custom `children` are supplied.
+`Tooltip` SHALL render `IconInfo` (`<svg aria-hidden="true">`) as its default trigger icon, expose at least a `44x44px` interactive hit area on touch viewports, and clamp popover horizontal alignment within viewport bounds so edge tooltips never clip off-screen.
 
-#### Scenario: Default Tooltip renders an SVG icon
+#### Scenario: Edge tooltip clamps inside viewport boundaries
 
-- **WHEN** `Tooltip` renders without custom children
-- **THEN** its trigger button contains an `<svg aria-hidden="true">` element
+- **WHEN** a `Tooltip` near the left or right viewport edge is opened
+- **THEN** `.tooltip-popover` positions itself within the viewport without horizontal clipping
 
 ### Requirement: RemittanceLog stacks related columns, stays visible on mobile, and supports quick filtering
 
-`RemittanceLog` SHALL stack `Symbol` with `Provider` and `Amount (THB)` with its `@ FX` rate to reduce horizontal crowding while preserving all figures and footer totals. Its table SHALL carry `.remit-log-table` so it remains visible inside `.table-wrapper` on mobile viewports (`max-width: 639px`). Its toolbar SHALL provide a search input (symbol or notes) and a provider filter alongside the record button.
+`RemittanceLog` SHALL stack `Symbol` with `Provider` and `Amount (THB)` with its `@ FX` rate on desktop (`>= 640px`), render paired mobile cards (`.trade-cards`) with a counted-totals summary banner on mobile (`<= 639px`) instead of forcing horizontal table scrolling, support column sorting, and provide a responsive toolbar with search, provider `<select>` filter, and Clear Filters recovery.
 
-#### Scenario: Filtering RemittanceLog by search or provider narrows rows and recalculates visible footer totals
+#### Scenario: Mobile RemittanceLog renders cards and counted totals summary without horizontal table scroll
 
-- **WHEN** a user filters `RemittanceLog` by symbol search or provider
-- **THEN** only matching remittance rows are shown and footer totals reflect the visible counted rows
+- **WHEN** `RemittanceLog` renders at `390x844`
+- **THEN** `.trade-cards` and a counted totals summary are visible and `.remit-log-table` is hidden
 
 ### Requirement: Outstanding proceeds panel is collapsible with a header summary badge
 
-On `TradesTab`, `.outstanding-proceeds` SHALL render as a collapsible `<details>` container (open by default) whose summary header shows the heading plus a count and total outstanding USD badge, allowing users to fold it away while reviewing the trade table without losing immediate access to its actions.
+On `TradesTab`, `.outstanding-proceeds` SHALL render as a collapsible `<details>` container **collapsed by default** (without the `open` attribute) whose `<summary>` header shows a chevron indicator, heading, count, and total outstanding USD badge so users can expand and act on pending proceeds on demand without pushing the trade table below the fold.
 
-#### Scenario: Outstanding proceeds displays count badge and can be toggled
+#### Scenario: Outstanding proceeds starts collapsed and expands on demand
 
 - **WHEN** `TradesTab` renders with outstanding rows
-- **THEN** `.outstanding-proceeds` is a `<details>` element with `open` set by default and displays the row count badge in its summary
+- **THEN** `.outstanding-proceeds` is a `<details>` element closed by default showing count and total USD in `<summary>`
+- **AND** clicking `<summary>` expands the list with Remit and Mark Reinvested actions
 
 ### Requirement: DividendTab supports quick search and remittance-status filtering
 
-`DividendTab` SHALL provide a search input (symbol or notes) and status filter pills (`All`, `Remitted`, `Partial`, `Not remitted`) in its table toolbar, resetting when the displayed dividend year changes.
+`DividendTab` SHALL provide a responsive search input (symbol or notes), a compact remittance-status `<select>` filter (`All`, `Remitted`, `Partial`, `Not remitted`), and a Clear Filters recovery button in its filtered-empty state, resetting when the Global Tax Year changes.
 
-#### Scenario: Filtering DividendTab by status isolates unremitted records
+#### Scenario: Filtered-empty DividendTab displays dividend-specific message and Clear Filters button
 
-- **WHEN** a user clicks the `Not remitted` status filter pill in `DividendTab`
-- **THEN** only dividend records with zero remittances are shown in the table
+- **WHEN** search or status filter matches zero dividend records
+- **THEN** `DividendTab` shows a dividend-specific no-match message and a Clear Filters button
 
 ### Requirement: Empty states use monochrome SVG icon badges
 
@@ -190,12 +160,12 @@ Empty-state views in `TradeTable`, `DividendTab`, and `RemittanceLog` SHALL rend
 
 ### Requirement: Table headers stay sticky and highlight the active sort column
 
-`.trade-table thead th` SHALL use `position: sticky; top: 0` with an opaque header background, and `TradeTable` SHALL mark the currently sorted column header with `.is-sorted` and `aria-sort` (`ascending` or `descending`).
+`.trade-table-section` SHALL use `overflow: clip` (never `overflow: hidden`) so `.trade-table thead th` with `position: sticky; top: 0` remains sticky during vertical scrolling, and `TradeTable`, `DividendTab`, and `RemittanceLog` SHALL mark active sortable columns with `.is-sorted` and `aria-sort` (`ascending` or `descending`).
 
-#### Scenario: Active sort header exposes aria-sort and .is-sorted
+#### Scenario: Table wrapper clipping preserves sticky headers across all tabs
 
-- **WHEN** `TradeTable` renders or a sortable column header is clicked
-- **THEN** the active sort header carries `.is-sorted` and `aria-sort="ascending"` or `aria-sort="descending"`
+- **WHEN** `src/index.css` is inspected for `.trade-table-section`
+- **THEN** it uses `overflow: clip` rather than `overflow: hidden` so `.trade-table thead th` sticks properly
 
 ### Requirement: FilingSummarySheet supports one-click copy of PND 90 figures
 
@@ -209,13 +179,12 @@ Empty-state views in `TradeTable`, `DividendTab`, and `RemittanceLog` SHALL rend
 
 ### Requirement: Users can toggle between Comfortable and Compact display density
 
-The dashboard header SHALL provide a density toggle button that switches between `comfortable` (default) and `compact` display density, sets `data-density` on `document.documentElement`, and persists the preference in `localStorage` (`tax_tracker_density`) without hiding any data fields.
+`HeaderMenu` SHALL provide the `Comfortable` / `Compact` density segmented control, setting `data-density` on `document.documentElement`, persisting to `localStorage` (`tax_tracker_density`), and scaling spacing across KPI cards, tables, mobile `.trade-card` items, toolbars, collapsible panels, and dialog forms without hiding any data fields.
 
-#### Scenario: Toggling density updates document attribute and persists preference
+#### Scenario: Compact density adjusts both desktop tables and mobile cards
 
-- **WHEN** the user clicks the density toggle button in the header
-- **THEN** `document.documentElement.getAttribute('data-density')` switches between `comfortable` and `compact`
-- **AND** the choice is saved in `localStorage` under `tax_tracker_density`
+- **WHEN** `data-density="compact"` is active
+- **THEN** spacing scales down consistently across KPIs, desktop tables, mobile `.trade-card` items, toolbars, and dialog inputs
 
 ### Requirement: Animations respect prefers-reduced-motion and main content uses a semantic landmark
 
@@ -225,3 +194,57 @@ The dashboard header SHALL provide a density toggle button that switches between
 
 - **WHEN** `Dashboard` renders
 - **THEN** the active tab panel is contained within a `<main>` element
+
+### Requirement: KPI grids maintain a 4-card desktop and 2-column tablet/mobile layout
+
+`TradesTab` and `DividendTab` SHALL each display 4 primary KPI cards using `.kpi-grid` (`4` columns on desktop `>= 1024px`, `2` columns on tablet `640px–1023px` and mobile `<= 639px` down to `360px` viewports) so summary figures remain compact above the primary data list.
+
+#### Scenario: Mobile viewport keeps KPIs in a compact 2-column grid
+
+- **WHEN** `TradesTab` or `DividendTab` renders at `390x844`
+- **THEN** `.kpi-grid` arranges cards in two columns rather than stacking four or six full-width cards vertically
+
+### Requirement: Touch targets and mobile surfaces avoid nested-box clutter
+
+On mobile viewports (`<= 639px`), `.trade-table-section` SHALL remove outer card border, shadow, and extra horizontal padding around `.trade-cards` so cards do not nest inside outer bordered boxes. Interactive buttons and controls (`>= 44px` hit target via dimensions or `::after` hit area on mobile/coarse pointers) SHALL meet touch ergonomics, `TabNav` SHALL fit `360px` viewports cleanly without clipping tab labels, and `Toast` auto-dismiss timers SHALL pause while hovered or focused.
+
+#### Scenario: Mobile card list avoids nested box-in-box borders
+
+- **WHEN** `TradeTable`, `DividendTab`, or `RemittanceLog` renders `.trade-cards` at `<= 639px`
+- **THEN** the enclosing `.trade-table-section` does not apply an outer card border or shadow around `.trade-cards`
+
+#### Scenario: Toast pauses auto-dismiss on hover or focus
+
+- **WHEN** a `Toast` notice is displayed and the user hovers over or focuses within it
+- **THEN** the auto-dismiss timer pauses until hover/focus leaves
+
+### Requirement: Trade table omits the remitted column and progress bar
+
+`TradeTable` SHALL render an 8-column desktop table (`Date`, `Symbol`, `Type`, `Qty`, `Total (USD)`, `Gain (USD)`, `Assessable (THB)`, `Actions`) with expandable detail rows spanning 8 columns (`colSpan={8}`), and SHALL NOT render a `Remitted` column or remittance progress bar (`.remit-progress-wrap`, `.remit-progress`, `.remit-bar`) in desktop rows or paired mobile `.trade-card` items. `TradesTab` KPI cards, the collapsible Outstanding Proceeds panel, and `RemittanceLog` SHALL remain unchanged.
+
+#### Scenario: Desktop SELL row renders 8 columns without a remitted progress bar
+
+- **WHEN** `TradeTable` renders a `SELL` trade with realized gain and prior remittances
+- **THEN** `.trade-table thead th` contains 8 column headers ending with `Assessable (THB)` and `Actions` and omitting `Remitted`
+- **AND** no `.remit-progress-wrap`, `.remit-progress`, or `.remit-bar` element is rendered in the desktop table while `Assessable (THB)` still displays accurately
+
+#### Scenario: Expandable detail row spans all 8 columns
+
+- **WHEN** a user expands a row in `TradeTable`
+- **THEN** `.trade-detail-row td` has `colSpan="8"` matching the 8-column desktop header
+
+#### Scenario: Mobile trade card omits the remitted progress row
+
+- **WHEN** `TradeTable` renders paired `.trade-cards` for a `SELL` trade with realized gain
+- **THEN** the card displays `Gain (USD)` and `Assessable (THB)` without any `.remit-progress` bar or `Remitted` progress row
+
+### Requirement: Tax visualization components use zero-dependency semantic tokens, accessible patterns, compact density, and zero mobile overflow
+
+`TaxSplitBar`, `ProceedsJourneyCard`, and `MonthlyRemittanceChart` SHALL render with pure HTML/CSS and fixed-`viewBox` inline SVG geometry (without external charting libraries or `ResizeObserver`), define `--chart-*` CSS custom properties in both `:root` (light) and `[data-theme="dark"]` (dark) with AA contrast, pair color with fill patterns (`min-width: 4px` sliver for small positive gains, diagonal stripes for losses, dashed hollow track for `unapplied`) and external HTML labels (never clipping Thai diacritics inside SVG `<text>`), scale spacing cleanly under `[data-density="compact"]`, honor `@media (prefers-reduced-motion: reduce)`, enforce `>= 44px` touch hit targets for interactive chart month buttons and trace expand toggles on touch viewports, avoid hover-only tooltips, and maintain zero horizontal overflow (`scrollWidth <= innerWidth`) across `1280x800`, `768x1024`, and `390x844` viewports.
+
+#### Scenario: Stylesheet defines light/dark chart tokens, compact density rules, and pattern treatments
+
+- **WHEN** `src/index.css` is inspected
+- **THEN** `:root` and `[data-theme="dark"]` define `--chart-*` semantic tokens
+- **AND** `[data-density="compact"]` covers `.proceeds-journey`, `.monthly-remit-chart`, and `.remit-trace-pane`
+- **AND** `.tax-split-track--loss` and `.tax-split-track--unapplied` apply non-color pattern styling while `.tax-split-gain` enforces `min-width: 4px`

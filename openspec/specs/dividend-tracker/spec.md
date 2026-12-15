@@ -8,43 +8,34 @@ Manages foreign dividend records and their remittance tracking on the Dividends 
 
 ### Requirement: DividendTab displays KPI summary, year filter, and expandable remittance history
 
-When dividend records exist, `DividendTab` SHALL display a dividend-year selector, the six dividend KPI cards, and the dividend list (table on desktop, cards on mobile) with expandable remittance history per record and document-attachment and delete actions on each remittance in both desktop and mobile layouts. Records with zero remittances (`remittances.length === 0`) SHALL NOT show an expand indicator or expand an empty remittance history pane. When no dividend records exist, it SHALL render an empty state with an action to add a dividend.
+When dividend records exist, `DividendTab` SHALL scope displayed summaries and year-filtered remittance columns to the synchronized header Global Tax Year, display 4 consolidated engine-backed KPI cards (`Reportable Income THB` with Net Received sub-line, `WHT Tax Credit THB` with WHT USD sub-line, `Gross Dividends USD` with Remitted sub-line, and `Unremitted USD` with record count), render the desktop list inside an 8-column responsive stacked table (combining `Symbol` + `Country`, `Net / Gross USD`, `WHT USD + %`, `Remitted / Remaining USD`, `Reportable THB`, `.col-tablet-hide` `WHT Credit THB`, and `Actions`, with zero hardcoded pixel widths), render `.trade-cards` inside `.trade-table-section` on mobile (`<= 639px`) with `WHT%` and `WHT USD` combined in one card row, and provide keyboard-accessible expand buttons (`aria-expanded`) for records with `remittances.length > 0`. Records with zero remittances SHALL NOT show an expand control or expand an empty pane. When no dividend records exist, it SHALL render an empty state with an action to add a dividend.
 
-#### Scenario: Empty state shown when no dividend records exist
+#### Scenario: DividendTab renders 4 consolidated KPI cards and 8 responsive desktop columns
 
-- **WHEN** the dividend record list is empty
-- **THEN** `DividendTab` renders the empty-state prompt and an add-dividend button
+- **WHEN** `DividendTab` renders with dividend records
+- **THEN** `.kpi-grid` displays 4 KPI cards prioritizing THB filing figures first
+- **AND** `.trade-table` renders 8 stacked/responsive columns without inline `width` styles overflowing `768px` tablet widths
+- **AND** `.trade-cards` is nested inside `.trade-table-section`
 
-#### Scenario: Expanding a record reveals its remittance history
+#### Scenario: Expanding a record via keyboard or card button reveals its remittance history
 
-- **WHEN** the user expands a dividend record that has recorded remittances on desktop
-- **THEN** the remittance rows for that dividend are displayed with remittance date, USD amount, remittance FX rate, reportable THB, WHT credit THB, document link action, and delete action
-
-#### Scenario: Expanding a record on mobile reveals its remittance history
-
-- **WHEN** the user clicks the remittance history button inside a mobile dividend card (`.trade-card`) that has recorded remittances
-- **THEN** the remittance entries for that dividend are rendered inside the mobile card with remittance date, USD amount, remittance FX rate, reportable THB, WHT credit THB, document link action, and delete action
+- **WHEN** the user activates the expand button (`aria-expanded`) on a remitted dividend row on desktop or mobile
+- **THEN** the remittance rows/entries for that dividend become visible with remittance date, USD amount, FX rate, reportable THB, WHT credit THB, document link action, and delete action
 
 #### Scenario: Unremitted dividend rows do not expand
 
 - **WHEN** a dividend record has `remittances.length === 0`
-- **THEN** the desktop row does not render an expand chevron and clicking the row does not render `.remittance-history-row`
-- **AND** the mobile card does not render a remittance history toggle button
+- **THEN** no expand button is rendered and clicking the row does not render `.remittance-history-row`
 
 ### Requirement: DividendForm links to BUY symbols and applies country default WHT
 
-`DividendForm` SHALL let the user select a stock symbol from symbols present in `BUY` trades (`getAvailableSymbols`), select a country (`US`, `UK`, `SG`, `OTHER`), auto-fill the default WHT rate from `COUNTRY_WHT_INFO` (`US` 15%, `UK` 0%, `SG` 0%, `OTHER` 0%) while allowing overrides from 0 to 100%, and compute immutable THB snapshots (`grossAmountTHB`, `whtAmountTHB`, `netAmountTHB`) at `dividendFxRate`.
+`DividendForm` SHALL render inside `BaseDialog` using `react-hook-form` and `zodResolver` within a `<form>` element (supporting Enter-to-submit and localized field-level inline errors), read active language reactively from `useTranslation().i18n`, link to symbols present in `BUY` trades (`getAvailableSymbols`), select country (`US`, `UK`, `SG`, `OTHER`), auto-fill default WHT rate from `COUNTRY_WHT_INFO` while allowing 0–100% override, use empty placeholders with `inputMode="decimal"` rather than literal `0` defaults for numeric entry, and compute immutable THB snapshots (`grossAmountTHB`, `whtAmountTHB`, `netAmountTHB`) at `dividendFxRate`.
 
-#### Scenario: Selecting a country sets its default WHT rate and allows override
+#### Scenario: Invalid fields show localized inline field errors and Enter submits valid form
 
-- **WHEN** the user selects `US` in `DividendForm`
-- **THEN** `whtRate` defaults to `15`
-- **AND** the user can override it to `30` when no W-8BEN applies
-
-#### Scenario: Saving computes THB snapshots from dividend-date FX
-
-- **WHEN** a dividend of `grossAmountUSD: 100`, `whtRate: 15`, `dividendFxRate: 34` is saved
-- **THEN** `whtAmountUSD` is `15`, `netAmountUSD` is `85`, `grossAmountTHB` is `3400`, `whtAmountTHB` is `510`, and `netAmountTHB` is `2890`
+- **WHEN** `DividendForm` is submitted via keyboard `Enter` with missing or invalid inputs
+- **THEN** localized field-level inline errors appear without hardcoded English strings or broken `.form-error-banner` markup
+- **AND** when valid, pressing `Enter` saves the dividend record and closes the dialog
 
 ### Requirement: Remittance status reflects remaining balance and allows partial remittances
 
@@ -57,18 +48,12 @@ Each dividend record SHALL track `totalRemittedUSD` and `remainingToRemitUSD` so
 
 ### Requirement: Dividends with recorded remittances cannot be edited or deleted directly
 
-Attempting to edit or delete a dividend record that already has one or more remittances (`remittances.length > 0`) SHALL be blocked with an alert instructing the user to remove the remittances first. Deleting a remittance SHALL restore `remainingToRemitUSD` and allow editing or deleting the dividend once no remittances remain.
+Edit and delete buttons on dividend records with one or more remittances (`remittances.length > 0`) SHALL remain visible in a `disabled` state with an explanatory localized tooltip/title (`aria-disabled` / `disabled`) so users discover upfront that remittances must be deleted first, and attempting to edit or delete a remitted dividend via handler invocation SHALL still be blocked with an in-app toast notification.
 
-#### Scenario: Edit and delete are blocked while remittances exist
+#### Scenario: Remitted dividend displays disabled Edit and Delete controls with explanatory tooltip
 
-- **WHEN** the user clicks edit or delete on a dividend record with `remittances.length > 0`
-- **THEN** an alert is shown and the edit form or delete confirmation dialog does not open
-
-#### Scenario: Deleting the last remittance unblocks the dividend
-
-- **WHEN** all remittances on a dividend record are deleted
-- **THEN** `remainingToRemitUSD` returns to `netAmountUSD`
-- **AND** the dividend record can be edited or deleted
+- **WHEN** a dividend record has `remittances.length > 0`
+- **THEN** its Edit and Delete controls render disabled with an explanatory localized tooltip instead of disappearing silently
 
 ### Requirement: Cross-year dividend row and card totals match displayYear
 
@@ -98,3 +83,13 @@ Clicking the delete action on an unremitted dividend record in `DividendTab` (on
 - **WHEN** the user clicks delete on an unremitted dividend record in `Dashboard`
 - **THEN** exactly one `ConfirmDialog` is displayed
 - **AND** confirming that dialog dispatches the delete operation without opening a second confirmation dialog
+
+### Requirement: DividendRemitForm uses schema validation with today date default and accessible form submission
+
+`DividendRemitForm` SHALL render inside `BaseDialog` using `react-hook-form` and `zodResolver` within a `<form>` element, default `remitDate` to today's date (`YYYY-MM-DD`) with `max={today}`, use empty numeric placeholders with `inputMode="decimal"`, map validation failures through structured error keys/codes rather than Thai message substring checks, and preserve the `dividend-remit-submit-state` button disabled contract whenever `amountUSD <= 0`, `remitFxRate <= 0`, or `remitDate` is empty.
+
+#### Scenario: Opening DividendRemitForm defaults remitDate to today and supports Enter submission
+
+- **WHEN** `DividendRemitForm` opens for a dividend with remaining balance
+- **THEN** `remitDate` defaults to today (`max={today}`)
+- **AND** pressing `Enter` when valid submits the remittance and invokes `onRemit`

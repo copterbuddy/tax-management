@@ -6,6 +6,8 @@ import type { RealizedGainResult, RemittanceRecord } from '../types/trade';
 import { validateRemittance } from '../engine/fifoEngine';
 import { useTranslation } from 'react-i18next';
 import { BaseDialog } from './BaseDialog';
+import { TaxSplitBar } from './TaxSplitBar';
+import { computeRemittanceBreakdown } from '../engine/taxJourney';
 
 // ─── Form Schema ───────────────────────────────────────────────────────────
 
@@ -135,8 +137,23 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
     Number.isFinite(numAmount) && numAmount > 0 &&
     Number.isFinite(numFx) && numFx > 0,
   );
-  const gainPortionUSD = showPreview && selectedGain ? numAmount * selectedGain.gainPercent : 0;
-  const estimatedTaxable = showPreview ? gainPortionUSD * numFx : 0;
+  const remitDateValue = watch('remitDate');
+  const previewBreakdown =
+    showPreview && selectedGain
+      ? computeRemittanceBreakdown(
+          selectedGain,
+          { id: 'preview', sellTradeId: selectedGain.sellTradeId, amountUSD: numAmount, remitDate: remitDateValue, fxRateTHB: numFx },
+          1,
+          1,
+        )
+      : null;
+  const isCrossYear = Boolean(
+    selectedGain &&
+    /^\d{4}/.test(remitDateValue) &&
+    selectedGain.sellDate.slice(0, 4) !== remitDateValue.slice(0, 4),
+  );
+  const gainPortionUSD = previewBreakdown ? previewBreakdown.taxableGainUSD : 0;
+  const estimatedTaxable = previewBreakdown ? previewBreakdown.assessableIncomeTHB : 0;
 
   return (
     <BaseDialog
@@ -171,6 +188,15 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
             <span>{t('remittance:remitFormGain')}: ${selectedGain.gainUSD.toFixed(2)} ({(selectedGain.gainPercent * 100).toFixed(1)}%)</span>
             <span>{t('remittance:remitFormRemaining')}: ${selectedGain.remainingProceedsUSD.toFixed(2)}</span>
           </div>
+        )}
+
+        {isCrossYear && selectedGain && (
+          <p className="remit-note remit-cross-year-note">
+            {t('remittance:remitFormCrossYearNote', {
+              sellYear: selectedGain.sellDate.slice(0, 4),
+              remitYear: remitDateValue.slice(0, 4),
+            })}
+          </p>
         )}
 
         <div className="form-row">
@@ -264,6 +290,17 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
                 <span className="trade-live-summary-value mono">฿{estimatedTaxable.toFixed(2)}</span>
               </div>
             </div>
+            {previewBreakdown && (
+              <TaxSplitBar
+                outcome={previewBreakdown.outcome}
+                taxableShareRatio={previewBreakdown.taxableShareRatio}
+                assessableTHB={previewBreakdown.assessableIncomeTHB}
+                principalTHB={previewBreakdown.taxFreePrincipalTHB}
+              />
+            )}
+            {previewBreakdown?.outcome === 'loss' && (
+              <p className="remit-note remit-loss-note">{t('remittance:remitFormLossNote')}</p>
+            )}
             <p className="remit-note">{t('remittance:remitFormPreviewNote')}</p>
           </div>
         )}

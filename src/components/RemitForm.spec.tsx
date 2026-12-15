@@ -190,3 +190,38 @@ describe('RemitForm ergonomics and BaseDialog', () => {
     expect(container.querySelector('.remit-breakdown')).toBeNull();
   });
 });
+// ─── Tax visualization (Concept C) ──────────────────────────────────────────
+
+function fillPreview(amount: string, fx: string) {
+  fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: amount } });
+  fireEvent.change(screen.getByLabelText(/FX Rate/i), { target: { value: fx } });
+}
+
+describe('RemitForm — live tax split preview', () => {
+  it('renders a TaxSplitBar inside .remit-preview next to the summary', () => {
+    const { container } = renderForm({ initialSellTradeId: 'sell_allw' });
+    fillPreview('100', '32');
+    const preview = container.querySelector('.remit-preview') as HTMLElement;
+    expect(preview.querySelector('.trade-live-summary')).not.toBeNull();
+    expect(preview.querySelector('.tax-split')).not.toBeNull();
+  });
+
+  it('clamps a loss sale to ฿0.00 and explains §40(4)(g)', () => {
+    const lossy = makeGain({ sellTradeId: 'sell_loss', symbol: 'LOSS', gainUSD: -20, gainPercent: -0.1, remainingProceedsUSD: 200 });
+    const { container } = renderForm({ gains: [lossy], initialSellTradeId: 'sell_loss' });
+    fillPreview('100', '32');
+    const total = container.querySelector('.trade-live-summary-item.is-total .trade-live-summary-value') as HTMLElement;
+    expect(total.textContent).toBe('฿0.00');
+    expect(container.querySelector('.remit-preview')!.textContent).toMatch(/40\(4\)\(g\)/);
+  });
+
+  it('shows a cross-year notice only when the sale year differs from the remit date year', () => {
+    const old = makeGain({ sellTradeId: 'sell_old', sellDate: '2025-12-20', remainingProceedsUSD: 200 });
+    const { container } = renderForm({ gains: [old], initialSellTradeId: 'sell_old' });
+    fillPreview('100', '32');
+    fireEvent.change(container.querySelector('#remit-date') as HTMLInputElement, { target: { value: '2026-01-05' } });
+    expect(container.querySelector('.remit-cross-year-note')).not.toBeNull();
+    fireEvent.change(container.querySelector('#remit-date') as HTMLInputElement, { target: { value: '2025-12-28' } });
+    expect(container.querySelector('.remit-cross-year-note')).toBeNull();
+  });
+});

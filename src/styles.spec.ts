@@ -78,3 +78,44 @@ describe('Phase 6 responsive tiers, touch ergonomics & GAS iframe contract', () 
     expect(css).toMatch(/\.tooltip-align-center\b/);
   });
 });
+
+describe('TradeTable remittance progress removal', () => {
+  it('removes unused remittance progress bar and optional-remitted CSS selectors while preserving .col-tablet-hide', () => {
+    expect(css).not.toMatch(/\.remit-progress-wrap\b/);
+    expect(css).not.toMatch(/\.remit-progress\b/);
+    expect(css).not.toMatch(/\.remit-bar\b/);
+    expect(css).not.toMatch(/\.remit-text\b/);
+    expect(css).not.toMatch(/\.col-optional\b/);
+    expect(css).not.toMatch(/\.col-remitted\b/);
+    expect(css).toMatch(/\.col-tablet-hide\b/);
+  });
+});
+
+describe('Remittance tax visualization styles', () => {
+  it('defines --chart-* tokens in :root and [data-theme="dark"]', () => {
+    const root = css.match(/:root\s*\{([\s\S]*?)\n\}/);
+    const dark = css.match(/\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/);
+    expect(root![1]).toMatch(/--chart-principal:/);
+    expect(root![1]).toMatch(/--chart-assessable:/);
+    expect(dark![1]).toMatch(/--chart-principal:/);
+    expect(dark![1]).toMatch(/--chart-assessable:/);
+  });
+
+  it('keeps a 4px floor on the thin gain slice and defines loss/unapplied variants', () => {
+    const gain = css.match(/\.tax-split-gain\s*\{([^}]*)\}/);
+    expect(gain).not.toBeNull();
+    expect(gain![1]).toMatch(/min-width:\s*4px/);
+    expect(css).toMatch(/\.tax-split-track--loss\b/);
+    expect(css).toMatch(/\.tax-split-track--unapplied\b/);
+  });
+
+  it('covers the new panels in compact density', () => {
+    expect(css).toMatch(/\[data-density="compact"\][^{]*\.proceeds-journey\b/);
+    expect(css).toMatch(/\[data-density="compact"\][^{]*\.monthly-remit-chart\b/);
+    expect(css).toMatch(/\[data-density="compact"\][^{]*\.remit-trace-pane\b/);
+  });
+
+  it('respects reduced motion for the new bars', () => {
+    expect(css).toMatch(/prefers-reduced-motion[\s\S]*\.tax-split/);
+  });
+});

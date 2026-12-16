@@ -10,6 +10,12 @@ import type { ProviderType, CountryCode, CountryWhtInfo } from './types/trade';
 // the user rounded to cents must be enterable, and float noise must not reject it.
 export const MONEY_TOLERANCE_USD = 0.005;
 
+// Sub-nanoshare tolerance to absorb IEEE 754 drift in fractional share FIFO sums.
+export const QTY_EPSILON = 1e-9;
+
+// 1-ULP safety margin for IEEE 754 binary float addition/subtraction boundaries.
+export const FLOAT_EPS = 1e-9;
+
 export const STORAGE_KEYS = {
   TRADES: 'tax_tracker_trades',
   GAINS: 'tax_tracker_gains',

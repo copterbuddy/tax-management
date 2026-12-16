@@ -1,4 +1,42 @@
-import { defineConfig } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium, defineConfig } from '@playwright/test';
+
+function resolveChromiumExecutable(): string | undefined {
+  const defaultPath = chromium.executablePath();
+  if (fs.existsSync(defaultPath)) return undefined;
+
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    '/opt/ms-playwright',
+    path.join(process.env.HOME ?? '', '.cache', 'ms-playwright'),
+  ].filter((p): p is string => Boolean(p));
+
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    const entries = fs.readdirSync(root).sort().reverse();
+    for (const entry of entries) {
+      const headlessShell = path.join(
+        root,
+        entry,
+        'chrome-headless-shell-linux64',
+        'chrome-headless-shell',
+      );
+      if (entry.startsWith('chromium_headless_shell-') && fs.existsSync(headlessShell)) {
+        return headlessShell;
+      }
+      const fullChrome = path.join(root, entry, 'chrome-linux64', 'chrome');
+      if (entry.startsWith('chromium-') && fs.existsSync(fullChrome)) {
+        return fullChrome;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+const fallbackExecutable = resolveChromiumExecutable();
+const launchOptions = fallbackExecutable ? { executablePath: fallbackExecutable } : undefined;
 
 export default defineConfig({
   testDir: './e2e',
@@ -9,6 +47,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'on-first-retry',
+    ...(launchOptions ? { launchOptions } : {}),
   },
   projects: [
     {

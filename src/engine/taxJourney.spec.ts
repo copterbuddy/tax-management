@@ -205,3 +205,78 @@ describe('simulateOffshoreGainTHB', () => {
     expect(simulateOffshoreGainTHB(400, Number.NaN)).toBeNull();
   });
 });
+
+// ─── Edge cases & conservation guards (Task 1.3) ─────────────────────────────
+
+describe('taxJourney edge cases and conservation guards', () => {
+  it('clamps taxFreePrincipalTHB >= 0 when gainPercent > 1', () => {
+    const r = remit('r_gt1', 's_gt1', 100, '2026-03-10', 35);
+    const g = gain({ sellTradeId: 's_gt1', sellDate: '2026-02-01', sellRevenueUSD: 100, buyCostBasisUSD: -49, gainUSD: 149, gainPercent: 1.49 }, [r]);
+    const b = computeRemittanceBreakdown(g, r, 1, 1);
+    expect(b.taxableGainUSD).toBe(100);
+    expect(b.taxFreePrincipalUSD).toBe(0);
+    expect(b.taxFreePrincipalTHB).toBe(0);
+    expect(b.assessableIncomeTHB).toBe(3500);
+  });
+
+  it('excludes breakeven sales (gainUSD === 0) from loss revenue and remaining loss buckets', () => {
+    const breakeven = gain({
+      sellTradeId: 's_be',
+      sellDate: '2026-03-01',
+      sellRevenueUSD: 1000,
+      buyCostBasisUSD: 1000,
+      gainUSD: 0,
+      gainPercent: 0,
+    });
+    const j = computeTaxYearJourney([breakeven], 2026);
+    expect(j.saleYearRevenueUSD).toBe(1000);
+    expect(j.saleYearProfitableRevenueUSD).toBe(0);
+    expect(j.saleYearLossRevenueUSD).toBe(0);
+    expect(j.cohortRemainingGainSalesUSD).toBe(0);
+    expect(j.cohortRemainingLossSalesUSD).toBe(0);
+    expect(j.poolTotalUSD).toBe(j.fateTotalUSD);
+  });
+
+  it('conserves Stage 1/2 USD and avoids false overflow when fees exceed sell notional (sellRevenueUSD < 0)', () => {
+    const negRev = gain({
+      sellTradeId: 's_neg',
+      sellDate: '2026-04-01',
+      sellRevenueUSD: -0.5,
+      buyCostBasisUSD: 1,
+      gainUSD: -1.5,
+      gainPercent: 0,
+    });
+    const j = computeTaxYearJourney([negRev], 2026);
+    expect(j.hasUnclampedOverflow).toBe(false);
+    expect(j.poolTotalUSD).toBeCloseTo(j.fateTotalUSD, 6);
+  });
+
+  it('guards negative and NaN reinvestedUSD via reinvestedUSDOf', () => {
+    const badReinvested = gain({
+      sellTradeId: 's_bad_re',
+      sellDate: '2026-04-01',
+      sellRevenueUSD: 500,
+      reinvestedUSD: -50,
+    });
+    const nanReinvested = gain({
+      sellTradeId: 's_nan_re',
+      sellDate: '2026-04-01',
+      sellRevenueUSD: 500,
+      reinvestedUSD: Number.NaN,
+    });
+    const r = remit('r_re', 's_bad_re', 100, '2026-04-02', 35);
+    expect(computeRemittanceBreakdown({ ...badReinvested, remittances: [r] }, r, 1, 1).reinvestedUSD).toBe(0);
+    const j = computeTaxYearJourney([badReinvested, nanReinvested], 2026);
+    expect(j.cohortReinvestedUSD).toBe(0);
+    expect(Number.isFinite(j.fateTotalUSD)).toBe(true);
+  });
+
+  it('keeps Stage 3 assessableGainTHB consistent even when a remittance has an out-of-range month string', () => {
+    const r = remit('r_bad_m', 's_m', 500, '2026-13-01', 35);
+    const g = gain({ sellTradeId: 's_m', sellDate: '2026-01-10', sellRevenueUSD: 1000, buyCostBasisUSD: 980, gainUSD: 20, gainPercent: 0.02 }, [r]);
+    const j = computeTaxYearJourney([g], 2026);
+    expect(j.assessableGainUSD).toBeCloseTo(10, 6);
+    expect(j.assessableGainTHB).toBeCloseTo(350, 6);
+    expect(j.totalRemittedTHB).toBeCloseTo(17500, 6);
+  });
+});

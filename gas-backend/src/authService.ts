@@ -156,10 +156,12 @@ export class AuthService {
   }
 
   private getPasswordResetMode(): PasswordResetMode {
-    const raw = (this.config.getProperty('PASSWORD_RESET_MODE') ?? 'DIRECT')
+    const raw = (this.config.getProperty('PASSWORD_RESET_MODE') ?? 'DISABLED')
       .trim()
       .toUpperCase();
-    return raw === 'EMAIL_OTP' ? 'EMAIL_OTP' : 'DIRECT';
+    if (raw === 'DIRECT') return 'DIRECT';
+    if (raw === 'EMAIL_OTP') return 'EMAIL_OTP';
+    return 'DISABLED';
   }
 
   private readUsers(): UserRecord[] {
@@ -172,8 +174,25 @@ export class AuthService {
       .map(row => deserializeSessionRow(row));
   }
 
+  private isSessionActive(session: SessionRecord, nowMs: number): boolean {
+    if (session.revoked) return false;
+    const exp = Date.parse(session.expiresAt);
+    return Number.isFinite(exp) && exp > nowMs;
+  }
+
   private createSessionForUser(user: AuthUser): AuthSessionResponse {
     const nowMs = this.now();
+    const existing = this.readSessions();
+    const staleKeys: string[] = [];
+    const survivingRows: unknown[][] = [];
+    for (const s of existing) {
+      if (this.isSessionActive(s, nowMs)) {
+        survivingRows.push(serializeSessionRow(s));
+      } else {
+        staleKeys.push(this.cacheKey(s.tokenHash));
+      }
+    }
+
     const createdAt = new Date(nowMs).toISOString();
     const expiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
     const token = generateSessionToken(this.crypto);
@@ -187,7 +206,13 @@ export class AuthService {
       createdAt,
     };
 
-    this.store.appendRows(SHEET_NAMES.SESSIONS, [serializeSessionRow(sessionRecord)]);
+    if (staleKeys.length > 0) {
+      survivingRows.push(serializeSessionRow(sessionRecord));
+      this.store.replaceAllRows(SHEET_NAMES.SESSIONS, survivingRows);
+      this.cache.removeAll(staleKeys);
+    } else {
+      this.store.appendRows(SHEET_NAMES.SESSIONS, [serializeSessionRow(sessionRecord)]);
+    }
 
     const cached: CachedSession = { user, expiresAt };
     this.cache.put(
@@ -200,25 +225,23 @@ export class AuthService {
   }
 
   private revokeUserSessions(userId: string, keepTokenHash?: string): void {
+    const nowMs = this.now();
     const sessions = this.readSessions();
     const keysToEvict: string[] = [];
-    let modified = false;
+    const survivingRows: unknown[][] = [];
 
-    const updatedRows = sessions.map(session => {
-      if (
-        session.userId === userId &&
-        !session.revoked &&
-        session.tokenHash !== keepTokenHash
-      ) {
-        modified = true;
+    for (const session of sessions) {
+      const revokedTarget =
+        session.userId === userId && session.tokenHash !== keepTokenHash;
+      if (!revokedTarget && this.isSessionActive(session, nowMs)) {
+        survivingRows.push(serializeSessionRow(session));
+      } else {
         keysToEvict.push(this.cacheKey(session.tokenHash));
-        return serializeSessionRow({ ...session, revoked: true });
       }
-      return serializeSessionRow(session);
-    });
+    }
 
-    if (modified) {
-      this.store.replaceAllRows(SHEET_NAMES.SESSIONS, updatedRows);
+    if (survivingRows.length !== sessions.length) {
+      this.store.replaceAllRows(SHEET_NAMES.SESSIONS, survivingRows);
       this.cache.removeAll(keysToEvict);
     }
   }
@@ -234,55 +257,36 @@ export class AuthService {
 
     const tokenHash = hashToken(this.crypto, token.trim());
     const key = this.cacheKey(tokenHash);
-    const nowMs = this.now();
 
-    // 1. Fast path: CacheService lookup
-    const cachedRaw = this.cache.get(key);
-    if (cachedRaw) {
-      try {
-        const cached = JSON.parse(cachedRaw) as CachedSession;
-        const expiresAtMs = Date.parse(cached.expiresAt);
-        if (Number.isFinite(expiresAtMs) && expiresAtMs > nowMs && cached.user?.userId) {
-          return {
-            userId: cached.user.userId,
-            user: cached.user,
-            tokenHash,
-          };
-        }
-      } catch {
-        // Malformed cache entry — fall through to sheet lookup
+    return this.lock.withLock(() => {
+      const nowMs = this.now();
+      const sessions = this.readSessions();
+      const session = sessions.find(s => s.tokenHash === tokenHash);
+      if (!session || !this.isSessionActive(session, nowMs)) {
+        this.cache.remove(key);
+        throw new ApiError('UNAUTHORIZED', 'Invalid, revoked, or expired session');
       }
-      this.cache.remove(key);
-    }
 
-    // 2. Authoritative sheet lookup
-    const sessions = this.readSessions();
-    const session = sessions.find(s => s.tokenHash === tokenHash);
-    if (!session || session.revoked) {
-      throw new ApiError('UNAUTHORIZED', 'Invalid or revoked session');
-    }
+      const users = this.readUsers();
+      const userRecord = users.find(u => u.userId === session.userId);
+      if (!userRecord || userRecord.status !== 'ACTIVE') {
+        this.cache.remove(key);
+        throw new ApiError('UNAUTHORIZED', 'Account is inactive or unavailable');
+      }
 
-    const expiresAtMs = Date.parse(session.expiresAt);
-    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) {
-      throw new ApiError('UNAUTHORIZED', 'Session has expired');
-    }
+      const user = toAuthUser(userRecord);
+      const expiresAtMs = Date.parse(session.expiresAt);
+      const remainingSec = Math.max(1, Math.floor((expiresAtMs - nowMs) / 1000));
+      const ttl = Math.min(SESSION_CACHE_TTL_SECONDS, remainingSec);
+      const cached: CachedSession = { user, expiresAt: session.expiresAt };
+      this.cache.put(key, JSON.stringify(cached), ttl);
 
-    const users = this.readUsers();
-    const userRecord = users.find(u => u.userId === session.userId);
-    if (!userRecord || userRecord.status !== 'ACTIVE') {
-      throw new ApiError('UNAUTHORIZED', 'Account is inactive or unavailable');
-    }
-
-    const user = toAuthUser(userRecord);
-    const remainingSec = Math.max(1, Math.floor((expiresAtMs - nowMs) / 1000));
-    const ttl = Math.min(SESSION_CACHE_TTL_SECONDS, remainingSec);
-    this.cache.put(key, JSON.stringify({ user, expiresAt: session.expiresAt }), ttl);
-
-    return {
-      userId: user.userId,
-      user,
-      tokenHash,
-    };
+      return {
+        userId: user.userId,
+        user,
+        tokenHash,
+      };
+    });
   }
 
   /**
@@ -295,6 +299,14 @@ export class AuthService {
     const password = validatePassword(body.password, 'password');
     const displayName = validateDisplayName(body.displayName);
 
+    // Derive PBKDF2 hash outside ScriptLock so other users are not serialized during CPU work
+    const { hash, salt } = hashPassword(
+      this.crypto,
+      password,
+      undefined,
+      this.pbkdf2Iterations,
+    );
+
     return this.lock.withLock(() => {
       const users = this.readUsers();
       if (users.some(u => u.email === email)) {
@@ -304,13 +316,6 @@ export class AuthService {
       }
 
       const nowIso = new Date(this.now()).toISOString();
-      const { hash, salt } = hashPassword(
-        this.crypto,
-        password,
-        undefined,
-        this.pbkdf2Iterations,
-      );
-
       const record: UserRecord = {
         userId: this.crypto.randomUuid(),
         email,
@@ -346,27 +351,31 @@ export class AuthService {
     const email = body.email.trim().toLowerCase();
     const password = body.password;
 
-    return this.lock.withLock(() => {
-      const users = this.readUsers();
-      const user = users.find(u => u.email === email);
-
+    const snapshotUser = this.lock.withLock(() => {
+      const user = this.readUsers().find(u => u.email === email);
       if (!user || user.status !== 'ACTIVE') {
         throw new ApiError('UNAUTHORIZED', 'Invalid email or password');
       }
+      return user;
+    });
 
-      const valid = verifyPassword(
-        this.crypto,
-        password,
-        user.passwordSalt,
-        user.passwordHash,
-        this.pbkdf2Iterations,
-      );
+    const valid = verifyPassword(
+      this.crypto,
+      password,
+      snapshotUser.passwordSalt,
+      snapshotUser.passwordHash,
+      this.pbkdf2Iterations,
+    );
+    if (!valid) {
+      throw new ApiError('UNAUTHORIZED', 'Invalid email or password');
+    }
 
-      if (!valid) {
+    return this.lock.withLock(() => {
+      const freshUser = this.readUsers().find(u => u.userId === snapshotUser.userId);
+      if (!freshUser || freshUser.status !== 'ACTIVE') {
         throw new ApiError('UNAUTHORIZED', 'Invalid email or password');
       }
-
-      return this.createSessionForUser(toAuthUser(user));
+      return this.createSessionForUser(toAuthUser(freshUser));
     });
   }
 
@@ -383,15 +392,22 @@ export class AuthService {
    */
   logout(ctx: AuthContext): AuthLogoutResponse {
     this.lock.withLock(() => {
+      const nowMs = this.now();
       const sessions = this.readSessions();
-      const idx = sessions.findIndex(
-        s => s.tokenHash === ctx.tokenHash && s.userId === ctx.userId,
-      );
-      if (idx !== -1 && !sessions[idx].revoked) {
-        const updated: SessionRecord = { ...sessions[idx], revoked: true };
-        this.store.updateRowAt(SHEET_NAMES.SESSIONS, idx, serializeSessionRow(updated));
+      const keysToEvict = [this.cacheKey(ctx.tokenHash)];
+      const survivingRows: unknown[][] = [];
+      for (const s of sessions) {
+        const isCurrent = s.tokenHash === ctx.tokenHash && s.userId === ctx.userId;
+        if (!isCurrent && this.isSessionActive(s, nowMs)) {
+          survivingRows.push(serializeSessionRow(s));
+        } else {
+          keysToEvict.push(this.cacheKey(s.tokenHash));
+        }
       }
-      this.cache.remove(this.cacheKey(ctx.tokenHash));
+      if (survivingRows.length !== sessions.length) {
+        this.store.replaceAllRows(SHEET_NAMES.SESSIONS, survivingRows);
+      }
+      this.cache.removeAll(keysToEvict);
     });
     return { loggedOut: true };
   }
@@ -410,33 +426,40 @@ export class AuthService {
     const newPassword = validatePassword(body.newPassword, 'newPassword');
     const currentPassword = body.currentPassword;
 
+    const snapshotUser = this.lock.withLock(() => {
+      const user = this.readUsers().find(u => u.userId === ctx.userId);
+      if (!user || user.status !== 'ACTIVE') {
+        throw new ApiError('UNAUTHORIZED', 'Account is inactive or unavailable');
+      }
+      return user;
+    });
+
+    const matches = verifyPassword(
+      this.crypto,
+      currentPassword,
+      snapshotUser.passwordSalt,
+      snapshotUser.passwordHash,
+      this.pbkdf2Iterations,
+    );
+    if (!matches) {
+      throw new ApiError('UNAUTHORIZED', 'Current password is incorrect');
+    }
+
+    const { hash, salt } = hashPassword(
+      this.crypto,
+      newPassword,
+      undefined,
+      this.pbkdf2Iterations,
+    );
+
     this.lock.withLock(() => {
       const users = this.readUsers();
       const idx = users.findIndex(u => u.userId === ctx.userId);
       if (idx === -1 || users[idx].status !== 'ACTIVE') {
         throw new ApiError('UNAUTHORIZED', 'Account is inactive or unavailable');
       }
-
-      const user = users[idx];
-      const matches = verifyPassword(
-        this.crypto,
-        currentPassword,
-        user.passwordSalt,
-        user.passwordHash,
-        this.pbkdf2Iterations,
-      );
-      if (!matches) {
-        throw new ApiError('UNAUTHORIZED', 'Current password is incorrect');
-      }
-
-      const { hash, salt } = hashPassword(
-        this.crypto,
-        newPassword,
-        undefined,
-        this.pbkdf2Iterations,
-      );
       const updatedUser: UserRecord = {
-        ...user,
+        ...users[idx],
         passwordHash: hash,
         passwordSalt: salt,
         updatedAt: new Date(this.now()).toISOString(),
@@ -461,6 +484,9 @@ export class AuthService {
       body.verificationCode === undefined ? undefined : String(body.verificationCode);
 
     const mode = this.getPasswordResetMode();
+    if (mode === 'DISABLED') {
+      throw new ApiError('FORBIDDEN', 'Password reset is disabled');
+    }
     if (mode === 'EMAIL_OTP') {
       if (!verificationCode || !verificationCode.trim()) {
         throw new ApiError('VALIDATION_ERROR', 'Verification code is required', {
@@ -472,29 +498,39 @@ export class AuthService {
       }
     }
 
-    this.lock.withLock(() => {
-      const users = this.readUsers();
-      const idx = users.findIndex(u => u.email === email);
-      if (idx === -1) {
+    const targetUser = this.lock.withLock(() => {
+      const user = this.readUsers().find(u => u.email === email);
+      if (!user) {
         throw new ApiError('NOT_FOUND', 'No account found for this email');
       }
+      if (user.status !== 'ACTIVE') {
+        throw new ApiError('UNAUTHORIZED', 'Account is inactive or unavailable');
+      }
+      return user;
+    });
 
-      const user = users[idx];
-      const { hash, salt } = hashPassword(
-        this.crypto,
-        newPassword,
-        undefined,
-        this.pbkdf2Iterations,
-      );
+    const { hash, salt } = hashPassword(
+      this.crypto,
+      newPassword,
+      undefined,
+      this.pbkdf2Iterations,
+    );
+
+    this.lock.withLock(() => {
+      const users = this.readUsers();
+      const idx = users.findIndex(u => u.userId === targetUser.userId);
+      if (idx === -1 || users[idx].status !== 'ACTIVE') {
+        throw new ApiError('UNAUTHORIZED', 'Account is inactive or unavailable');
+      }
       const updatedUser: UserRecord = {
-        ...user,
+        ...users[idx],
         passwordHash: hash,
         passwordSalt: salt,
         updatedAt: new Date(this.now()).toISOString(),
       };
 
       this.store.updateRowAt(SHEET_NAMES.USERS, idx, serializeUserRow(updatedUser));
-      this.revokeUserSessions(user.userId);
+      this.revokeUserSessions(targetUser.userId);
     });
 
     return { reset: true };

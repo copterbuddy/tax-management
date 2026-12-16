@@ -128,6 +128,22 @@ export class GasSheetStore implements SheetStore {
     return sheet;
   }
 
+  private assertHeadersAligned(sheet: GasSheet, sheetName: SheetName): void {
+    if (typeof sheet.getRange !== 'function') return;
+    if (sheet.getLastRow() < 1) return;
+    const expected = SHEET_SCHEMAS[sheetName].headers;
+    const actual = sheet.getRange(1, 1, 1, expected.length).getValues()[0] ?? [];
+    for (let i = 0; i < expected.length; i++) {
+      const col = String(actual[i] ?? '').trim();
+      if (col !== expected[i]) {
+        throw new ApiError(
+          'INTERNAL_ERROR',
+          `Header mismatch in sheet "${sheetName}" column ${i + 1}: expected "${expected[i]}", got "${col}"`,
+        );
+      }
+    }
+  }
+
   private applyPlainTextFormat(
     sheet: GasSheet,
     sheetName: SheetName,
@@ -169,6 +185,8 @@ export class GasSheetStore implements SheetStore {
           .getRange(1, 1, 1, schema.headers.length)
           .setValues([[...schema.headers]]);
         sheet.setFrozenRows(1);
+      } else {
+        this.assertHeadersAligned(sheet, schema.name);
       }
 
       // Apply Plain Text ('@') formatting to date & ID columns from row 2 downwards
@@ -184,15 +202,20 @@ export class GasSheetStore implements SheetStore {
 
   readAllRows(sheetName: SheetName): unknown[][] {
     const sheet = this.getSheet(sheetName);
+    this.assertHeadersAligned(sheet, sheetName);
     const lastRow = sheet.getLastRow();
     if (lastRow <= 1) return [];
     const colCount = SHEET_SCHEMAS[sheetName].headers.length;
-    return sheet.getRange(2, 1, lastRow - 1, colCount).getValues();
+    return sheet
+      .getRange(2, 1, lastRow - 1, colCount)
+      .getValues()
+      .filter(row => row.some(cell => cell !== '' && cell !== null && cell !== undefined));
   }
 
   appendRows(sheetName: SheetName, rows: unknown[][]): void {
     if (rows.length === 0) return;
     const sheet = this.getSheet(sheetName);
+    this.assertHeadersAligned(sheet, sheetName);
     const colCount = SHEET_SCHEMAS[sheetName].headers.length;
     const startRow = Math.max(sheet.getLastRow() + 1, 2);
     // Format as Plain Text BEFORE setValues so YYYY-MM-DD strings are never coerced to Date
@@ -205,6 +228,7 @@ export class GasSheetStore implements SheetStore {
       throw new ApiError('INTERNAL_ERROR', `Invalid row index: ${dataRowIndex}`);
     }
     const sheet = this.getSheet(sheetName);
+    this.assertHeadersAligned(sheet, sheetName);
     const colCount = SHEET_SCHEMAS[sheetName].headers.length;
     const sheetRow = dataRowIndex + 2;
     this.applyPlainTextFormat(sheet, sheetName, sheetRow, 1);
@@ -214,25 +238,36 @@ export class GasSheetStore implements SheetStore {
   deleteRowIndices(sheetName: SheetName, dataRowIndices: number[]): void {
     if (dataRowIndices.length === 0) return;
     const sheet = this.getSheet(sheetName);
+    this.assertHeadersAligned(sheet, sheetName);
+    const colCount = SHEET_SCHEMAS[sheetName].headers.length;
     const sortedDesc = [...new Set(dataRowIndices)].sort((a, b) => b - a);
     for (const idx of sortedDesc) {
       if (idx >= 0) {
-        sheet.deleteRow(idx + 2);
+        const sheetRow = idx + 2;
+        if (sheet.getMaxRows() <= 2) {
+          sheet.getRange(sheetRow, 1, 1, colCount).clearContent();
+        } else {
+          sheet.deleteRow(sheetRow);
+        }
       }
     }
   }
 
   replaceAllRows(sheetName: SheetName, rows: unknown[][]): void {
     const sheet = this.getSheet(sheetName);
+    this.assertHeadersAligned(sheet, sheetName);
     const colCount = SHEET_SCHEMAS[sheetName].headers.length;
     const existingLastRow = sheet.getLastRow();
 
-    if (existingLastRow > 1) {
-      sheet.getRange(2, 1, existingLastRow - 1, colCount).clearContent();
-    }
     if (rows.length > 0) {
       this.applyPlainTextFormat(sheet, sheetName, 2, rows.length);
       sheet.getRange(2, 1, rows.length, colCount).setValues(rows);
+    }
+    const existingDataRows = Math.max(0, existingLastRow - 1);
+    if (existingDataRows > rows.length) {
+      sheet
+        .getRange(2 + rows.length, 1, existingDataRows - rows.length, colCount)
+        .clearContent();
     }
   }
 }

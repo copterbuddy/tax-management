@@ -215,4 +215,75 @@ describe('schema definitions and serializers', () => {
       lock,
     });
   });
+
+  it('includes all 7 user text columns in plainTextColumns (Task 9.1)', () => {
+    // trades.notes (15)
+    expect(SHEET_SCHEMAS.trades.plainTextColumns).toContain(15);
+    // remittances.notes (7), doc_ref (8)
+    expect(SHEET_SCHEMAS.remittances.plainTextColumns).toContain(7);
+    expect(SHEET_SCHEMAS.remittances.plainTextColumns).toContain(8);
+    // sale_metadata.note (4)
+    expect(SHEET_SCHEMAS.sale_metadata.plainTextColumns).toContain(4);
+    // dividends.notes (11)
+    expect(SHEET_SCHEMAS.dividends.plainTextColumns).toContain(11);
+    // dividend_remits.notes (7), doc_ref (8)
+    expect(SHEET_SCHEMAS.dividend_remits.plainTextColumns).toContain(7);
+    expect(SHEET_SCHEMAS.dividend_remits.plainTextColumns).toContain(8);
+  });
+
+  it('escapes and round-trips leading =, +, -, @ formula prefixes in text fields (Task 9.1)', () => {
+    const payloads = [
+      '=TEXTJOIN(",",TRUE,A1:A5)',
+      '+SUM(1,2)',
+      '-100+20',
+      '@IMPORTXML("https://evil.test","//a")',
+      "'=already-quoted",
+    ];
+    for (const notes of payloads) {
+      const row = serializeTradeRow(
+        'u-1',
+        {
+          id: 't-fx',
+          date: '2026-01-10',
+          symbol: 'AAPL',
+          type: 'BUY',
+          provider: 'Dime',
+          quantity: 1,
+          priceUSD: 100,
+          commissionUSD: 0,
+          exchangeFeeUSD: 0,
+          tafFeeUSD: 0,
+          commissionRebateUSD: 0,
+          vatUSD: 0,
+          notes,
+        },
+        '2026-01-10T00:00:00.000Z',
+      );
+      expect(typeof row[14]).toBe('string');
+      expect(['=', '+', '-', '@'].includes(String(row[14])[0])).toBe(false);
+      expect(deserializeTradeRow(row).trade.notes).toBe(notes);
+    }
+
+    const rRow = serializeRemittanceRow(
+      'u-1',
+      {
+        id: 'r-fx',
+        sellTradeId: 't-1',
+        amountUSD: 50,
+        remitDate: '2026-02-01',
+        fxRateTHB: 35,
+        notes: '=HYPERLINK("https://evil.test")',
+        docRef: 'https://example.com/slip',
+      },
+      '2026-02-01T00:00:00.000Z',
+    );
+    expect(String(rRow[6])[0]).toBe("'");
+    expect(deserializeRemittanceRow(rRow).remittance.notes).toBe('=HYPERLINK("https://evil.test")');
+  });
+
+  it('throws an explicit error on corrupt year_locks.figures_json (Task 9.1)', () => {
+    expect(() =>
+      deserializeYearLockRow(['u-1', 2026, '2026-03-01T00:00:00.000Z', '{not-valid-json']),
+    ).toThrow(/figures_json|corrupt/i);
+  });
 });

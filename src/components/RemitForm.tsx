@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -8,18 +8,21 @@ import { useTranslation } from 'react-i18next';
 import { BaseDialog } from './BaseDialog';
 import { TaxSplitBar } from './TaxSplitBar';
 import { computeRemittanceBreakdown } from '../engine/taxJourney';
+import { formatUsd } from '../utils/format';
+import { getLocalTodayIsoDate, isValidCalendarDate } from '../utils/date';
+import { isFxOutsideTypicalRange } from '../validation/schemas';
+import { VALIDATION } from '../constants';
 
 // ─── Form Schema ───────────────────────────────────────────────────────────
 
-const remitFormSchema = z.object({
-  sellTradeId: z.string().min(1, 'Please select a sell trade'),
-  amountUSD: z.number().positive('Amount must be positive'),
-  remitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date is required'),
-  fxRateTHB: z.number().positive('FX rate must be positive'),
-  notes: z.string().optional(),
-});
+type RemitFormData = {
+  sellTradeId: string;
+  amountUSD: number;
+  remitDate: string;
+  fxRateTHB: number;
+  notes?: string;
+};
 
-type RemitFormData = z.infer<typeof remitFormSchema>;
 
 const EMPTY_NUMERIC = '' as unknown as number;
 
@@ -44,8 +47,43 @@ function generateId(): string {
 export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onCancel }: RemitFormProps) {
   const { t } = useTranslation();
   const isEdit = !!remittance;
+  const today = useMemo(() => getLocalTodayIsoDate(), []);
   const [draftId] = useState(() => generateId());
   const submittedRef = useRef(false);
+
+  const gainsRef = useRef(gains);
+  gainsRef.current = gains;
+
+  const remitFormSchema = useMemo(
+    () =>
+      z
+        .object({
+          sellTradeId: z.string().min(1, t('remittance:remitTradeRequired')),
+          amountUSD: z
+            .number({ message: t('remittance:remitAmountPositive') })
+            .positive(t('remittance:remitAmountPositive')),
+          remitDate: z
+            .string()
+            .refine(v => isValidCalendarDate(v), { message: t('remittance:remitDateRequired') })
+            .refine(v => v <= today, { message: t('remittance:remitDateFuture') }),
+          fxRateTHB: z
+            .number({ message: t('remittance:remitFxPositive') })
+            .positive(t('remittance:remitFxPositive'))
+            .refine(v => Number.isFinite(v), { message: t('remittance:remitFxPositive') }),
+          notes: z.string().optional(),
+        })
+        .superRefine((data, ctx) => {
+          const gain = gainsRef.current.find(g => g.sellTradeId === data.sellTradeId);
+          if (gain && isValidCalendarDate(data.remitDate) && data.remitDate < gain.sellDate) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['remitDate'],
+              message: t('remittance:remitDateBeforeSale', { date: gain.sellDate }),
+            });
+          }
+        }),
+    [t, today],
+  );
 
   const {
     register,
@@ -55,11 +93,11 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
     setError,
     formState: { errors },
   } = useForm<RemitFormData>({
-    resolver: zodResolver(remitFormSchema),
+    resolver: zodResolver(remitFormSchema) as never,
     defaultValues: {
       sellTradeId: remittance?.sellTradeId || initialSellTradeId || '',
       amountUSD: remittance ? remittance.amountUSD : EMPTY_NUMERIC,
-      remitDate: remittance?.remitDate || new Date().toISOString().substring(0, 10),
+      remitDate: remittance?.remitDate || today,
       fxRateTHB: remittance ? remittance.fxRateTHB : EMPTY_NUMERIC,
       notes: remittance?.notes || '',
     },
@@ -76,6 +114,14 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
     return false;
   });
   const selectedGain = gains.find(g => g.sellTradeId === sellTradeId);
+  // An unapplied record is already excluded from totalRemitted, so only an applied one frees up room.
+  const previousAppliedAmount =
+    isEdit && remittance && !remittance.unapplied && remittance.sellTradeId === sellTradeId
+      ? remittance.amountUSD
+      : 0;
+  const quickFillAmount = selectedGain
+    ? Math.round((selectedGain.remainingProceedsUSD + previousAppliedAmount) * 100) / 100
+    : 0;
 
   const rejectionMessage = (reason: string | undefined, availableUSD: number): string => {
     if (reason?.includes('exceeds remaining')) {
@@ -93,7 +139,7 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
 
     // When editing, the old remittance still counts toward totalRemitted,
     // so the effective available = remaining + oldAmount
-    const previousAmount = isEdit && remittance ? remittance.amountUSD : 0;
+    const previousAmount = previousAppliedAmount;
     const effectiveRemaining = selectedGain
       ? selectedGain.remainingProceedsUSD + previousAmount
       : 0;
@@ -105,6 +151,7 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
       remitDate: data.remitDate,
       fxRateTHB: Number(data.fxRateTHB),
       notes: data.notes?.trim() || undefined,
+      ...(remittance?.docRef ? { docRef: remittance.docRef } : {}),
     };
 
     if (selectedGain) {
@@ -162,17 +209,19 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
       title={isEdit ? t('remittance:remitEditTitle') : t('remittance:remitFormTitle')}
       size="md"
     >
-      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
+      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form" noValidate>
         <div className="form-group">
           <label htmlFor="remit-trade">{t('remittance:remitFormTrade')}</label>
           <select
             id="remit-trade"
-            {...register('sellTradeId')}
+            {...(isEdit
+              ? { disabled: true, value: sellTradeId, onChange: () => undefined }
+              : register('sellTradeId'))}
           >
             <option value="">{t('remittance:remitFormSelect')}</option>
             {sellTrades.map(g => (
               <option key={g.sellTradeId} value={g.sellTradeId}>
-                {g.symbol} ({g.sellDate}) — {t('remittance:remitFormRemaining')}: ${g.remainingProceedsUSD.toFixed(2)} | {t('remittance:remitFormGain')}: {g.gainUSD >= 0 ? '+' : ''}${g.gainUSD.toFixed(2)}
+                {g.symbol} ({g.sellDate}) — {t('remittance:remitFormRemaining')}: ${g.remainingProceedsUSD.toFixed(2)} | {t('remittance:remitFormGain')}: {formatUsd(g.gainUSD, { showPlus: true, thousands: false })}
               </option>
             ))}
           </select>
@@ -185,7 +234,7 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
 
         {selectedGain && (
           <div className="remit-info">
-            <span>{t('remittance:remitFormGain')}: ${selectedGain.gainUSD.toFixed(2)} ({(selectedGain.gainPercent * 100).toFixed(1)}%)</span>
+            <span>{t('remittance:remitFormGain')}: {formatUsd(selectedGain.gainUSD, { thousands: false })} ({(selectedGain.gainPercent * 100).toFixed(1)}%)</span>
             <span>{t('remittance:remitFormRemaining')}: ${selectedGain.remainingProceedsUSD.toFixed(2)}</span>
           </div>
         )}
@@ -205,7 +254,7 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
             <input
               id="remit-date"
               type="date"
-              max={new Date().toISOString().substring(0, 10)}
+              max={today}
               {...register('remitDate')}
               className={errors.remitDate ? 'input-error' : ''}
             />
@@ -228,13 +277,13 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
             <span className="hint-text">
               {t('remittance:remitFormAmountHint')}
             </span>
-            {selectedGain && selectedGain.remainingProceedsUSD > 0 && (
+            {selectedGain && quickFillAmount > 0 && (
               <button
                 type="button"
                 className="btn btn-link"
-                onClick={() => setValue('amountUSD', selectedGain.remainingProceedsUSD)}
+                onClick={() => setValue('amountUSD', quickFillAmount)}
               >
-                {t('remittance:remitFormRemitRemaining', { amount: selectedGain.remainingProceedsUSD.toFixed(2) })}
+                {t('remittance:remitFormRemitRemaining', { amount: quickFillAmount.toFixed(2) })}
               </button>
             )}
             {errors.amountUSD && <span className="error-msg">{errors.amountUSD.message}</span>}
@@ -257,6 +306,11 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
               className={errors.fxRateTHB ? 'input-error' : ''}
             />
             {errors.fxRateTHB && <span className="error-msg">{errors.fxRateTHB.message}</span>}
+            {isFxOutsideTypicalRange(numFx) && (
+              <span className="form-warning" role="status">
+                {t('common:fxSoftWarning', { fx: numFx, min: VALIDATION.FX_RATE_MIN, max: VALIDATION.FX_RATE_MAX })}
+              </span>
+            )}
           </div>
         </div>
 

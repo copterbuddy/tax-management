@@ -5,6 +5,7 @@
 import { createAction, createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { FilingFigures } from '../engine/filingSummary';
 import { STORAGE_KEYS_YEAR_LOCKS } from '../constants';
+import { yearLockSchema } from '../validation/schemas';
 import { getApiClient, hasCustomApiClient, isGasRuntime } from '../services/apiClient';
 import { isApiError, type ApiError } from '../services/apiTypes';
 import { clearStoredToken } from '../services/tokenStorage';
@@ -26,11 +27,26 @@ export interface FilingState {
   apiError: ApiError | null;
 }
 
+function parseLockMap(raw: unknown): Record<number, YearLock> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const normalized: Record<number, YearLock> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const year = Number(key);
+    if (!Number.isInteger(year) || year <= 0) continue;
+    const check = yearLockSchema.safeParse(value);
+    if (check.success) {
+      normalized[year] = check.data as YearLock;
+    }
+  }
+  return normalized;
+}
+
 function loadLocks(): Record<number, YearLock> {
   if (isGasRuntime()) return {};
   try {
     const raw = localStorage.getItem(STORAGE_KEYS_YEAR_LOCKS.LOCKS);
-    return raw ? (JSON.parse(raw) as Record<number, YearLock>) : {};
+    if (!raw) return {};
+    return parseLockMap(JSON.parse(raw));
   } catch {
     return {};
   }
@@ -91,14 +107,7 @@ export const filingSlice = createSlice({
   initialState,
   reducers: {
     hydrateLocks: (state, action: PayloadAction<Record<number, YearLock>>) => {
-      const normalized: Record<number, YearLock> = {};
-      for (const [key, value] of Object.entries(action.payload ?? {})) {
-        const year = Number(key);
-        if (!Number.isNaN(year) && value) {
-          normalized[year] = value;
-        }
-      }
-      state.locks = normalized;
+      state.locks = parseLockMap(action.payload);
       state.saving = false;
       state.apiError = null;
     },

@@ -172,7 +172,7 @@ describe('tradeSlice', () => {
   });
 
   describe('deleteTrade', () => {
-    it('removes trade by id', () => {
+    it('removes unconsumed BUY trade by id', () => {
       const store = createTestStore();
       const buy = makeTrade({ id: 'b1' });
       store.dispatch(addTrade(buy));
@@ -182,18 +182,55 @@ describe('tradeSlice', () => {
       expect(store.getState().trade.trades).toHaveLength(0);
     });
 
-    it('recomputes gains — deleted buy reclaims lot', () => {
+    it('recomputes gains when deleting an unremitted SELL trade — reclaims BUY lot', () => {
       const store = createTestStore();
-      const buy = makeTrade({ id: 'b1', type: 'BUY', quantity: 10 });
-      const sell = makeTrade({ id: 's1', type: 'SELL', quantity: 5 });
+      const buy = makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 10 });
+      const sell = makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 5 });
       store.dispatch(addTrade(buy));
       store.dispatch(addTrade(sell));
       expect(store.getState().trade.gains).toHaveLength(1);
 
       store.dispatch(deleteTrade('s1'));
       expect(store.getState().trade.gains).toHaveLength(0);
-      // Remaining lots should go back to original
       expect(store.getState().trade.remainingLots[0].remainingQuantity).toBe(10);
+    });
+
+    it('blocks deleting a BUY trade whose lots are matched by a later SELL without corrupting Redux or localStorage', () => {
+      const store = createTestStore();
+      const buy = makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 10 });
+      const sell = makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 5 });
+      store.dispatch(addTrade(buy));
+      store.dispatch(addTrade(sell));
+
+      store.dispatch(deleteTrade('b1'));
+
+      expect(store.getState().trade.trades.map((t: TradeTransaction) => t.id)).toEqual(['b1', 's1']);
+      expect(store.getState().trade.gains).toHaveLength(1);
+      const persisted = JSON.parse(localStorageMock.getStore()['tax_tracker_trades']);
+      expect(persisted.map((t: TradeTransaction) => t.id)).toEqual(['b1', 's1']);
+
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const reloaded = require('./tradeSlice');
+        const state: TradeState = reloaded.default(undefined, { type: '@@INIT' });
+        expect(state.trades.map((t) => t.id)).toEqual(['b1', 's1']);
+      });
+    });
+
+    it('blocks deleting a SELL trade that has recorded remittances', () => {
+      const store = createTestStore();
+      const buy = makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 10, priceUSD: 100 });
+      const sell = makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 5, priceUSD: 150 });
+      store.dispatch(addTrade(buy));
+      store.dispatch(addTrade(sell));
+      store.dispatch(addRemittance({ id: 'r1', sellTradeId: 's1', amountUSD: 200, remitDate: '2026-03-01', fxRateTHB: 35 }));
+
+      store.dispatch(deleteTrade('s1'));
+
+      expect(store.getState().trade.trades.map((t: TradeTransaction) => t.id)).toEqual(['b1', 's1']);
+      expect(store.getState().trade.gains[0].remittances).toHaveLength(1);
+      const persisted = JSON.parse(localStorageMock.getStore()['tax_tracker_trades']);
+      expect(persisted.map((t: TradeTransaction) => t.id)).toEqual(['b1', 's1']);
     });
   });
 
@@ -229,108 +266,85 @@ describe('tradeSlice', () => {
     });
   });
 
-  describe('Migration — old trades without provider', () => {
-    it('migrates trade without provider to Dime', () => {
-      // Directly test the migration logic
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', quantity: 10, priceUSD: 150, commissionUSD: 0 } as any;
-      const migrated = { ...rawTrade };
-      if (!migrated.provider) migrated.provider = 'Dime';
+  describe('Real storage migration & per-record resilience (loadTrades / loadGains)', () => {
+    function loadIsolatedState(): TradeState {
+      let state: TradeState | undefined;
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const isolated = require('./tradeSlice');
+        state = isolated.default(undefined, { type: '@@INIT' });
+      });
+      return state as TradeState;
+    }
 
-      expect(migrated.provider).toBe('Dime');
+    it('drops legacy CRYPTO trades while keeping valid stock trades via real loadTrades pipeline', () => {
+      localStorageMock.getStore()['tax_tracker_trades'] = JSON.stringify([
+        { id: 'btc1', date: '2025-01-01', symbol: 'BTC', type: 'BUY', provider: 'Dime', quantity: 1, priceUSD: 50000, commissionUSD: 10, assetType: 'CRYPTO' },
+        { id: 'aapl1', date: '2026-01-05', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 1 },
+      ]);
+
+      const { trades } = loadIsolatedState();
+      expect(trades.map((t) => t.id)).toEqual(['aapl1']);
     });
 
-    it('strips assetType and fxRateTHB from migrated trades', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0, assetType: 'FOREIGN_STOCK', fxRateTHB: 35 } as any;
-      const migrated = { ...rawTrade };
-      if ('assetType' in migrated) delete migrated.assetType;
-      if ('fxRateTHB' in migrated) delete migrated.fxRateTHB;
+    it('migrates legacy trades missing provider and fee fields before Zod validation without wiping siblings', () => {
+      localStorageMock.getStore()['tax_tracker_trades'] = JSON.stringify([
+        { id: 'legacy_min', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', quantity: 10, priceUSD: 150, commissionUSD: 1, assetType: 'FOREIGN_STOCK', fxRateTHB: 35 },
+        { id: 'legacy_fees', date: '2026-01-02', symbol: 'MSFT', type: 'BUY', provider: 'Liberator', quantity: 5, priceUSD: 300, commissionUSD: 2, exchangeFeeUSD: 0.5, commissionRebateUSD: 0.25, vatUSD: 0.15 },
+      ]);
 
-      expect((migrated as any).assetType).toBeUndefined();
-      expect((migrated as any).fxRateTHB).toBeUndefined();
-      expect(migrated.provider).toBe('Dime');
-    });
-  });
-
-  describe('Migration — new fee fields for old trades', () => {
-    it('migrates trade without exchangeFeeUSD to 0', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.exchangeFeeUSD === undefined) migrated.exchangeFeeUSD = 0;
-      if (migrated.tafFeeUSD === undefined) migrated.tafFeeUSD = 0;
-
-      expect(migrated.exchangeFeeUSD).toBe(0);
-      expect(migrated.tafFeeUSD).toBe(0);
+      const { trades } = loadIsolatedState();
+      expect(trades).toHaveLength(2);
+      expect(trades[0].provider).toBe('Dime');
+      expect((trades[0] as unknown as Record<string, unknown>).assetType).toBeUndefined();
+      expect((trades[0] as unknown as Record<string, unknown>).fxRateTHB).toBeUndefined();
+      expect(trades[0].exchangeFeeUSD).toBe(0);
+      expect(trades[0].tafFeeUSD).toBe(0);
+      expect(trades[0].commissionRebateUSD).toBe(0);
+      expect(trades[0].vatUSD).toBe(0);
+      expect(trades[1].exchangeFeeUSD).toBe(0.5);
+      expect(trades[1].commissionRebateUSD).toBe(0.25);
+      expect(trades[1].vatUSD).toBe(0.15);
     });
 
-    it('does NOT overwrite existing exchangeFeeUSD value', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0, exchangeFeeUSD: 0.5 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.exchangeFeeUSD === undefined) migrated.exchangeFeeUSD = 0;
+    it('skips a single malformed trade or gain record instead of wiping valid siblings', () => {
+      localStorageMock.getStore()['tax_tracker_trades'] = JSON.stringify([
+        makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 10, priceUSD: 100 }),
+        { id: 'corrupt', date: '2026-01-05', symbol: 'BAD', type: 'BUY', provider: 'Dime', quantity: -5, priceUSD: 100, commissionUSD: 0 },
+        makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 5, priceUSD: 150 }),
+      ]);
+      localStorageMock.getStore()['tax_tracker_gains'] = JSON.stringify([
+        {
+          sellTradeId: 's1', sellDate: '2026-02-01', symbol: 'AAPL', provider: 'Dime', sellQuantity: 5,
+          sellRevenueUSD: 749, buyCostBasisUSD: 500.5, gainUSD: 248.5, gainPercent: 0.33, matchedLots: [],
+          totalRemittedUSD: 0, remainingProceedsUSD: 749, remittances: [], taxableGainTHB: 0, reinvestedUSD: 100,
+        },
+        { sellTradeId: 'broken', broken: true },
+      ]);
 
-      expect(migrated.exchangeFeeUSD).toBe(0.5);
+      const state = loadIsolatedState();
+      expect(state.trades.map((t) => t.id)).toEqual(['b1', 's1']);
+      expect(state.gains[0]?.reinvestedUSD).toBeCloseTo(100, 2);
     });
 
-    it('migrates trade without tafFeeUSD to 0', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.tafFeeUSD === undefined) migrated.tafFeeUSD = 0;
+    it('recovers safely in buildInitialState without crashing if persisted trades violate FIFO lots', () => {
+      localStorageMock.getStore()['tax_tracker_trades'] = JSON.stringify([
+        makeTrade({ id: 'orphan_sell', date: '2026-02-01', type: 'SELL', symbol: 'ORPHAN', quantity: 5, priceUSD: 100 }),
+      ]);
 
-      expect(migrated.tafFeeUSD).toBe(0);
+      expect(() => loadIsolatedState()).not.toThrow();
+      const state = loadIsolatedState();
+      expect(state.trades.map((t) => t.id)).toEqual(['orphan_sell']);
+      expect(state.gains).toEqual([]);
     });
 
-    it('handles old trade with neither new fee field', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.exchangeFeeUSD === undefined) migrated.exchangeFeeUSD = 0;
-      if (migrated.tafFeeUSD === undefined) migrated.tafFeeUSD = 0;
-
-      expect(migrated.exchangeFeeUSD).toBe(0);
-      expect(migrated.tafFeeUSD).toBe(0);
-      expect(migrated.provider).toBe('Dime');
-    });
-
-    it('migrates trade without commissionRebateUSD to 0', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.commissionRebateUSD === undefined) migrated.commissionRebateUSD = 0;
-
-      expect(migrated.commissionRebateUSD).toBe(0);
-    });
-
-    it('does NOT overwrite existing commissionRebateUSD value', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0, commissionRebateUSD: 2 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.commissionRebateUSD === undefined) migrated.commissionRebateUSD = 0;
-
-      expect(migrated.commissionRebateUSD).toBe(2);
-    });
-
-    it('migrates trade without vatUSD to 0', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.vatUSD === undefined) migrated.vatUSD = 0;
-
-      expect(migrated.vatUSD).toBe(0);
-    });
-
-    it('does NOT overwrite existing vatUSD value', () => {
-      const rawTrade = { id: 'old1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0, vatUSD: 0.15 } as any;
-      const migrated = { ...rawTrade };
-      if (migrated.vatUSD === undefined) migrated.vatUSD = 0;
-
-      expect(migrated.vatUSD).toBe(0.15);
-    });
-  });
-
-  describe('Validation — corrupted localStorage', () => {
-    it('invalid JSON → falls back to empty array', () => {
+    it('invalid JSON falls back to empty array', () => {
       localStorageMock.getStore()['tax_tracker_trades'] = '{ broken json';
       localStorageMock.getStore()['tax_tracker_gains'] = 'also broken';
 
-      const store = createTestStore();
-
-      expect(store.getState().trade.trades).toEqual([]);
-      expect(store.getState().trade.gains).toEqual([]);
+      const state = loadIsolatedState();
+      expect(state.trades).toEqual([]);
+      expect(state.gains).toEqual([]);
     });
   });
 
@@ -1053,5 +1067,140 @@ describe('tradeSlice — hydration & async persistence thunks', () => {
     );
     expect(store.getState().trade.selectedTaxYear).toBe(2024);
     expect(store.getState().trade.trades.map((t) => t.id)).toEqual(['t2']);
+  });
+});
+
+describe('Reinvested replay order and note clearing (Task 4.1)', () => {
+  it('replays remittances BEFORE reinvestedUSD when a sale shrinks (updateTrade & hydrateTrades)', () => {
+    const buy = makeTrade({
+      id: 'b1',
+      date: '2026-01-01',
+      type: 'BUY',
+      quantity: 10,
+      priceUSD: 50,
+      commissionUSD: 0,
+      exchangeFeeUSD: 0,
+      tafFeeUSD: 0,
+      vatUSD: 0,
+    });
+    const sell999 = makeTrade({
+      id: 's1',
+      date: '2026-02-01',
+      type: 'SELL',
+      quantity: 10,
+      priceUSD: 99.9,
+      commissionUSD: 0,
+      exchangeFeeUSD: 0,
+      tafFeeUSD: 0,
+      vatUSD: 0,
+    });
+    const remit600 = {
+      id: 'r1',
+      sellTradeId: 's1',
+      remitDate: '2026-03-01',
+      amountUSD: 600,
+      fxRateTHB: 35,
+    };
+
+    const store = configureStore({ reducer: { trade: tradeReducer } });
+    store.dispatch(addTrade(buy));
+    store.dispatch(addTrade(sell999));
+    store.dispatch(addRemittance(remit600));
+    store.dispatch(setReinvestedAmount({ sellTradeId: 's1', amountUSD: 300 }));
+
+    // Shrink sale from $999 to $700
+    store.dispatch(updateTrade({ ...sell999, priceUSD: 70 }));
+    const updatedGain = store.getState().trade.gains[0];
+    expect(updatedGain.remittances[0].unapplied).toBeUndefined();
+    expect(updatedGain.totalRemittedUSD).toBeCloseTo(600, 2);
+    expect(updatedGain.taxableGainTHB).toBeGreaterThan(0);
+    expect(updatedGain.reinvestedUSD).toBeCloseTo(100, 2);
+    expect(updatedGain.remainingProceedsUSD).toBeCloseTo(0, 2);
+
+    // Same invariant holds in hydrateTrades
+    const gasStore = configureStore({ reducer: { trade: tradeReducer } });
+    gasStore.dispatch(
+      hydrateTrades({
+        trades: [buy, { ...sell999, priceUSD: 70 }],
+        remittances: [remit600],
+        saleMetadata: [{ sellTradeId: 's1', reinvestedUSD: 300 }],
+      }),
+    );
+    const hydratedGain = gasStore.getState().trade.gains[0];
+    expect(hydratedGain.remittances[0].unapplied).toBeUndefined();
+    expect(hydratedGain.totalRemittedUSD).toBeCloseTo(600, 2);
+    expect(hydratedGain.taxableGainTHB).toBeGreaterThan(0);
+    expect(hydratedGain.reinvestedUSD).toBeCloseTo(100, 2);
+  });
+
+  it('clears an existing gain note when setReinvestedAmount passes empty string', () => {
+    const store = configureStore({ reducer: { trade: tradeReducer } });
+    const buy = makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 10, priceUSD: 100 });
+    const sell = makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 10, priceUSD: 120 });
+    store.dispatch(addTrade(buy));
+    store.dispatch(addTrade(sell));
+
+    store.dispatch(setReinvestedAmount({ sellTradeId: 's1', amountUSD: 100, note: 'kept' }));
+    expect(store.getState().trade.gains[0].note).toBe('kept');
+
+    store.dispatch(setReinvestedAmount({ sellTradeId: 's1', amountUSD: 100, note: '' }));
+    expect(store.getState().trade.gains[0].note).toBeUndefined();
+  });
+});
+
+describe('importTrades dedupe & compute-before-persist atomicity (Task 5.1)', () => {
+  beforeEach(() => {
+    localStorageMock.clear();
+  });
+
+  it('deduplicates duplicate trade IDs on local importTrades (last-write-wins)', () => {
+    const store = configureStore({ reducer: { trade: tradeReducer } });
+    store.dispatch(
+      importTrades([
+        makeTrade({ id: 'b1', quantity: 5, priceUSD: 100 }),
+        makeTrade({ id: 'b1', quantity: 10, priceUSD: 120 }),
+      ]),
+    );
+
+    expect(store.getState().trade.trades).toHaveLength(1);
+    expect(store.getState().trade.trades[0].quantity).toBe(10);
+    expect(store.getState().trade.remainingLots[0].remainingQuantity).toBe(10);
+  });
+
+  it('leaves Redux and localStorage untouched when updateTrade or addTrade violates FIFO lots', () => {
+    const store = configureStore({ reducer: { trade: tradeReducer } });
+    const buy = makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 10, priceUSD: 100 });
+    const sell = makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 8, priceUSD: 150 });
+    store.dispatch(addTrade(buy));
+    store.dispatch(addTrade(sell));
+
+    // Reducing BUY below SELL quantity throws inside FIFO — must NOT corrupt localStorage or Redux
+    store.dispatch(updateTrade({ ...buy, quantity: 3 }));
+    expect(store.getState().trade.trades.find((t) => t.id === 'b1')?.quantity).toBe(10);
+    const persistedAfterUpdate = JSON.parse(localStorageMock.getStore()['tax_tracker_trades']);
+    expect(persistedAfterUpdate.find((t: TradeTransaction) => t.id === 'b1')?.quantity).toBe(10);
+
+    // Adding an uncovered SELL must NOT write broken trades to localStorage or Redux
+    store.dispatch(addTrade(makeTrade({ id: 's_bad', date: '2026-03-01', type: 'SELL', symbol: 'UNOWNED', quantity: 5 })));
+    expect(store.getState().trade.trades.map((t) => t.id)).toEqual(['b1', 's1']);
+    const persistedAfterAdd = JSON.parse(localStorageMock.getStore()['tax_tracker_trades']);
+    expect(persistedAfterAdd.map((t: TradeTransaction) => t.id)).toEqual(['b1', 's1']);
+  });
+});
+
+describe('tradeSlice — updateRemittance keeps document link (Task 7.1)', () => {
+  it('preserves docRef when the incoming edit omits it', () => {
+    localStorageMock.clear();
+    const store = configureStore({ reducer: { trade: tradeReducer } });
+    store.dispatch(addTrade(makeTrade({ id: 'b1', date: '2026-01-02', type: 'BUY', quantity: 10, priceUSD: 150 })));
+    store.dispatch(addTrade(makeTrade({ id: 's1', date: '2026-02-13', type: 'SELL', quantity: 5, priceUSD: 200 })));
+    store.dispatch(addRemittance({ id: 'r1', sellTradeId: 's1', amountUSD: 50, remitDate: '2026-03-09', fxRateTHB: 32 }));
+    store.dispatch(setRemittanceDocRef({ sellTradeId: 's1', remittanceId: 'r1', docRef: 'https://example.com/a.pdf' }));
+
+    store.dispatch(updateRemittance({ id: 'r1', sellTradeId: 's1', amountUSD: 60, remitDate: '2026-03-09', fxRateTHB: 33 }));
+
+    const gain = store.getState().trade.gains.find((g: RealizedGainResult) => g.sellTradeId === 's1')!;
+    expect(gain.remittances[0].amountUSD).toBe(60);
+    expect(gain.remittances[0].docRef).toBe('https://example.com/a.pdf');
   });
 });

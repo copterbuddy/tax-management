@@ -53,7 +53,7 @@ export class ApiError extends Error {
 
 export type UserRole = 'USER' | 'ADMIN';
 export type UserStatus = 'ACTIVE' | 'DISABLED';
-export type PasswordResetMode = 'DIRECT' | 'EMAIL_OTP';
+export type PasswordResetMode = 'DISABLED' | 'DIRECT' | 'EMAIL_OTP';
 
 export interface AuthUser {
   userId: string;

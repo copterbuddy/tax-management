@@ -359,6 +359,24 @@ describe('outstanding proceeds list', () => {
     expect(outstandingRow(container, 'NVDA').textContent).toContain('498.38');
   });
 
+  it('accumulates repeated partial reinvestments on NVDA instead of overwriting prior reinvestedUSD', async () => {
+    const { container } = await renderDashboard();
+
+    fireEvent.click(outstandingRow(container, 'NVDA').querySelectorAll('button')[1]);
+    await submitAmount(container, 400);
+    expect(outstandingRow(container, 'NVDA').textContent).toContain('498.38');
+
+    fireEvent.click(outstandingRow(container, 'NVDA').querySelectorAll('button')[1]);
+    await submitAmount(container, 200);
+    expect(kpiValue(container, 'common:kpiNotRemitted')).toBe('$2,695.14');
+    expect(outstandingRow(container, 'NVDA').textContent).toContain('298.38');
+
+    fireEvent.click(outstandingRow(container, 'NVDA').querySelectorAll('button')[1]);
+    await submitAmount(container, 298.38);
+    expect(kpiValue(container, 'common:kpiNotRemitted')).toBe('$2,396.76');
+    expect(outstandingSymbols(container).sort()).toEqual(['AAPL', 'MSFT']);
+  });
+
   it('changes nothing when the dialog is cancelled', async () => {
     const { container } = await renderDashboard();
 
@@ -1140,5 +1158,128 @@ describe('Dashboard — ProceedsJourneyCard tab scoping & global tax-year sync',
     const updatedJourney = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
     expect(updatedJourney).not.toBeNull();
     expect(updatedJourney.textContent).toContain('2025');
+  });
+});
+
+describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5.1)', () => {
+  it('blocks deleting a matched BUY trade with warning toast without opening confirm dialog', async () => {
+    const { store } = await import('../store');
+    const { hydrateTrades } = await import('../store/tradeSlice');
+    act(() => {
+      store.dispatch(
+        hydrateTrades({
+          trades: TRADES,
+          remittances: GAINS.flatMap(g => g.remittances),
+          saleMetadata: [],
+        }),
+      );
+    });
+    const { container } = await renderDashboard();
+    const initialCount = store.getState().trade.trades.length;
+
+    // t1 is AAPL BUY consumed by t2 AAPL SELL (first row in TradeTable)
+    const rows = Array.from(container.querySelectorAll('.trade-table tbody tr:not(.trade-detail-row)'));
+    const aaplBuyRow = rows.find(r => r.textContent?.includes('AAPL') && r.classList.contains('row-buy')) as HTMLElement;
+    expect(aaplBuyRow).toBeTruthy();
+
+    fireEvent.click(aaplBuyRow.querySelector('.btn-delete') as HTMLButtonElement);
+
+    expect(container.querySelector('.confirm-dialog')).toBeNull();
+    const toast = container.querySelector('.toast-banner[role="alert"]');
+    expect(toast).not.toBeNull();
+    expect(toast!.textContent).toContain(i18next.t('trade:fifoLotsDeleteConflict'));
+    expect(store.getState().trade.trades).toHaveLength(initialCount);
+  });
+
+  it('blocks deleting a SELL trade that has recorded remittances with warning toast', async () => {
+    const { store } = await import('../store');
+    const { hydrateTrades } = await import('../store/tradeSlice');
+    act(() => {
+      store.dispatch(
+        hydrateTrades({
+          trades: TRADES,
+          remittances: GAINS.flatMap(g => g.remittances),
+          saleMetadata: [],
+        }),
+      );
+    });
+    const { container } = await renderDashboard();
+    const initialCount = store.getState().trade.trades.length;
+
+    // t2 is AAPL SELL with remittance r1
+    const rows = Array.from(container.querySelectorAll('.trade-table tbody tr:not(.trade-detail-row)'));
+    const aaplSellRow = rows.find(r => r.textContent?.includes('AAPL') && r.classList.contains('row-sell')) as HTMLElement;
+    expect(aaplSellRow).toBeTruthy();
+
+    fireEvent.click(aaplSellRow.querySelector('.btn-delete') as HTMLButtonElement);
+
+    expect(container.querySelector('.confirm-dialog')).toBeNull();
+    const toast = container.querySelector('.toast-banner[role="alert"]');
+    expect(toast).not.toBeNull();
+    expect(toast!.textContent).toContain(i18next.t('trade:remitBeforeDelete'));
+    expect(store.getState().trade.trades).toHaveLength(initialCount);
+  });
+
+  it('preserves SyncErrorDialog on Sign Out if draining fails and locks parent SELL trade during remit sync (Task 11.2)', async () => {
+    const { setApiClient } = await import('../services/apiClient');
+    const { loginUser } = await import('../store/authSlice');
+    const { store } = await import('../store');
+    const { hydrateTrades } = await import('../store/tradeSlice');
+    const { seedConfirmedSnapshot } = await import('../store/syncSlice');
+
+    const buy = TRADES[0];
+    const sell = TRADES[1];
+    let resolveRemit!: (v: unknown) => void;
+    const remitDeferred = new Promise(res => { resolveRemit = res; });
+    const authLogout = jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } });
+
+    setApiClient({
+      authLogin: jest.fn().mockResolvedValue({
+        ok: true,
+        data: { token: 'tok', expiresAt: '2099-01-01T00:00:00Z', user: { userId: 'u1', email: 'a@b.com', displayName: 'Alice', role: 'USER' } },
+      }),
+      bootstrapLoadAll: jest.fn().mockResolvedValue({
+        ok: true,
+        data: { trades: [buy, sell], remittances: [], saleMetadata: [], dividends: [], dividendRemits: [], yearLocks: {} },
+      }),
+      remittancesCreate: jest.fn().mockReturnValue(remitDeferred),
+      authLogout,
+    } as unknown as import('../services/apiTypes').ApiClient);
+
+    await act(async () => {
+      await store.dispatch(loginUser({ email: 'a@b.com', password: 'password123' }));
+      store.dispatch(seedConfirmedSnapshot({
+        trades: [buy, sell],
+        remittances: [],
+        saleMetadata: [],
+        dividends: [],
+        dividendRemits: [],
+        yearLocks: {},
+      }));
+      store.dispatch(hydrateTrades({ trades: [buy, sell], remittances: [], saleMetadata: [] }));
+    });
+
+    const { container, getByRole } = await renderDashboard();
+
+    // Queue a remittance from Outstanding Proceeds row
+    fireEvent.click(outstandingRow(container, sell.symbol).querySelectorAll('button')[0]);
+    fireEvent.change(container.querySelector('#remit-amount')!, { target: { value: '100' } });
+    fireEvent.change(container.querySelector('#remit-fx')!, { target: { value: '35' } });
+    fireEvent.click(getByRole('button', { name: i18next.t('remittance:remitFormSubmit') }));
+
+    // Parent sell trade must be locked in pendingEntityKeys while remit.create is in-flight
+    await waitFor(() => {
+      const keys = store.getState().sync.queue.flatMap(o => [o.entityKey, ...(o.relatedKeys ?? [])]);
+      expect(keys).toContain(`trade:${sell.id}`);
+    });
+
+    // Click Sign Out while remit fails definitively -> must stay signed in & show SyncErrorDialog
+    fireEvent.click(container.querySelector('.header-menu-btn') as HTMLButtonElement);
+    fireEvent.click(container.querySelectorAll('.mobile-sheet-account-actions button')[1]);
+
+    resolveRemit({ ok: false, error: { code: 'VALIDATION_ERROR', message: 'Rejected by server' } });
+    await waitFor(() => expect(store.getState().sync.errorQueue).toHaveLength(1));
+    expect(authLogout).not.toHaveBeenCalled();
+    expect(container.querySelector('.sync-error-dialog, [role="alertdialog"]')).not.toBeNull();
   });
 });

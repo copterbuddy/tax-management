@@ -674,3 +674,135 @@ describe('dividendSlice — hydration & async persistence thunks', () => {
     expect(store.getState().dividend.records.map((r) => r.id)).toEqual(['d2']);
   });
 });
+
+describe('dividendSlice — resilience, auto-repair, clamping & dedupe (Task 5.1)', () => {
+  function loadIsolatedDividendState() {
+    let state: ReturnType<typeof dividendReducer> | undefined;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const isolated = require('./dividendSlice');
+      state = isolated.default(undefined, { type: '@@INIT' });
+    });
+    return state!;
+  }
+
+  it('skips a single malformed dividend in localStorage instead of wiping valid siblings', () => {
+    localStorage.setItem(
+      STORAGE_KEYS_DIVIDEND.DIVIDENDS,
+      JSON.stringify([makeDividend({ id: 'd_ok' }), { id: 'd_bad', grossAmountUSD: -10 }]),
+    );
+
+    const state = loadIsolatedDividendState();
+    expect(state.records.map((r) => r.id)).toEqual(['d_ok']);
+  });
+
+  it('automatically repairs mismatched reportableIncomeTHB during storage load', () => {
+    const broken = makeDividend({
+      id: 'd_repair',
+      totalRemittedUSD: 500,
+      remainingToRemitUSD: 350,
+      remittances: [
+        makeRemittance({
+          id: 'r1',
+          dividendId: 'd_repair',
+          amountUSD: 500,
+          remitFxRate: 31,
+          remitTHB: 15500,
+          reportableIncomeTHB: 15000,
+        }),
+      ],
+    });
+    localStorage.setItem(STORAGE_KEYS_DIVIDEND.DIVIDENDS, JSON.stringify([broken]));
+
+    const state = loadIsolatedDividendState();
+    expect(state.records[0].remittances[0].reportableIncomeTHB).toBe(15500);
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS_DIVIDEND.DIVIDENDS)!);
+    expect(saved[0].remittances[0].reportableIncomeTHB).toBe(15500);
+  });
+
+  it('clamps remainingToRemitUSD >= 0 in removeDividendRemittance', () => {
+    const store = createTestStore();
+    const overRemitted = makeDividend({
+      id: 'div_over',
+      grossAmountUSD: 100,
+      whtRate: 0,
+      whtAmountUSD: 0,
+      netAmountUSD: 100,
+      totalRemittedUSD: 130,
+      remainingToRemitUSD: 0,
+      remittances: [
+        makeRemittance({ id: 'r1', dividendId: 'div_over', amountUSD: 70 }),
+        makeRemittance({ id: 'r2', dividendId: 'div_over', amountUSD: 40 }),
+        makeRemittance({ id: 'r3', dividendId: 'div_over', amountUSD: 20 }),
+      ],
+    });
+    store.dispatch(addDividend(overRemitted));
+
+    store.dispatch(removeDividendRemittance({ dividendId: 'div_over', remittanceId: 'r3' }));
+    expect(store.getState().dividend.records[0].remainingToRemitUSD).toBe(0);
+    expect(store.getState().dividend.records[0].remainingToRemitUSD).toBeGreaterThanOrEqual(0);
+  });
+
+  it('deduplicates duplicate dividend IDs in local importDividends', () => {
+    const store = createTestStore();
+    store.dispatch(
+      importDividends([
+        makeDividend({ id: 'dup', symbol: 'OLD' }),
+        makeDividend({ id: 'dup', symbol: 'AAPL' }),
+      ]),
+    );
+
+    expect(store.getState().dividend.records).toHaveLength(1);
+    expect(store.getState().dividend.records[0].symbol).toBe('AAPL');
+  });
+});
+
+describe('dividendSlice — parent edits recompute remittances (Task 7.1)', () => {
+  it('updateDividend recomputes remitTHB, reportableIncomeTHB and whtCreditTHB when whtRate/gross change', () => {
+    const store = createTestStore();
+    const rem = makeRemittance({ amountUSD: 400, remitFxRate: 30, docRef: 'https://example.com/slip.pdf' });
+    store.dispatch(addDividend(makeDividend({ remittances: [rem], totalRemittedUSD: 400, remainingToRemitUSD: 450 })));
+
+    // gross 1000 -> 2000, WHT 15% -> 10% : whtAmount 200, net 1800
+    store.dispatch(updateDividend(makeDividend({
+      grossAmountUSD: 2000, whtRate: 10, whtAmountUSD: 200, netAmountUSD: 1800,
+      remittances: [{ ...rem, docRef: undefined }], totalRemittedUSD: 400, remainingToRemitUSD: 1400,
+    })));
+
+    const r = store.getState().dividend.records[0];
+    expect(r.remittances[0].remitTHB).toBeCloseTo(12000, 2);
+    expect(r.remittances[0].reportableIncomeTHB).toBeCloseTo(12000, 2);
+    expect(r.remittances[0].whtCreditTHB).toBeCloseTo(calculateWhtCredit(400, 1800, 200, 30), 2);
+    expect(r.remittances[0].docRef).toBe('https://example.com/slip.pdf');
+    expect(r.remainingToRemitUSD).toBeCloseTo(1400, 2);
+  });
+
+  it('updateDividend rejects an edit that leaves existing remittances over the new net amount', () => {
+    const store = createTestStore();
+    const rem = makeRemittance({ amountUSD: 800 });
+    store.dispatch(addDividend(makeDividend({ remittances: [rem], totalRemittedUSD: 800, remainingToRemitUSD: 50 })));
+
+    store.dispatch(updateDividend(makeDividend({
+      grossAmountUSD: 500, whtAmountUSD: 75, netAmountUSD: 425,
+      remittances: [rem], totalRemittedUSD: 800, remainingToRemitUSD: 0,
+    })));
+
+    expect(store.getState().dividend.records[0].grossAmountUSD).toBe(1000);
+  });
+
+  it('importDividends keeps stored docRef and recomputes credits for a changed parent', () => {
+    const store = createTestStore();
+    const rem = makeRemittance({ amountUSD: 400, remitFxRate: 30, docRef: 'https://example.com/slip.pdf' });
+    store.dispatch(addDividend(makeDividend({ remittances: [rem], totalRemittedUSD: 400, remainingToRemitUSD: 450 })));
+
+    store.dispatch(importDividends([makeDividend({
+      grossAmountUSD: 2000, whtRate: 10, whtAmountUSD: 200, netAmountUSD: 1800,
+      remittances: [{ ...rem, docRef: undefined, whtCreditTHB: 0 }],
+    })]));
+
+    const r = store.getState().dividend.records[0];
+    expect(r.remittances[0].docRef).toBe('https://example.com/slip.pdf');
+    expect(r.remittances[0].whtCreditTHB).toBeCloseTo(calculateWhtCredit(400, 1800, 200, 30), 2);
+    expect(r.remainingToRemitUSD).toBeCloseTo(1400, 2);
+  });
+});

@@ -112,9 +112,12 @@ export const initAuthSession = createAsyncThunk<
 
   const meRes = await getApiClient().authMe();
   if (isApiError(meRes)) {
-    clearStoredToken();
-    resetAllLedgers(dispatch);
-    return { authenticated: false, user: null, token: null, isGasEnv };
+    if (meRes.error.code === 'UNAUTHORIZED') {
+      clearStoredToken();
+      resetAllLedgers(dispatch);
+      return { authenticated: false, user: null, token: null, isGasEnv };
+    }
+    return rejectWithValue({ code: meRes.error.code, message: meRes.error.message });
   }
 
   if (shouldHydrateFromApi()) {
@@ -154,10 +157,8 @@ export const signupUser = createAsyncThunk<
     const boot = await loadBootstrapAndHydrate(dispatch);
     if (boot.ok === false) {
       const bootErr = (boot as { ok: false; error: ApiError }).error;
-      if (bootErr.code === 'UNAUTHORIZED') {
-        clearStoredToken();
-        resetAllLedgers(dispatch);
-      }
+      clearStoredToken();
+      resetAllLedgers(dispatch);
       return rejectWithValue({ code: bootErr.code, message: bootErr.message });
     }
   }
@@ -185,10 +186,8 @@ export const loginUser = createAsyncThunk<
     const boot = await loadBootstrapAndHydrate(dispatch);
     if (boot.ok === false) {
       const bootErr = (boot as { ok: false; error: ApiError }).error;
-      if (bootErr.code === 'UNAUTHORIZED') {
-        clearStoredToken();
-        resetAllLedgers(dispatch);
-      }
+      clearStoredToken();
+      resetAllLedgers(dispatch);
       return rejectWithValue({ code: bootErr.code, message: bootErr.message });
     }
   }

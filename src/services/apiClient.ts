@@ -74,8 +74,21 @@ function normalizeGasResponse<TData>(raw: unknown): ApiResponse<TData> {
     }
   }
 
-  if (parsed && typeof parsed === 'object' && 'ok' in parsed) {
-    return parsed as ApiResponse<TData>;
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'ok' in parsed) {
+    const obj = parsed as Record<string, unknown>;
+    if (obj.ok === true && 'data' in obj) {
+      return obj as unknown as ApiResponse<TData>;
+    }
+    if (
+      obj.ok === false &&
+      obj.error &&
+      typeof obj.error === 'object' &&
+      !Array.isArray(obj.error) &&
+      typeof (obj.error as Record<string, unknown>).code === 'string' &&
+      typeof (obj.error as Record<string, unknown>).message === 'string'
+    ) {
+      return obj as unknown as ApiResponse<TData>;
+    }
   }
 
   return {
@@ -229,7 +242,16 @@ abstract class BaseApiClient implements ApiClient {
 
 // ─── GAS API Client ─────────────────────────────────────────────────────────
 
+export const DEFAULT_GAS_TIMEOUT_MS = 30_000;
+
 export class GasApiClient extends BaseApiClient {
+  private readonly timeoutMs: number;
+
+  constructor(timeoutMs = DEFAULT_GAS_TIMEOUT_MS) {
+    super();
+    this.timeoutMs = timeoutMs;
+  }
+
   call<TData = unknown, TPayload = unknown>(
     action: string,
     payload?: TPayload,
@@ -254,6 +276,31 @@ export class GasApiClient extends BaseApiClient {
     };
 
     return new Promise<ApiResponse<TData>>((resolve) => {
+      let settled = false;
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+      const finish = (response: ApiResponse<TData>) => {
+        if (settled) return;
+        settled = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        resolve(response);
+      };
+
+      if (this.timeoutMs > 0) {
+        timerId = setTimeout(() => {
+          finish({
+            ok: false,
+            error: {
+              code: 'INTERNAL_ERROR',
+              message: `GAS RPC timed out after ${this.timeoutMs}ms`,
+              details: { transport: true, timeout: true },
+            },
+          });
+        }, this.timeoutMs);
+      }
+
       try {
         runner
           .withSuccessHandler((raw: unknown) => {
@@ -261,7 +308,7 @@ export class GasApiClient extends BaseApiClient {
             if ('error' in normalized) {
               console.error('[GasApiClient]', action, normalized.error);
             }
-            resolve(normalized);
+            finish(normalized);
           })
           .withFailureHandler((err: unknown) => {
             const message =
@@ -270,7 +317,7 @@ export class GasApiClient extends BaseApiClient {
                 : typeof err === 'string' && err.length > 0
                   ? err
                   : 'GAS RPC invocation failed';
-            resolve({
+            finish({
               ok: false,
               error: {
                 code: 'INTERNAL_ERROR',
@@ -281,7 +328,7 @@ export class GasApiClient extends BaseApiClient {
           })
           .api(request);
       } catch (err) {
-        resolve({
+        finish({
           ok: false,
           error: {
             code: 'INTERNAL_ERROR',

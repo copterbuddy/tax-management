@@ -314,4 +314,17 @@ describe('TradesTab — ProceedsJourneyCard placement & engine delegation', () =
     expect(summaryStrip.textContent).toContain('฿3,210.00');
     expect(summaryStrip.textContent).toContain('$8,765.00');
   });
+
+  it('formats negative netGainUSD and provider gainInRemittancesUSD as -$150.00 (never $-150.00)', () => {
+    const negSummary = {
+      ...summary,
+      netGainUSD: -150,
+      providerBreakdown: [
+        { provider: 'Dime' as const, taxableGainTHB: 0, totalRemittedUSD: 100, taxableGainUSD: 0, gainInRemittancesUSD: -150, sellCount: 1 },
+      ],
+    };
+    const { container } = renderTab({ summary: negSummary });
+    expect(container.textContent).toContain('-$150.00');
+    expect(container.textContent).not.toContain('$-150.00');
+  });
 });

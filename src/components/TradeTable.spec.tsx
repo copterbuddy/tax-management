@@ -158,11 +158,13 @@ describe('TradeTable visual foundation', () => {
             sellRevenueUSD: 6636.27,
             buyCostBasisUSD: 5000,
             gainUSD: 1636.27,
-            gainPercent: 0.2465,
+            gainPercent: 0.25,
             matchedLots: [],
-            totalRemittedUSD: 3000,
-            remainingProceedsUSD: 3636.27,
-            remittances: [],
+            totalRemittedUSD: 2514.35,
+            remainingProceedsUSD: 4121.92,
+            remittances: [
+              { id: 'r-mock-1', sellTradeId: 'sell-profit', amountUSD: 2514.35, remitDate: '2026-06-15', fxRateTHB: 40 },
+            ],
             taxableGainTHB: 25143.5,
           },
           {
@@ -235,11 +237,13 @@ describe('TradeTable visual foundation', () => {
             sellRevenueUSD: 6636.27,
             buyCostBasisUSD: 5000,
             gainUSD: 1636.27,
-            gainPercent: 0.2465,
+            gainPercent: 0.25,
             matchedLots: [],
-            totalRemittedUSD: 3000,
-            remainingProceedsUSD: 3636.27,
-            remittances: [],
+            totalRemittedUSD: 2514.35,
+            remainingProceedsUSD: 4121.92,
+            remittances: [
+              { id: 'r-mock-2', sellTradeId: 'sell-profit', amountUSD: 2514.35, remitDate: '2026-06-15', fxRateTHB: 40 },
+            ],
             taxableGainTHB: 25143.5,
           },
         ]}
@@ -425,5 +429,156 @@ describe('TradeTable progressive disclosure, sorting, and quick filters', () => 
 
     fireEvent.click(toggleBtn);
     expect(mobileCard.querySelector('.mobile-trade-detail')).toBeNull();
+  });
+});
+
+describe('TradeTable year-scoped Assessable (THB)', () => {
+  const crossYearSell = makeTrade({
+    id: 'sell-2025',
+    date: '2025-11-01',
+    type: 'SELL',
+    symbol: 'NVDA',
+    quantity: 10,
+    priceUSD: 200,
+    grossAmountUSD: 2000,
+    commissionUSD: 0,
+    exchangeFeeUSD: 0,
+    tafFeeUSD: 0,
+    vatUSD: 0,
+  });
+
+  const crossYearGain = {
+    sellTradeId: 'sell-2025',
+    sellDate: '2025-11-01',
+    symbol: 'NVDA',
+    provider: 'Dime' as const,
+    sellQuantity: 10,
+    sellRevenueUSD: 2000,
+    buyCostBasisUSD: 1000,
+    gainUSD: 1000,
+    gainPercent: 0.5,
+    matchedLots: [],
+    totalRemittedUSD: 2000,
+    remainingProceedsUSD: 0,
+    remittances: [
+      {
+        id: 'rem-2026',
+        sellTradeId: 'sell-2025',
+        amountUSD: 2000,
+        remitDate: '2026-03-15',
+        fxRateTHB: 35,
+      },
+      {
+        id: 'rem-unapplied-2025',
+        sellTradeId: 'sell-2025',
+        amountUSD: 500,
+        remitDate: '2025-12-20',
+        fxRateTHB: 34,
+        unapplied: true,
+      },
+    ],
+    taxableGainTHB: 35000,
+  };
+
+  it('shows ฿0.00 in both desktop and mobile views for a 2025 sale whose remittance arrives in 2026 (ignoring unapplied)', () => {
+    const { container } = render(
+      <TradeTable
+        trades={[crossYearSell]}
+        gains={[crossYearGain]}
+        selectedYear={2025}
+        onEdit={() => {}}
+        onDelete={() => {}}
+        onAddNew={() => {}}
+      />,
+    );
+
+    const desktopRow = container.querySelector('.trade-table tbody tr:not(.trade-detail-row)')!;
+    const cells = desktopRow.querySelectorAll('td');
+    expect(cells[6].textContent?.trim()).toBe('฿0.00');
+    expect(desktopRow.textContent).not.toContain('35,000.00');
+
+    const card = container.querySelector('.trade-cards .trade-card.card-sell')!;
+    const assessableRow = Array.from(card.querySelectorAll('.trade-card-row')).find(
+      row => row.querySelector('.card-label')?.textContent === 'Assessable (THB)',
+    )!;
+    expect(assessableRow.querySelector('.card-value')?.textContent?.trim()).toBe('฿0.00');
+    expect(card.textContent).not.toContain('35,000.00');
+  });
+
+  it('displays +฿35,000.00 for a 2025 cross-year sale when viewing 2026 in both desktop and mobile views', () => {
+    const { container } = render(
+      <TradeTable
+        trades={[crossYearSell]}
+        gains={[crossYearGain]}
+        selectedYear={2026}
+        onEdit={() => {}}
+        onDelete={() => {}}
+        onAddNew={() => {}}
+      />,
+    );
+
+    const desktopRow = container.querySelector('.trade-table tbody tr:not(.trade-detail-row)')!;
+    expect(desktopRow).not.toBeNull();
+    expect(desktopRow.querySelectorAll('td')[6].textContent?.trim()).toBe('+฿35,000.00');
+
+    const card = container.querySelector('.trade-cards .trade-card.card-sell')!;
+    const assessableRow = Array.from(card.querySelectorAll('.trade-card-row')).find(
+      row => row.querySelector('.card-label')?.textContent === 'Assessable (THB)',
+    )!;
+    expect(assessableRow.querySelector('.card-value')?.textContent?.trim()).toBe('+฿35,000.00');
+  });
+
+  it('formats negative gainUSD as -$150.00 (never $-150.00) and preserves sub-cent priceUSD 0.0025', () => {
+    const lossSell = makeTrade({
+      id: 'loss-sell',
+      date: '2026-06-01',
+      symbol: 'PENNY',
+      type: 'SELL',
+      quantity: 10000,
+      priceUSD: 0.0025,
+      grossAmountUSD: undefined,
+      commissionUSD: 0,
+      exchangeFeeUSD: 0,
+      tafFeeUSD: 0,
+      commissionRebateUSD: 0,
+      vatUSD: 0,
+    });
+    const lossGain = {
+      sellTradeId: 'loss-sell',
+      symbol: 'PENNY',
+      provider: 'Dime' as const,
+      sellDate: '2026-06-01',
+      sellQuantity: 10000,
+      buyCostBasisUSD: 175,
+      sellRevenueUSD: 25,
+      gainUSD: -150,
+      gainPercent: -150 / 175,
+      matchedLots: [],
+      remittances: [],
+      totalRemittedUSD: 0,
+      remainingProceedsUSD: 25,
+      taxableGainTHB: 0,
+    };
+
+    const { container } = render(
+      <TradeTable
+        trades={[lossSell]}
+        gains={[lossGain]}
+        selectedYear={2026}
+        onEdit={() => {}}
+        onDelete={() => {}}
+        onAddNew={() => {}}
+      />,
+    );
+
+    const row = container.querySelector('.trade-table tbody tr:not(.trade-detail-row)')!;
+    expect(row.textContent).toContain('-$150.00');
+    expect(row.textContent).not.toContain('$-150.00');
+    expect(row.textContent).toContain('$0.0025');
+
+    const card = container.querySelector('.trade-cards .trade-card.card-sell')!;
+    expect(card.textContent).toContain('-$150.00');
+    expect(card.textContent).not.toContain('$-150.00');
+    expect(card.textContent).toContain('$0.0025');
   });
 });

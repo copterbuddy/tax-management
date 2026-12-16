@@ -1621,6 +1621,13 @@ a:hover {
   color: var(--color-danger);
 }
 
+.form-warning {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-warning);
+  margin-top: var(--space-1);
+}
+
 .warning-msg {
   font-size: var(--text-xs);
   color: var(--color-warning);

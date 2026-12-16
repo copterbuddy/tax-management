@@ -113,7 +113,8 @@ describe('AuthService', () => {
       'UNAUTHORIZED',
     );
 
-    // Disable account in sheet and verify login + session fail with UNAUTHORIZED
+    // Cache session first, then disable account in sheet -> both login AND cached resolveSession fail
+    expect(auth.resolveSession(loggedIn.token).userId).toBe(loggedIn.user.userId);
     const userRow = deserializeUserRow(store.readAllRows(SHEET_NAMES.USERS)[0]);
     store.updateRowAt(SHEET_NAMES.USERS, 0, serializeUserRow({ ...userRow, status: 'DISABLED' }));
 
@@ -121,6 +122,7 @@ describe('AuthService', () => {
       () => auth.login({ email: 'carol@example.com', password: 'SecretPassword9' }),
       'UNAUTHORIZED',
     );
+    expectApiError(() => auth.resolveSession(loggedIn.token), 'UNAUTHORIZED');
   });
 
   it('revokes session and evicts cache on logout, and rejects expired sessions', () => {
@@ -226,5 +228,195 @@ describe('AuthService', () => {
         }),
       'UNAUTHORIZED',
     );
+  });
+});
+
+describe('AuthService hardening & fail-closed password reset (Task 10.1)', () => {
+  it('synchronizes resolveSession with LockService so contention returns LOCK_TIMEOUT without cache repopulation', () => {
+    const { auth, lock } = createFixture();
+    const s = auth.signup({
+      email: 'sync@example.com',
+      password: 'Password123',
+      displayName: 'Sync',
+    });
+
+    lock.simulateTimeout = true;
+    expectApiError(() => auth.resolveSession(s.token), 'LOCK_TIMEOUT');
+  });
+
+  it('prunes expired and revoked sessions on logout, createSession, and password reset', () => {
+    const { auth, store, advanceMs } = createFixture({ PASSWORD_RESET_MODE: 'DIRECT' });
+    const s1 = auth.signup({
+      email: 'prune@example.com',
+      password: 'Password123',
+      displayName: 'Prune',
+    });
+    const s2 = auth.login({ email: 'prune@example.com', password: 'Password123' });
+    expect(store.readAllRows(SHEET_NAMES.SESSIONS)).toHaveLength(2);
+
+    // Logout prunes s1 instead of leaving a revoked row
+    auth.logout(auth.resolveSession(s1.token));
+    expect(store.readAllRows(SHEET_NAMES.SESSIONS)).toHaveLength(1);
+
+    // Advance past TTL, create new session -> expired s2 is pruned automatically
+    advanceMs(SESSION_TTL_MS + 1000);
+    auth.login({ email: 'prune@example.com', password: 'Password123' });
+    expect(store.readAllRows(SHEET_NAMES.SESSIONS)).toHaveLength(1);
+
+    // Reset password prunes all remaining sessions
+    auth.resetPassword({ email: 'prune@example.com', newPassword: 'Password456' });
+    expect(store.readAllRows(SHEET_NAMES.SESSIONS)).toHaveLength(0);
+    void s2;
+  });
+
+  it('defaults PASSWORD_RESET_MODE to DISABLED (FORBIDDEN) when unset and blocks DISABLED users even in DIRECT mode', () => {
+    const { auth, store } = createFixture(); // PASSWORD_RESET_MODE unset!
+    auth.signup({
+      email: 'defaultoff@example.com',
+      password: 'Password123',
+      displayName: 'DefaultOff',
+    });
+
+    expectApiError(
+      () => auth.resetPassword({ email: 'defaultoff@example.com', newPassword: 'NewPassword999' }),
+      'FORBIDDEN',
+    );
+
+    const directFix = createFixture({ PASSWORD_RESET_MODE: 'DIRECT' });
+    directFix.auth.signup({
+      email: 'dis@example.com',
+      password: 'Password123',
+      displayName: 'Dis',
+    });
+    const uRow = deserializeUserRow(directFix.store.readAllRows(SHEET_NAMES.USERS)[0]);
+    directFix.store.updateRowAt(SHEET_NAMES.USERS, 0, serializeUserRow({ ...uRow, status: 'DISABLED' }));
+
+    expectApiError(
+      () => directFix.auth.resetPassword({ email: 'dis@example.com', newPassword: 'NewPassword999' }),
+      'UNAUTHORIZED',
+    );
+    void store;
+  });
+
+  it('releases ScriptLock around PBKDF2 hashing in signup and login', () => {
+    const store = new InMemorySheetStore();
+    const lock = new InMemoryLockProvider();
+    const cache = new InMemoryCacheProvider();
+    const baseCrypto = new NodeCryptoProvider(nodeCrypto);
+    const lockStatesDuringPbkdf2: boolean[] = [];
+    const spyingCrypto = {
+      sha256: (data: Uint8Array) => baseCrypto.sha256(data),
+      hmacSha256: (key: Uint8Array, msg: Uint8Array) => {
+        lockStatesDuringPbkdf2.push(lock.locked);
+        return baseCrypto.hmacSha256(key, msg);
+      },
+      randomBytes: (len: number) => baseCrypto.randomBytes(len),
+      randomUuid: () => baseCrypto.randomUuid(),
+    };
+    const auth = new AuthService({
+      store,
+      lock,
+      cache,
+      crypto: spyingCrypto,
+      config: new InMemoryConfigProvider(),
+      pbkdf2Iterations: 50,
+    });
+
+    auth.signup({ email: 'pbk@example.com', password: 'Password123', displayName: 'Pbk' });
+    auth.login({ email: 'pbk@example.com', password: 'Password123' });
+    expect(lockStatesDuringPbkdf2.length).toBeGreaterThan(0);
+    expect(lockStatesDuringPbkdf2.every(locked => locked === false)).toBe(true);
+  });
+
+  it('wires index.ts GAS runtime entrypoints cleanly (setupSheets, doGet, api)', async () => {
+    const g = globalThis as Record<string, unknown>;
+    const orig = {
+      sheetId: g.__GAS_SHEET_ID__,
+      SpreadsheetApp: g.SpreadsheetApp,
+      LockService: g.LockService,
+      CacheService: g.CacheService,
+      PropertiesService: g.PropertiesService,
+      HtmlService: g.HtmlService,
+      Utilities: g.Utilities,
+    };
+
+    try {
+      const memStore = new InMemorySheetStore({ autoSetup: false });
+      const props = new Map<string, string>();
+      const memCache = new Map<string, string>();
+      g.__GAS_SHEET_ID__ = 'runtime-sheet-id';
+      g.PropertiesService = {
+        getScriptProperties: () => ({
+          getProperty: (k: string) => props.get(k) ?? null,
+          setProperty: jest.fn(),
+        }),
+      };
+      g.LockService = {
+        getScriptLock: () => ({
+          tryLock: () => true,
+          waitLock: () => {},
+          releaseLock: () => {},
+        }),
+      };
+      g.CacheService = {
+        getScriptCache: () => ({
+          get: (k: string) => memCache.get(k) ?? null,
+          put: (k: string, v: string) => { memCache.set(k, v); },
+          remove: (k: string) => { memCache.delete(k); },
+          removeAll: (ks: string[]) => { ks.forEach(k => memCache.delete(k)); },
+        }),
+      };
+      g.HtmlService = {
+        XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', IFRAME: 'IFRAME' },
+        createHtmlOutputFromFile: () => {
+          const out = {
+            setTitle: () => out,
+            addMetaTag: () => out,
+            setXFrameOptionsMode: () => out,
+          };
+          return out;
+        },
+      };
+      g.Utilities = {
+        DigestAlgorithm: { SHA_256: 'SHA_256' },
+        Charset: { UTF_8: 'UTF_8' },
+        computeDigest: (_a: unknown, v: string) => Array.from(nodeCrypto.createHash('sha256').update(v).digest()),
+        computeHmacSha256Signature: (v: string, k: string) =>
+          Array.from(nodeCrypto.createHmac('sha256', k).update(v).digest()),
+        getUuid: () => nodeCrypto.randomUUID(),
+        formatDate: (d: Date) => d.toISOString().slice(0, 10),
+      };
+      g.SpreadsheetApp = {
+        openById: () => ({
+          getSpreadsheetTimeZone: () => 'Asia/Bangkok',
+          insertSheet: (name: string) => {
+            void memStore;
+            return { getName: () => name, getLastRow: () => 0, getMaxRows: () => 10, setFrozenRows: () => {}, getRange: () => ({ setValues: () => {}, setNumberFormat: () => {}, getValues: () => [[]] }) };
+          },
+          getSheetByName: () => null,
+        }),
+      };
+
+      const { doGet, api, setupSheets } = await import('./index');
+      expect(doGet()).toBeDefined();
+      expect(setupSheets().created).toHaveLength(8);
+      // With PASSWORD_RESET_MODE unset, runtime api rejects resetPassword fail-closed with FORBIDDEN
+      const resetRes = api({
+        action: 'auth.resetPassword',
+        payload: { email: 'nobody@example.com', newPassword: 'Password123' },
+      });
+      expect(resetRes).toEqual({
+        ok: false,
+        error: expect.objectContaining({ code: 'FORBIDDEN' }),
+      });
+    } finally {
+      g.__GAS_SHEET_ID__ = orig.sheetId;
+      g.SpreadsheetApp = orig.SpreadsheetApp;
+      g.LockService = orig.LockService;
+      g.CacheService = orig.CacheService;
+      g.PropertiesService = orig.PropertiesService;
+      g.HtmlService = orig.HtmlService;
+      g.Utilities = orig.Utilities;
+    }
   });
 });

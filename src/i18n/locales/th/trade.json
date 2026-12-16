@@ -11,7 +11,7 @@
   "colQty": "จำนวน",
   "colTotalFees": "ค่าธรรมเนียมรวม (USD)",
   "colTotal": "รวม (USD)",
-  "totalFallbackNote": "คำนวณจาก {{quantity}} × ${{price}} — รายการนี้ยังไม่ได้บันทึกยอดรวมจากสลิป",
+  "totalFallbackNote": "คำนวณจาก {{quantity}} × {{price}} — รายการนี้ยังไม่ได้บันทึกยอดรวมจากสลิป",
   "colGain": "กำไร (USD)",
   "colTaxable": "เงินได้ประเมิน (THB)",
   "colActions": "จัดการ",
@@ -51,7 +51,9 @@
   "sellSelectFirst": "เลือกสัญลักษณ์ก่อน",
   "sellSelectSymbol": "-- เลือกหุ้น --",
   "remitBeforeEdit": "กรุณาลบรายการนำเงินเข้าก่อนแก้ไขรายการขายนี้",
+  "remitBeforeDelete": "กรุณาลบรายการนำเงินเข้าก่อนลบรายการขายนี้",
   "fifoLotsConflict": "การแก้ไขนี้จะทำให้รายการขายภายหลังมีจำนวนหุ้นไม่พอให้จับคู่ — กรุณาปรับจำนวนหรือวันที่",
+  "fifoLotsDeleteConflict": "ไม่สามารถลบรายการซื้อนี้ได้ เนื่องจากมีรายการขายภายหลังที่ใช้ล็อตหุ้นนี้อยู่",
   "searchPlaceholder": "ค้นหาหุ้นหรือหมายเหตุ...",
   "filterAll": "ทั้งหมด",
   "allProviders": "ทุกโบรกเกอร์",
@@ -68,5 +70,13 @@
   "available": "หุ้นที่เหลือ",
   "noLotsAvailable": "ไม่มีหุ้น {{symbol}} คงเหลือในโบรกเกอร์ {{provider}}",
   "insufficientLots": "จำนวนหุ้นคงเหลือในโบรกเกอร์นี้ไม่พอขาย",
-  "mobileDetails": "รายละเอียด"
+  "mobileDetails": "รายละเอียด",
+  "formDateInvalid": "กรุณาระบุวันที่ให้ถูกต้อง",
+  "formDateOutOfRange": "วันที่อยู่นอกช่วงที่อนุญาต",
+  "formSymbolRequired": "กรุณาระบุชื่อหุ้น",
+  "formQuantityPositive": "จำนวนต้องมากกว่า 0",
+  "formPriceRange": "ราคาอยู่นอกช่วงที่อนุญาต",
+  "rebateExceedsFees": "ส่วนลดค่าคอมมิชชันต้องไม่เกินค่าธรรมเนียมรวม (${{total}})",
+  "insufficientLotsDetail": "จำนวนหุ้นคงเหลือไม่พอ — {{symbol}} จาก {{provider}} เหลือเพียง {{available}} หุ้น",
+  "formAmountNonNegative": "ต้องเป็น 0 หรือมากกว่า"
 }

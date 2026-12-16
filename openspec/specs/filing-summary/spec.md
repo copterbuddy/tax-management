@@ -23,12 +23,12 @@ The dashboard header SHALL expose a single action, labelled with the selected gl
 
 ### Requirement: The summary reports the figures a return asks for
 
-The sheet SHALL report, for the selected year: gross dividend income, capital-gain assessable income, and total assessable income (`dividendGrossTHB + capitalGainTHB`) grouped together in the Assessable Income section, and SHALL visually separate withholding tax credit (`dividendCreditTHB`) into a distinct Tax Credit subsection below `totalAssessableTHB` with a brief label clarifying that withholding credit is not summed into assessable income. Every figure SHALL be stated in THB, formatted with `.mono` tabular numerals, and equal the values the app already computes for that year.
+The sheet and `buildFilingFigures` SHALL verify matching `taxYear` inputs and report, for the selected year: gross dividend income, capital-gain assessable income, total assessable income (`dividendGrossTHB + capitalGainTHB`), and total remitted USD (`remittedUSD = gainSummary.totalRemittedUSD + dividendSummary.totalRemittedUSD`), grouping assessable items together and visually separating withholding tax credit (`dividendCreditTHB`) into a distinct Tax Credit subsection below `totalAssessableTHB` with a brief label clarifying that withholding credit is not summed into assessable income. Every THB figure SHALL be formatted with `.mono` tabular numerals and equal the values the app already computes for that year.
 
 #### Scenario: Figures separate assessable income from withholding tax credit
 
-- **WHEN** the 2026 book reports `15.94 THB` of gross dividends, `2.39 THB` of withholding credit, and `10,958.25 THB` of capital-gain income
-- **THEN** the Assessable Income section shows gross dividends (`15.94 THB`), capital-gain income (`10,958.25 THB`), and total assessable income (`10,974.19 THB`)
+- **WHEN** the 2026 book reports `15.94 THB` of gross dividends (from `$0.42` remitted dividends), `2.39 THB` of withholding credit, and `10,958.25 THB` of capital-gain income (from `$1,000` remitted proceeds)
+- **THEN** the Assessable Income section shows gross dividends (`15.94 THB`), capital-gain income (`10,958.25 THB`), and total assessable income (`10,974.19 THB`), while `buildFilingFigures.remittedUSD` includes both capital-gain and dividend remitted USD (`1,000.42`)
 - **AND** withholding credit (`2.39 THB`) appears in a separate Tax Credit section below the total assessable income divider
 
 #### Scenario: A year with no figures still opens
@@ -38,12 +38,17 @@ The sheet SHALL report, for the selected year: gross dividend income, capital-ga
 
 ### Requirement: The sheet states whether the year is ready to file
 
-The sheet SHALL list what blocks filing, in the active language: that no remittance exists for the year, and how many of the year's remittances are flagged unresolved. When nothing blocks it, the sheet SHALL say the year is ready instead of showing an empty list.
+The sheet and `findFilingIssues` SHALL inspect both capital-gain remittances and dividend remittances for the selected year, listing what blocks filing in the active language: that neither capital-gain nor dividend remittances exist for the year (`noData`), and how many capital-gain remittances are flagged unresolved. When at least one capital-gain or dividend remittance exists and none are unresolved, the sheet SHALL say the year is ready instead of reporting `noData` or an empty list.
 
 #### Scenario: A year without remittances is reported
 
-- **WHEN** the selected year has no remittances
+- **WHEN** the selected year has zero capital-gain remittances and zero dividend remittances
 - **THEN** the sheet reports that there is nothing remitted for that year
+
+#### Scenario: A dividend-only year is reported ready without noData warning
+
+- **WHEN** the selected year has `฿200,000` in remitted dividend income and zero capital-gain remittances
+- **THEN** `findFilingIssues` returns no `noData` warning, the dashboard header indicator does not warn amber, and the sheet states that the year is ready to file
 
 #### Scenario: Unresolved remittances are counted
 
@@ -58,13 +63,13 @@ The sheet SHALL list what blocks filing, in the active language: that no remitta
 
 ### Requirement: The figures export to a spreadsheet file
 
-The sheet SHALL offer one export action that produces a CSV containing the year, each figure, and its label. The file SHALL begin with a UTF-8 byte-order mark so spreadsheet software reads Thai labels correctly, and SHALL contain one row per figure with the label and the amount in separate columns.
+The sheet SHALL offer one export action that produces a CSV containing the year, each figure, and its label, ordering assessable components and `total` before the separated `dividendCredit` row below `total` and reconciling cent-rounded exported totals so rounded component rows add up to the exported total row. The file SHALL begin with a UTF-8 byte-order mark so spreadsheet software reads Thai labels correctly, and SHALL contain one row per figure with the label and the amount in separate columns.
 
 #### Scenario: Export contains every figure once
 
-- **WHEN** the user exports the 2026 summary
-- **THEN** the file contains the year, the gross dividend, the credit, the capital gain and the total
-- **AND** each appears exactly once
+- **WHEN** the user exports a 2026 summary with `dividendGrossTHB = 15.934`, `capitalGainTHB = 10958.254`, `dividendCreditTHB = 2.39`
+- **THEN** the CSV rows place `dividendGross`, `capitalGain`, and `total` above a separated `dividendCredit` row, and the exported total equals the sum of the exported two-decimal component lines (`15.93 + 10958.25 = 10974.18` or consistently rounded components)
+- **AND** each figure appears exactly once
 
 #### Scenario: Thai labels survive a spreadsheet import
 

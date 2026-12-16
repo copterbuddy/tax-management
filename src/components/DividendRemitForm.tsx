@@ -13,6 +13,10 @@ import {
   type ValidationErrorCode,
 } from '../engine/dividendEngine';
 import { BaseDialog } from './BaseDialog';
+import { formatFxRate } from '../utils/format';
+import { VALIDATION } from '../constants';
+import { getLocalTodayIsoDate, isValidCalendarDate } from '../utils/date';
+import { isFxOutsideTypicalRange } from '../validation/schemas';
 
 interface DividendRemitFormProps {
   open: boolean;
@@ -34,7 +38,7 @@ export function DividendRemitForm({
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const submittedRef = useRef(false);
   const [rootError, setRootError] = useState('');
-  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const today = useMemo(() => getLocalTodayIsoDate(), []);
 
   const schema = useMemo(
     () =>
@@ -42,7 +46,11 @@ export function DividendRemitForm({
         remitDate: z
           .string()
           .min(1, { message: t('dividend:remitDateRequired') })
-          .refine(val => val <= today, { message: t('dividend:remitDateRequired') }),
+          .refine(val => isValidCalendarDate(val), { message: t('dividend:remitDateRequired') })
+          .refine(val => val <= today, { message: t('dividend:remitDateFutureError') })
+          .refine(val => val >= dividend.date, {
+            message: t('dividend:remitDateBeforeDividend', { date: dividend.date }),
+          }),
         remitFxRate: z
           .number({ message: t('dividend:remitFxRequired') })
           .positive({ message: t('dividend:remitFxRequired') }),
@@ -51,7 +59,7 @@ export function DividendRemitForm({
           .positive({ message: t('remittance:remitAmountPositive') }),
         notes: z.string().optional(),
       }),
-    [t, today],
+    [t, today, dividend.date],
   );
 
   type FormValues = z.infer<typeof schema>;
@@ -93,6 +101,8 @@ export function DividendRemitForm({
 
   // ─── Computed ────────────────────────────────────────────────────────
 
+  const remainingNetUSD = Math.max(0, dividend.netAmountUSD - dividend.totalRemittedUSD);
+
   const whtCreditTHB = useMemo(
     () =>
       calculateWhtCredit(
@@ -100,17 +110,18 @@ export function DividendRemitForm({
         dividend.netAmountUSD,
         dividend.whtAmountUSD,
         watchedFxRate,
+        remainingNetUSD,
       ),
-    [watchedAmount, dividend.netAmountUSD, dividend.whtAmountUSD, watchedFxRate],
+    [watchedAmount, dividend.netAmountUSD, dividend.whtAmountUSD, watchedFxRate, remainingNetUSD],
   );
 
   const remitTHB = watchedAmount * watchedFxRate;
-  const reportableIncomeTHB = remitTHB; // must derive from remitFxRate, never dividendFxRate (BR2)
+  const reportableIncomeTHB = remitTHB + whtCreditTHB; // PND 90 gross assessable income (Net received + WHT credit)
 
   // ─── Handlers ────────────────────────────────────────────────────────
 
   const handleRemitAll = () => {
-    setValue('amountUSD', dividend.remainingToRemitUSD, {
+    setValue('amountUSD', Math.round(dividend.remainingToRemitUSD * 1e6) / 1e6, {
       shouldValidate: true,
       shouldDirty: true,
     });
@@ -142,6 +153,7 @@ export function DividendRemitForm({
       dividend.netAmountUSD,
       dividend.whtAmountUSD,
       data.remitFxRate,
+      remainingNetUSD,
     );
 
     const remittance: DividendRemittance = {
@@ -188,7 +200,7 @@ export function DividendRemitForm({
       title={t('dividend:remitDialogTitle')}
       subtitle={`(${dividend.symbol} — $${dividend.remainingToRemitUSD.toFixed(2)} ${t('dividend:remitRemaining')})`}
     >
-      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
+      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form" noValidate>
         {rootError && (
           <div className="form-error-banner" role="alert">{rootError}</div>
         )}
@@ -212,7 +224,7 @@ export function DividendRemitForm({
               id="dremit-fx"
               type="number"
               inputMode="decimal"
-              step="0.01"
+              step="any"
               min={0}
               {...register('remitFxRate', {
                 setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
@@ -221,6 +233,11 @@ export function DividendRemitForm({
               placeholder="e.g. 35.00"
             />
             {errors.remitFxRate && <span className="error-msg">{errors.remitFxRate.message}</span>}
+            {isFxOutsideTypicalRange(watchedFxRate) && (
+              <span className="form-warning" role="status">
+                {t('common:fxSoftWarning', { fx: watchedFxRate, min: VALIDATION.FX_RATE_MIN, max: VALIDATION.FX_RATE_MAX })}
+              </span>
+            )}
           </div>
         </div>
 
@@ -232,7 +249,7 @@ export function DividendRemitForm({
               id="dremit-amount"
               type="number"
               inputMode="decimal"
-              step="0.01"
+              step="any"
               min={0}
               {...register('amountUSD', {
                 setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
@@ -262,7 +279,7 @@ export function DividendRemitForm({
             <div className="remit-preview-title">{t('dividend:remitPreviewTitle')}</div>
             <div className="remit-preview-line">
               <span>{t('dividend:remitPreviewReceived')}:</span>
-              <span className="mono">${watchedAmount.toFixed(2)} × {watchedFxRate.toFixed(2)} = ฿{remitTHB.toFixed(2)}</span>
+              <span className="mono">${watchedAmount.toFixed(2)} × {formatFxRate(watchedFxRate)} = ฿{remitTHB.toFixed(2)}</span>
             </div>
             <div className="remit-preview-divider" />
             <div className="remit-preview-line" style={{ fontWeight: 600 }}>

@@ -48,7 +48,7 @@ const existing: RemittanceRecord = {
 function renderForm(props: Partial<Parameters<typeof RemitForm>[0]> = {}) {
   const onSubmit = jest.fn();
   const onCancel = jest.fn();
-  const { container } = render(
+  const { container, unmount } = render(
     <RemitForm
       gains={[allw, spgi]}
       onSubmit={onSubmit}
@@ -56,7 +56,7 @@ function renderForm(props: Partial<Parameters<typeof RemitForm>[0]> = {}) {
       {...props}
     />,
   );
-  return { onSubmit, onCancel, container };
+  return { onSubmit, onCancel, container, unmount };
 }
 
 beforeEach(async () => {
@@ -223,5 +223,126 @@ describe('RemitForm — live tax split preview', () => {
     expect(container.querySelector('.remit-cross-year-note')).not.toBeNull();
     fireEvent.change(container.querySelector('#remit-date') as HTMLInputElement, { target: { value: '2025-12-28' } });
     expect(container.querySelector('.remit-cross-year-note')).toBeNull();
+  });
+});
+
+describe('RemitForm cross-layer parity (Task 6.3)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('uses local timezone today at 01:30 ICT (when UTC is still previous day) for default date and max', () => {
+    jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-06-15T18:30:00.000Z');
+    jest.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026);
+    jest.spyOn(Date.prototype, 'getMonth').mockReturnValue(5);
+    jest.spyOn(Date.prototype, 'getDate').mockReturnValue(16);
+
+    const { container } = renderForm({ initialSellTradeId: 'sell_allw' });
+    const dateInput = container.querySelector('#remit-date') as HTMLInputElement;
+    expect(dateInput.value).toBe('2026-06-16');
+    expect(dateInput.max).toBe('2026-06-16');
+  });
+
+  it('shows non-blocking soft warning for FX outside 20-50 and allows submit, while blocking <= 0 (Decision 2.1)', async () => {
+    const { container, onSubmit, unmount } = renderForm({ initialSellTradeId: 'sell_allw' });
+    expect(container.querySelector('form')).toHaveAttribute('novalidate');
+
+    fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/FX Rate/i), { target: { value: '15' } });
+
+    expect(container.querySelector('.form-warning[role="status"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /record/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].fxRateTHB).toBe(15);
+
+    unmount();
+    const { onSubmit: blockedSubmit } = renderForm({ initialSellTradeId: 'sell_allw' });
+    fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/FX Rate/i), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: /record/i }));
+    await act(async () => {});
+    expect(blockedSubmit).not.toHaveBeenCalled();
+  });
+
+  it('rejects remitDate earlier than selected sellDate', async () => {
+    const { container, onSubmit } = renderForm({ initialSellTradeId: 'sell_spgi' }); // sellDate: 2026-05-26
+    fireEvent.change(container.querySelector('#remit-date')!, { target: { value: '2026-05-01' } });
+    fireEvent.change(screen.getByLabelText(/Amount/i), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/FX Rate/i), { target: { value: '35' } });
+    fireEvent.click(screen.getByRole('button', { name: /record/i }));
+
+    await act(async () => {});
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(container.querySelector('.error-msg')?.textContent).toMatch(/sell date|2026-05-26|วันขาย/i);
+  });
+
+  it('renders localized Thai validation errors without hardcoded English messages', async () => {
+    await act(async () => { await i18next.changeLanguage('th'); });
+    const { container } = renderForm();
+    fireEvent.submit(container.querySelector('form')!);
+
+    await act(async () => {});
+    const messages = Array.from(container.querySelectorAll('.error-msg')).map(el => el.textContent ?? '');
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.join(' ')).not.toMatch(/Please select|Amount must be positive|FX rate must be positive/i);
+  });
+});
+
+describe('RemitForm edit mode (Task 7.1)', () => {
+  it('locks the sell trade selector when editing', () => {
+    const { container } = renderForm({ remittance: existing });
+    expect(container.querySelector('#remit-trade')).toBeDisabled();
+  });
+
+  it('quick-fill on an applied edit includes the amount being replaced', () => {
+    renderForm({ remittance: existing });
+    fireEvent.click(screen.getByRole('button', { name: /Remit Remaining/i }));
+    expect((screen.getByLabelText(/Total Amount to Remit/i) as HTMLInputElement).value).toBe('204.75');
+  });
+
+  it('quick-fill on an unapplied edit does not double count the excluded record', () => {
+    const unapplied: RemittanceRecord = { ...existing, amountUSD: 500, unapplied: true };
+    renderForm({
+      remittance: unapplied,
+      gains: [makeGain({ remittances: [unapplied], totalRemittedUSD: 0, remainingProceedsUSD: 204.75 })],
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Remit Remaining/i }));
+    expect((screen.getByLabelText(/Total Amount to Remit/i) as HTMLInputElement).value).toBe('204.75');
+  });
+
+  it('rejects an unapplied edit above the real remaining proceeds', async () => {
+    const unapplied: RemittanceRecord = { ...existing, amountUSD: 500, unapplied: true };
+    const { onSubmit } = renderForm({
+      remittance: unapplied,
+      gains: [makeGain({ remittances: [unapplied], totalRemittedUSD: 0, remainingProceedsUSD: 204.75 })],
+    });
+    fireEvent.change(screen.getByLabelText(/Total Amount to Remit/i), { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await act(async () => {});
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the stored docRef when saving an edit', async () => {
+    const withDoc: RemittanceRecord = { ...existing, docRef: 'https://example.com/slip.pdf' };
+    const { onSubmit } = renderForm({ remittance: withDoc });
+    fireEvent.change(screen.getByLabelText(/Total Amount to Remit/i), { target: { value: '60' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].docRef).toBe('https://example.com/slip.pdf');
+  });
+});
+
+describe('RemitForm number formatting (Task 8.1)', () => {
+  it('formats negative gainUSD as -$150.00 instead of $-150.00 in selector and info bar', () => {
+    const lossGain = makeGain({
+      sellTradeId: 'sell_loss',
+      gainUSD: -150,
+      gainPercent: -0.5,
+      remainingProceedsUSD: 150,
+    });
+    const { container } = renderForm({ gains: [lossGain], initialSellTradeId: 'sell_loss' });
+    expect(container.textContent).toContain('-$150.00');
+    expect(container.textContent).not.toContain('$-150.00');
   });
 });

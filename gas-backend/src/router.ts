@@ -189,15 +189,11 @@ export function createApiRouter(deps: RouterDeps) {
         };
       }
 
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'An unexpected internal error occurred';
       return {
         ok: false,
         error: {
           code: 'INTERNAL_ERROR',
-          message,
+          message: 'An unexpected internal error occurred',
         },
       };
     }

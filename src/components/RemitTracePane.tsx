@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { RemittanceTaxBreakdown } from '../engine/taxJourney';
+import { formatFxRate, formatUsd } from '../utils/format';
 
 const fmt = (val: number) => val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -19,7 +20,7 @@ export function RemitTracePane({ breakdown: b }: { breakdown: RemittanceTaxBreak
                 {t('remittance:traceLot', {
                   date: lot.buyDate,
                   qty: lot.matchedQuantity,
-                  cost: fmt(lot.buyTotalCostUSD),
+                  cost: formatUsd(lot.buyTotalCostUSD),
                 })}
               </span>
             ))
@@ -29,9 +30,9 @@ export function RemitTracePane({ breakdown: b }: { breakdown: RemittanceTaxBreak
           <strong>{t('remittance:traceStep2Title')}</strong>
           <span className="mono">
             {t('remittance:traceSale', {
-              revenue: fmt(b.sellRevenueUSD),
-              cost: fmt(b.buyCostBasisUSD),
-              gain: fmt(b.saleGainUSD),
+              revenue: formatUsd(b.sellRevenueUSD),
+              cost: formatUsd(b.buyCostBasisUSD),
+              gain: formatUsd(b.saleGainUSD),
               pct: (b.gainPercent * 100).toFixed(1),
             })}
           </span>
@@ -45,22 +46,22 @@ export function RemitTracePane({ breakdown: b }: { breakdown: RemittanceTaxBreak
               {t('remittance:traceSplit', {
                 index: b.trancheIndex,
                 count: b.trancheCount,
-                amount: fmt(b.amountUSD),
-                principal: fmt(b.taxFreePrincipalUSD),
-                gain: fmt(b.taxableGainUSD),
+                amount: formatUsd(b.amountUSD),
+                principal: formatUsd(b.taxFreePrincipalUSD),
+                gain: formatUsd(b.taxableGainUSD),
               })}
             </span>
           )}
           {b.reinvestedUSD > 0 && (
-            <span className="mono">{t('remittance:traceReinvested', { amount: fmt(b.reinvestedUSD) })}</span>
+            <span className="mono">{t('remittance:traceReinvested', { amount: formatUsd(b.reinvestedUSD) })}</span>
           )}
         </li>
         <li className="remit-trace-step">
           <strong>{t('remittance:traceStep4Title')}</strong>
           <span className="mono">
             {t('remittance:traceThb', {
-              amount: fmt(b.amountUSD),
-              fx: b.fxRateTHB.toFixed(2),
+              amount: formatUsd(b.amountUSD),
+              fx: formatFxRate(b.fxRateTHB),
               thb: fmt(b.amountTHB),
               assessable: b.unapplied ? '—' : fmt(b.assessableIncomeTHB),
             })}

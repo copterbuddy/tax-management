@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BaseDialog } from './BaseDialog';
+import { documentLinkSchema } from '../validation/schemas';
 
 interface DocRefDialogProps {
   /** Remittance label shown in the title, e.g. "ALLW · 2026-04-07". */
@@ -10,7 +11,7 @@ interface DocRefDialogProps {
   onClose: () => void;
 }
 
-const isWebUrl = (value: string): boolean => /^https?:\/\/\S+$/i.test(value.trim());
+const isWebUrl = (value: string): boolean => documentLinkSchema.safeParse(value.trim()).success;
 
 /**
  * Attach, change or remove the link to a remittance's supporting document.

@@ -1,3 +1,5 @@
+import i18next from '../i18n/index';
+import { act } from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useRef, useState } from 'react';
@@ -37,6 +39,11 @@ function DialogHarness({ role = 'dialog' as 'dialog' | 'alertdialog' }) {
 }
 
 describe('BaseDialog', () => {
+  beforeEach(async () => {
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
+  });
   it('renders nothing when open is false', () => {
     render(
       <BaseDialog open={false} onClose={jest.fn()} title="Hidden">

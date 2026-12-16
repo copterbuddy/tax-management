@@ -167,4 +167,35 @@ describe('FilingSummarySheet — year lock', () => {
     expect(writeText.mock.calls[0][0]).toContain('2026');
     expect(screen.getByRole('button', { name: /คัดลอกแล้ว/ })).toBeInTheDocument();
   });
+
+  it('orders copied summary lines with total assessable income before withholding tax credit', () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    render(
+      <FilingSummarySheet figures={figures} issues={[]} onLock={() => {}} onUnlock={() => {}}
+        onExport={() => {}} onClose={() => {}} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /คัดลอกตัวเลข/ }));
+    const copiedText = writeText.mock.calls[0][0] as string;
+    const totalIdx = copiedText.indexOf(i18next.t('common:filingTotal'));
+    const creditIdx = copiedText.indexOf(i18next.t('common:filingDividendCredit'));
+    expect(totalIdx).toBeGreaterThan(-1);
+    expect(creditIdx).toBeGreaterThan(totalIdx);
+  });
+
+  it('flags drift warning instead of match when locked snapshot contains NaN', () => {
+    const corruptLocked = {
+      lockedAt: '2027-03-01T10:00:00.000Z',
+      figures: { ...figures, capitalGainTHB: Number.NaN },
+    };
+    render(
+      <FilingSummarySheet figures={figures} issues={[]} locked={corruptLocked} onLock={() => {}} onUnlock={() => {}}
+        onExport={() => {}} onClose={() => {}} />,
+    );
+
+    expect(document.querySelector('.filing-lock-warn')?.textContent).toMatch(/กำไรจากเงินลงทุน/);
+    expect(screen.queryByText(/ยังตรงกับที่ยื่นไว้/)).toBeNull();
+  });
 });

@@ -454,3 +454,17 @@ describe('RemittanceLog — MonthlyRemittanceChart & month filter', () => {
     expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(2);
   });
 });
+
+describe('RemittanceLog number formatting (Task 8.1)', () => {
+  it('renders 4-decimal FX rates (32.0355) without 2-decimal truncation in desktop table and mobile cards', () => {
+    const { container } = renderLog({
+      remittances: [
+        { id: 'r_fx4', sellTradeId: 'sell_allw', amountUSD: 75, remitDate: '2026-03-09', fxRateTHB: 32.0355 },
+      ],
+    });
+    expect(container.querySelector('.remit-log-table tbody')!.textContent).toContain('@ 32.0355');
+    expect(container.querySelector('.remit-log-table tbody')!.textContent).not.toContain('@ 32.04');
+    expect(container.querySelector('.trade-cards')!.textContent).toContain('@ 32.0355');
+    expect(container.querySelector('.trade-cards')!.textContent).not.toContain('@ 32.04');
+  });
+});

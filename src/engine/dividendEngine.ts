@@ -9,7 +9,7 @@ import type {
   DividendSummary,
   TradeTransaction,
 } from '../types/trade';
-import { MONEY_TOLERANCE_USD } from '../constants';
+import { FLOAT_EPS, MONEY_TOLERANCE_USD } from '../constants';
 
 // ─── THB Snapshot at Dividend Date ──────────────────────────────────────────
 
@@ -43,16 +43,35 @@ export function calculateDividendTHB(
 /**
  * Calculate WHT credit in THB for a remittance.
  * Uses remittance-date FX rate per Thai Revenue Department rules.
- * Credit is proportional to the fraction of net dividend remitted.
+ * Credit is proportional to the fraction of net dividend remitted, capped at 100%.
  */
 export function calculateWhtCredit(
   remitAmountUSD: number,
   netAmountUSD: number,
   whtAmountUSD: number,
   remitFxRate: number,
+  remainingNetAmountUSD?: number,
 ): number {
-  if (netAmountUSD <= 0) return 0;
-  const proportion = remitAmountUSD / netAmountUSD;
+  if (
+    !Number.isFinite(remitAmountUSD) ||
+    !Number.isFinite(netAmountUSD) ||
+    !Number.isFinite(whtAmountUSD) ||
+    !Number.isFinite(remitFxRate) ||
+    remitAmountUSD <= 0 ||
+    netAmountUSD <= 0 ||
+    whtAmountUSD <= 0 ||
+    remitFxRate <= 0
+  ) {
+    return 0;
+  }
+  const capNet =
+    remainingNetAmountUSD !== undefined
+      ? Number.isFinite(remainingNetAmountUSD)
+        ? Math.min(netAmountUSD, Math.max(0, remainingNetAmountUSD))
+        : 0
+      : netAmountUSD;
+  const effectiveRemitUSD = Math.min(remitAmountUSD, capNet);
+  const proportion = Math.min(1, effectiveRemitUSD / netAmountUSD);
   return proportion * whtAmountUSD * remitFxRate;
 }
 
@@ -67,21 +86,39 @@ export interface ValidationResult {
 }
 
 /**
- * Check that a remittance amount does not exceed the remaining amount.
- * Returns { valid: true } or { valid: false, code, message }.
+ * Check that a remittance amount is finite, positive, and does not push
+ * cumulative remittances past netAmountUSD + tolerance.
  */
 export function validateRemittance(
   dividend: DividendRecord,
   amountUSD: number,
 ): ValidationResult {
-  if (amountUSD <= 0) {
+  if (!Number.isFinite(amountUSD) || amountUSD <= 0) {
     return { valid: false, code: 'nonPositive', message: 'จำนวนเงินต้องมากกว่า 0' };
   }
-  if (amountUSD > dividend.remainingToRemitUSD + MONEY_TOLERANCE_USD) {
+  if (!Number.isFinite(dividend.netAmountUSD) || dividend.netAmountUSD <= 0) {
     return {
       valid: false,
       code: 'exceedsRemaining',
-      message: `จำนวนเงินเกินที่สามารถนำเข้าได้ ($ ${dividend.remainingToRemitUSD.toFixed(2)})`,
+      message: 'จำนวนเงินเกินที่สามารถนำเข้าได้ ($ 0.00)',
+    };
+  }
+  const priorRemitted = dividend.remittances.reduce((sum, r) => sum + r.amountUSD, 0);
+  const effectivePrior = Math.max(
+    dividend.totalRemittedUSD,
+    priorRemitted,
+    dividend.netAmountUSD - dividend.remainingToRemitUSD,
+  );
+  const trueRemaining = dividend.netAmountUSD - effectivePrior;
+  if (
+    trueRemaining <= FLOAT_EPS ||
+    amountUSD > trueRemaining + MONEY_TOLERANCE_USD + FLOAT_EPS
+  ) {
+    const displayRemaining = Math.max(0, trueRemaining);
+    return {
+      valid: false,
+      code: 'exceedsRemaining',
+      message: `จำนวนเงินเกินที่สามารถนำเข้าได้ ($ ${displayRemaining.toFixed(2)})`,
     };
   }
   return { valid: true };
@@ -92,18 +129,38 @@ export function validateRemittance(
 /**
  * Record a remittance against a dividend record.
  * Returns a new DividendRecord with updated totals — does NOT mutate the original.
- * Throws if remittance exceeds remaining amount.
+ * Throws if remittance exceeds remaining amount or mismatches dividendId.
  */
 export function applyDividendRemittance(
   record: DividendRecord,
   remittance: DividendRemittance,
 ): DividendRecord {
+  if (remittance.dividendId !== record.id) {
+    throw new Error('Remittance does not match dividend record');
+  }
   const validation = validateRemittance(record, remittance.amountUSD);
   if (!validation.valid) {
     throw new Error(validation.message);
   }
+  if (!Number.isFinite(remittance.remitFxRate) || remittance.remitFxRate <= 0) {
+    throw new Error('Remittance FX rate must be a finite positive number');
+  }
 
-  const updatedRemittances = [...record.remittances, remittance];
+  const priorRemitted = record.remittances.reduce((sum, r) => sum + r.amountUSD, 0);
+  const remainingBefore = Math.max(0, record.netAmountUSD - priorRemitted);
+  const maxWhtCredit = calculateWhtCredit(
+    remittance.amountUSD,
+    record.netAmountUSD,
+    record.whtAmountUSD,
+    remittance.remitFxRate,
+    remainingBefore,
+  );
+  const cappedRemittance: DividendRemittance = {
+    ...remittance,
+    whtCreditTHB: Math.min(remittance.whtCreditTHB, maxWhtCredit),
+  };
+
+  const updatedRemittances = [...record.remittances, cappedRemittance];
   const totalRemittedUSD = updatedRemittances.reduce((sum, r) => sum + r.amountUSD, 0);
 
   return {
@@ -124,7 +181,8 @@ export function getAvailableSymbols(trades: TradeTransaction[]): string[] {
   const symbols = new Set<string>();
   for (const trade of trades) {
     if (trade.type === 'BUY') {
-      symbols.add(trade.symbol);
+      const normalized = trade.symbol.trim().toUpperCase();
+      if (normalized) symbols.add(normalized);
     }
   }
   return Array.from(symbols).sort();
@@ -144,6 +202,7 @@ export function computeDividendSummary(
   records: DividendRecord[],
   year: number,
 ): DividendSummary {
+  const yearStr = String(year);
   let totalGrossUSD = 0;
   let totalWhtUSD = 0;
   let totalNetUSD = 0;
@@ -156,27 +215,40 @@ export function computeDividendSummary(
   let remittedCount = 0;
 
   for (const record of records) {
-    // Filter remittances for this year
-    const yearRemits = record.remittances.filter(r =>
-      r.remitDate.startsWith(String(year)),
-    );
-
-    if (yearRemits.length === 0) continue; // No remittance this year → skip
-
-    // Calculate totals for remittances in this year
+    let priorRemittedUSD = 0;
+    let hasRemitThisYear = false;
     let yearRemittedUSD = 0;
+    let yearEffectiveNetUSD = 0;
     let yearReportableTHB = 0;
     let yearWhtCreditTHB = 0;
 
-    for (const remit of yearRemits) {
-      yearRemittedUSD += remit.amountUSD;
-      yearReportableTHB += remit.reportableIncomeTHB;
-      yearWhtCreditTHB += remit.whtCreditTHB;
+    for (const remit of record.remittances) {
+      const remainingBefore = Math.max(0, record.netAmountUSD - priorRemittedUSD);
+      const effectiveUSD = Math.min(remit.amountUSD, remainingBefore);
+      const maxCredit = calculateWhtCredit(
+        remit.amountUSD,
+        record.netAmountUSD,
+        record.whtAmountUSD,
+        remit.remitFxRate,
+        remainingBefore,
+      );
+      const cappedCredit = Math.min(remit.whtCreditTHB, maxCredit);
+      priorRemittedUSD += remit.amountUSD;
+
+      if (remit.remitDate.startsWith(yearStr)) {
+        hasRemitThisYear = true;
+        yearRemittedUSD += remit.amountUSD;
+        yearEffectiveNetUSD += effectiveUSD;
+        yearReportableTHB += remit.reportableIncomeTHB;
+        yearWhtCreditTHB += cappedCredit;
+      }
     }
 
-    // For partial remit across years, attribute proportional gross/WHT
+    if (!hasRemitThisYear) continue; // No remittance this year → skip
+
+    // For partial remit across years, attribute proportional gross/WHT capped at 100%
     const remitProportion = record.netAmountUSD > 0
-      ? yearRemittedUSD / record.netAmountUSD
+      ? Math.min(1, yearEffectiveNetUSD / record.netAmountUSD)
       : 0;
 
     totalGrossUSD += record.grossAmountUSD * remitProportion;
@@ -193,7 +265,7 @@ export function computeDividendSummary(
   }
 
   // Sum unremitted across ALL records (not year-filtered)
-  totalUnremittedUSD = records.reduce((sum, r) => sum + r.remainingToRemitUSD, 0);
+  totalUnremittedUSD = records.reduce((sum, r) => sum + Math.max(0, r.remainingToRemitUSD), 0);
 
   return {
     taxYear: year,

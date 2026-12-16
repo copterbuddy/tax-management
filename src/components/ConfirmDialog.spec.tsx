@@ -1,3 +1,4 @@
+import '../i18n/index';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ConfirmDialog } from './ConfirmDialog';
 

@@ -5,7 +5,13 @@
 // transport-failure bootstrap reconciliation, and selective replay rollback.
 
 import { createAction, type ThunkAction, type UnknownAction } from '@reduxjs/toolkit';
-import { computeAllRealizedGains } from '../engine/fifoEngine';
+import { validateRemittance as validateDividendRemittance } from '../engine/dividendEngine';
+import {
+  applyReinvestedAmount,
+  applyRemittance,
+  computeAllRealizedGains,
+  validateRemittance,
+} from '../engine/fifoEngine';
 import { getApiClient, hasCustomApiClient, isGasRuntime } from '../services/apiClient';
 import {
   isApiError,
@@ -20,9 +26,13 @@ import { clearStoredToken } from '../services/tokenStorage';
 import type { DividendRecord, DividendRemittance, RemittanceRecord, TradeTransaction } from '../types/trade';
 import {
   addTrade,
+  clearAllTrades,
+  clearLedgerError,
   deleteRemittance,
   deleteTrade,
   hydrateTrades,
+  importTrades,
+  setLedgerError,
   setReinvestedAmount,
   setRemittanceDocRef,
   updateRemittance,
@@ -32,8 +42,10 @@ import {
 import {
   addDividend,
   addDividendRemittance,
+  clearAllDividends,
   deleteDividend,
   hydrateDividends,
+  importDividends,
   removeDividendRemittance,
   setDividendRemittanceDocRef,
   updateDividend,
@@ -75,6 +87,7 @@ interface SyncRootState {
   trade?: TradeState;
   dividend?: DividendState;
   filing?: FilingState;
+  auth?: { status?: string };
 }
 
 type SyncThunk<R = void> = ThunkAction<R, SyncRootState, unknown, UnknownAction>;
@@ -133,7 +146,8 @@ function toRawDividendRemit(remit: DividendRemittance): RawDividendRemittance {
     remitDate: remit.remitDate,
     amountUSD: remit.amountUSD,
     remitFxRate: remit.remitFxRate,
-    docRef: remit.docRef,
+    ...(remit.notes !== undefined ? { notes: remit.notes } : {}),
+    ...(remit.docRef !== undefined ? { docRef: remit.docRef } : {}),
   };
 }
 
@@ -170,17 +184,57 @@ export function applyOpToSnapshot(
     }
     case 'trade.delete': {
       const { id } = op.payload as SyncOpPayloadMap['trade.delete'];
+      const target = next.trades.find((t) => t.id === id);
+      if (target?.type === 'SELL' && next.remittances.some((r) => r.sellTradeId === id)) {
+        return { ok: false, reason: 'Cannot delete a SELL trade that has recorded remittances' };
+      }
       next.trades = next.trades.filter((t) => t.id !== id);
+      if (target?.type === 'BUY') {
+        try {
+          computeAllRealizedGains(next.trades);
+        } catch (err) {
+          return {
+            ok: false,
+            reason: err instanceof Error ? err.message : 'Cannot delete BUY trade: FIFO lots conflict',
+          };
+        }
+      }
       next.remittances = next.remittances.filter((r) => r.sellTradeId !== id);
       next.saleMetadata = next.saleMetadata.filter((m) => m.sellTradeId !== id);
       return { ok: true, next };
     }
     case 'remit.create': {
       const remit = op.payload as RemittanceRecord;
-      if (!next.trades.some((t) => t.id === remit.sellTradeId)) {
+      const parentTrade = next.trades.find((t) => t.id === remit.sellTradeId && t.type === 'SELL');
+      if (!parentTrade) {
         return { ok: false, reason: 'Parent sell trade not found' };
       }
+      if (remit.remitDate < parentTrade.date) {
+        return { ok: false, reason: `Remittance date cannot be earlier than sell date (${parentTrade.date})` };
+      }
       if (!next.remittances.some((r) => r.id === remit.id)) {
+        try {
+          const { gains } = computeAllRealizedGains(next.trades);
+          let targetGain = gains.find((g) => g.sellTradeId === remit.sellTradeId);
+          if (!targetGain) return { ok: false, reason: 'Parent sell trade not found' };
+          for (const rec of next.remittances.filter((r) => r.sellTradeId === remit.sellTradeId)) {
+            const clean = { ...rec };
+            delete clean.unapplied;
+            if (validateRemittance(targetGain, clean).valid) {
+              targetGain = applyRemittance(targetGain, clean);
+            }
+          }
+          const meta = next.saleMetadata.find((m) => m.sellTradeId === remit.sellTradeId);
+          if (meta?.reinvestedUSD && meta.reinvestedUSD > 0) {
+            targetGain = applyReinvestedAmount(targetGain, Math.min(meta.reinvestedUSD, targetGain.remainingProceedsUSD));
+          }
+          const check = validateRemittance(targetGain, remit);
+          if (!check.valid) {
+            return { ok: false, reason: check.message ?? 'Remittance exceeds remaining proceeds' };
+          }
+        } catch (err) {
+          return { ok: false, reason: err instanceof Error ? err.message : 'Invalid remittance' };
+        }
         next.remittances.push({ ...remit });
       }
       return { ok: true, next };
@@ -209,14 +263,40 @@ export function applyOpToSnapshot(
       if (!next.trades.some((t) => t.id === sellTradeId)) {
         return { ok: false, reason: 'Parent sell trade not found' };
       }
-      const existing = next.saleMetadata.find((m) => m.sellTradeId === sellTradeId);
-      if (existing) {
-        existing.reinvestedUSD = amountUSD;
-        if (note !== undefined) existing.note = note;
+      try {
+        const { gains } = computeAllRealizedGains(next.trades);
+        let targetGain = gains.find((g) => g.sellTradeId === sellTradeId);
+        if (!targetGain) return { ok: false, reason: 'Parent sell trade not found' };
+        for (const rec of next.remittances.filter((r) => r.sellTradeId === sellTradeId)) {
+          const clean = { ...rec };
+          delete clean.unapplied;
+          if (validateRemittance(targetGain, clean).valid) {
+            targetGain = applyRemittance(targetGain, clean);
+          }
+        }
+        applyReinvestedAmount(targetGain, amountUSD);
+      } catch (err) {
+        return {
+          ok: false,
+          reason: err instanceof Error ? err.message : 'Reinvested amount exceeds remaining balance',
+        };
+      }
+      const existingIdx = next.saleMetadata.findIndex((m) => m.sellTradeId === sellTradeId);
+      const existing = existingIdx !== -1 ? next.saleMetadata[existingIdx] : undefined;
+      const cleanNote = note !== undefined ? note.trim() : undefined;
+      const finalNote = cleanNote !== undefined ? (cleanNote || undefined) : existing?.note;
+      const cleanedReinvested = amountUSD > 0 ? amountUSD : undefined;
+
+      if (cleanedReinvested === undefined && finalNote === undefined) {
+        if (existingIdx !== -1) next.saleMetadata.splice(existingIdx, 1);
       } else {
-        const entry: SaleMetadata = { sellTradeId, reinvestedUSD: amountUSD };
-        if (note !== undefined) entry.note = note;
-        next.saleMetadata.push(entry);
+        const entry: SaleMetadata = {
+          sellTradeId,
+          ...(cleanedReinvested !== undefined ? { reinvestedUSD: cleanedReinvested } : {}),
+          ...(finalNote !== undefined ? { note: finalNote } : {}),
+        };
+        if (existingIdx !== -1) next.saleMetadata[existingIdx] = entry;
+        else next.saleMetadata.push(entry);
       }
       return { ok: true, next };
     }
@@ -242,10 +322,30 @@ export function applyOpToSnapshot(
     }
     case 'dividendRemit.create': {
       const remit = op.payload as DividendRemittance;
-      if (!next.dividends.some((d) => d.id === remit.dividendId)) {
+      const parentDiv = next.dividends.find((d) => d.id === remit.dividendId);
+      if (!parentDiv) {
         return { ok: false, reason: 'Parent dividend not found' };
       }
+      if (remit.remitDate < parentDiv.date) {
+        return { ok: false, reason: `Dividend remittance date cannot be earlier than ${parentDiv.date}` };
+      }
       if (!next.dividendRemits.some((r) => r.id === remit.id)) {
+        const alreadyRemitted = next.dividendRemits
+          .filter((r) => r.dividendId === remit.dividendId)
+          .reduce((sum, r) => sum + r.amountUSD, 0);
+        const syntheticRecord: DividendRecord = {
+          ...parentDiv,
+          grossAmountTHB: parentDiv.grossAmountUSD * parentDiv.dividendFxRate,
+          whtAmountTHB: parentDiv.whtAmountUSD * parentDiv.dividendFxRate,
+          netAmountTHB: parentDiv.netAmountUSD * parentDiv.dividendFxRate,
+          totalRemittedUSD: alreadyRemitted,
+          remainingToRemitUSD: Math.max(0, parentDiv.netAmountUSD - alreadyRemitted),
+          remittances: [],
+        };
+        const check = validateDividendRemittance(syntheticRecord, remit.amountUSD);
+        if (!check.valid) {
+          return { ok: false, reason: check.message ?? 'Dividend remittance exceeds remaining net amount' };
+        }
         next.dividendRemits.push(toRawDividendRemit(remit));
       }
       return { ok: true, next };
@@ -347,6 +447,7 @@ function hydrateAllSlicesFromSnapshot(
       remittances: snapshot.remittances,
       saleMetadata: snapshot.saleMetadata,
       preserveYear,
+      preserveLedgerError: preserveYear,
     }),
   );
   dispatch(
@@ -457,35 +558,119 @@ async function executeRemoteRpc(op: PendingSyncOp): Promise<ApiResponse<unknown>
   }
 }
 
+function approxEqual(a: number | undefined, b: number | undefined): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (a === undefined || b === undefined) return false;
+  return Math.abs(a - b) <= 1e-6;
+}
+
 function isOpConfirmedInBootstrap(op: PendingSyncOp, data: BootstrapData): boolean {
   switch (op.kind) {
     case 'trade.create':
       return data.trades.some((t) => t.id === op.entityId);
+    case 'trade.update': {
+      const p = op.payload as TradeTransaction;
+      const srv = data.trades.find((t) => t.id === p.id);
+      if (!srv) return false;
+      return (
+        srv.date === p.date &&
+        srv.symbol.toUpperCase() === p.symbol.trim().toUpperCase() &&
+        srv.type === p.type &&
+        srv.provider === p.provider &&
+        approxEqual(srv.quantity, p.quantity) &&
+        approxEqual(srv.priceUSD, p.priceUSD) &&
+        approxEqual(srv.grossAmountUSD, p.grossAmountUSD) &&
+        approxEqual(srv.commissionUSD, p.commissionUSD) &&
+        approxEqual(srv.exchangeFeeUSD, p.exchangeFeeUSD) &&
+        approxEqual(srv.tafFeeUSD, p.tafFeeUSD) &&
+        approxEqual(srv.commissionRebateUSD, p.commissionRebateUSD) &&
+        approxEqual(srv.vatUSD, p.vatUSD) &&
+        (srv.notes ?? undefined) === (p.notes ?? undefined)
+      );
+    }
     case 'trade.delete':
       return !data.trades.some((t) => t.id === op.entityId);
     case 'remit.create':
       return data.remittances.some((r) => r.id === op.entityId);
+    case 'remit.update': {
+      const p = op.payload as RemittanceRecord;
+      const srv = data.remittances.find((r) => r.id === p.id);
+      if (!srv) return false;
+      return (
+        srv.sellTradeId === p.sellTradeId &&
+        srv.remitDate === p.remitDate &&
+        approxEqual(srv.amountUSD, p.amountUSD) &&
+        approxEqual(srv.fxRateTHB, p.fxRateTHB) &&
+        (srv.notes ?? undefined) === (p.notes ?? undefined) &&
+        (p.docRef === undefined || srv.docRef === p.docRef)
+      );
+    }
     case 'remit.delete':
       return !data.remittances.some((r) => r.id === op.entityId);
+    case 'remit.setDocRef': {
+      const p = op.payload as SyncOpPayloadMap['remit.setDocRef'];
+      const srv = data.remittances.find((r) => r.id === p.remittanceId);
+      if (!srv) return false;
+      return (srv.docRef ?? undefined) === (p.docRef || undefined);
+    }
+    case 'saleMeta.reinvested': {
+      const p = op.payload as SyncOpPayloadMap['saleMeta.reinvested'];
+      const srv = data.saleMetadata.find((m) => m.sellTradeId === p.sellTradeId);
+      const cleanNote = p.note !== undefined ? p.note.trim() : undefined;
+      if (p.amountUSD === 0 && (cleanNote === undefined || cleanNote === '')) {
+        return !srv || ((srv.reinvestedUSD ?? 0) === 0 && !srv.note);
+      }
+      if (!srv) return false;
+      if (!approxEqual(srv.reinvestedUSD ?? 0, p.amountUSD)) return false;
+      if (cleanNote !== undefined && (srv.note ?? '') !== cleanNote) return false;
+      return true;
+    }
     case 'dividend.create':
       return data.dividends.some((d) => d.id === op.entityId);
+    case 'dividend.update': {
+      const p = op.payload as DividendRecord;
+      const srv = data.dividends.find((d) => d.id === p.id);
+      if (!srv) return false;
+      return (
+        srv.date === p.date &&
+        srv.symbol.toUpperCase() === p.symbol.trim().toUpperCase() &&
+        srv.country === p.country &&
+        approxEqual(srv.grossAmountUSD, p.grossAmountUSD) &&
+        approxEqual(srv.whtRate, p.whtRate) &&
+        approxEqual(srv.dividendFxRate, p.dividendFxRate) &&
+        (srv.notes ?? undefined) === (p.notes ?? undefined)
+      );
+    }
     case 'dividend.delete':
       return !data.dividends.some((d) => d.id === op.entityId);
     case 'dividendRemit.create':
       return data.dividendRemits.some((r) => r.id === op.entityId);
     case 'dividendRemit.delete':
       return !data.dividendRemits.some((r) => r.id === op.entityId);
+    case 'dividendRemit.setDocRef': {
+      const p = op.payload as SyncOpPayloadMap['dividendRemit.setDocRef'];
+      const srv = data.dividendRemits.find((r) => r.id === p.remittanceId);
+      if (!srv) return false;
+      return (srv.docRef ?? undefined) === (p.docRef || undefined);
+    }
     case 'yearLock.lock': {
-      const { year } = op.payload as SyncOpPayloadMap['yearLock.lock'];
-      return Boolean(data.yearLocks[year]);
+      const p = op.payload as SyncOpPayloadMap['yearLock.lock'];
+      const lock = data.yearLocks[p.year];
+      if (!lock) return false;
+      return (
+        lock.lockedAt === p.lockedAt &&
+        lock.figures.year === p.figures.year &&
+        approxEqual(lock.figures.dividendGrossTHB, p.figures.dividendGrossTHB) &&
+        approxEqual(lock.figures.dividendCreditTHB, p.figures.dividendCreditTHB) &&
+        approxEqual(lock.figures.capitalGainTHB, p.figures.capitalGainTHB) &&
+        approxEqual(lock.figures.totalAssessableTHB, p.figures.totalAssessableTHB) &&
+        approxEqual(lock.figures.remittedUSD, p.figures.remittedUSD)
+      );
     }
     case 'yearLock.unlock': {
       const { year } = op.payload as SyncOpPayloadMap['yearLock.unlock'];
       return !data.yearLocks[year];
     }
-    default:
-      // For updates / docRef / reinvested, server bootstrap is authoritative
-      return false;
   }
 }
 
@@ -517,7 +702,13 @@ function applyOpLocallyToDomainSlice(
       break;
     case 'saleMeta.reinvested': {
       const p = op.payload as SyncOpPayloadMap['saleMeta.reinvested'];
-      dispatch(setReinvestedAmount({ sellTradeId: p.sellTradeId, amountUSD: p.amountUSD }));
+      dispatch(
+        setReinvestedAmount({
+          sellTradeId: p.sellTradeId,
+          amountUSD: p.amountUSD,
+          ...(p.note !== undefined ? { note: p.note } : {}),
+        }),
+      );
       break;
     }
     case 'dividend.create':
@@ -574,6 +765,7 @@ async function runWorkerLoop(
     const syncState = getState().sync;
     if (!syncState || syncState.queue.length === 0) {
       dispatch(setInFlightOpId(null));
+      getWorkerSlot(getState).running = null;
       return;
     }
 
@@ -612,12 +804,13 @@ async function runWorkerLoop(
       return;
     }
 
-    // 1. Success OR idempotent CONFLICT on retried create
+    // 1. Success OR idempotent CONFLICT only on automatic retry after ambiguous outcome
     const isIdempotentConflict =
       isApiError(res) &&
       res.error.code === 'CONFLICT' &&
       isCreateKind(currentOp.kind) &&
-      (attemptIndex > 0 || Boolean(currentOp.isRetry));
+      currentOp.retryReason !== 'manual' &&
+      (attemptIndex > 0 || currentOp.retryReason === 'auto');
 
     if (!isApiError(res) || isIdempotentConflict) {
       const applied = applyOpToSnapshot(latestSync.confirmedSnapshot, currentOp);
@@ -676,6 +869,14 @@ async function runWorkerLoop(
           );
           const remaining = getState().sync.queue;
           const replayed = selectiveReplay(serverSnapshot, remaining);
+          if (replayed.survivingQueue.length !== remaining.length) {
+            dispatch(
+              replaceQueueAfterFailure({
+                queue: replayed.survivingQueue,
+                confirmedSnapshot: serverSnapshot,
+              }),
+            );
+          }
           hydrateAllSlicesFromSnapshot(dispatch, replayed.snapshot, true);
           continue;
         }
@@ -744,6 +945,15 @@ function ensureWorkerRunning(
   if (!slot.running) {
     slot.running = runWorkerLoop(dispatch, getState).finally(() => {
       slot.running = null;
+      const syncState = getState().sync;
+      if (
+        syncState &&
+        syncState.queue.length > 0 &&
+        shouldUseRemoteApi() &&
+        getState().auth?.status !== 'unauthenticated'
+      ) {
+        void ensureWorkerRunning(dispatch, getState);
+      }
     });
   }
   return slot.running;
@@ -759,6 +969,7 @@ export interface EnqueueOptimisticInput<K extends SyncOpKind = SyncOpKind> {
   label: string;
   payload: SyncOpPayloadMap[K];
   isRetry?: boolean;
+  retryReason?: 'auto' | 'manual';
 }
 
 export function enqueueOptimisticOp<K extends SyncOpKind>(
@@ -775,6 +986,7 @@ export function enqueueOptimisticOp<K extends SyncOpKind>(
       payload: input.payload,
       attempts: 0,
       isRetry: input.isRetry,
+      retryReason: input.retryReason,
     };
 
     if (!shouldUseRemoteApi()) {
@@ -782,16 +994,31 @@ export function enqueueOptimisticOp<K extends SyncOpKind>(
       return;
     }
 
-    const beforeLen = getState().sync.queue.length;
+    if (op.kind === 'saleMeta.reinvested') {
+      const projected = selectiveReplay(
+        getState().sync.confirmedSnapshot,
+        getState().sync.queue,
+      ).snapshot;
+      const check = applyOpToSnapshot(projected, op);
+      if (!check.ok) {
+        dispatch(setLedgerError({ code: 'reinvestedExceedsBalance' }));
+        return;
+      }
+    }
+
+    const beforeQueue = getState().sync.queue;
     dispatch(enqueueOp(op));
     const afterQueue = getState().sync.queue;
-    if (afterQueue.length === beforeLen) {
-      // Deduplicated — already pending
+    if (afterQueue === beforeQueue) {
+      // Identical duplicate — ignored
       return;
     }
 
     const { snapshot } = selectiveReplay(getState().sync.confirmedSnapshot, afterQueue);
     hydrateAllSlicesFromSnapshot(dispatch, snapshot, true);
+    if (op.kind === 'saleMeta.reinvested') {
+      dispatch(clearLedgerError());
+    }
     void ensureWorkerRunning(dispatch, getState);
   };
 }
@@ -810,20 +1037,30 @@ export function retryFailedSyncOp(noticeId: string): SyncThunk<void> {
         label: notice.op.label,
         payload: notice.op.payload,
         isRetry: true,
+        retryReason: notice.error.details?.transport ? 'auto' : 'manual',
       }),
     );
   };
 }
 
-export function drainSyncQueue(): SyncThunk<Promise<void>> {
+export function drainSyncQueue(): SyncThunk<Promise<boolean>> {
   return async (dispatch, getState) => {
-    if (!shouldUseRemoteApi()) return;
+    if (!shouldUseRemoteApi()) {
+      const s = getState().sync;
+      return (s?.queue.length ?? 0) === 0 && (s?.errorQueue.length ?? 0) === 0;
+    }
     const slot = getWorkerSlot(getState);
     if (slot.running) {
       await slot.running;
     } else if (getState().sync.queue.length > 0) {
       await ensureWorkerRunning(dispatch, getState);
     }
+    const post = getState();
+    return (
+      post.auth?.status !== 'unauthenticated' &&
+      (post.sync?.queue.length ?? 0) === 0 &&
+      (post.sync?.errorQueue.length ?? 0) === 0
+    );
   };
 }
 
@@ -837,6 +1074,54 @@ export function runBulkSyncAction(
   action: BulkSyncAction,
 ): SyncThunk<Promise<{ ok: true } | { ok: false; error: ApiError }>> {
   return async (dispatch, getState) => {
+    if (!shouldUseRemoteApi()) {
+      const current = cloneSnapshot(getState().sync?.confirmedSnapshot ?? createEmptySnapshot());
+      if (action.kind === 'trades.importBulk') {
+        dispatch(importTrades(action.trades));
+        const survivingIds = new Set(action.trades.map((t) => t.id));
+        current.trades = action.trades.map((t) => ({ ...t }));
+        current.remittances = current.remittances.filter((r) => survivingIds.has(r.sellTradeId));
+        current.saleMetadata = current.saleMetadata.filter((m) => survivingIds.has(m.sellTradeId));
+      } else if (action.kind === 'trades.clearAll') {
+        dispatch(clearAllTrades());
+        current.trades = [];
+        current.remittances = [];
+        current.saleMetadata = [];
+      } else if (action.kind === 'dividends.importBulk') {
+        dispatch(importDividends(action.dividends));
+        const existingByDiv = new Map<string, RawDividendRemittance[]>();
+        for (const r of current.dividendRemits) {
+          const list = existingByDiv.get(r.dividendId) ?? [];
+          list.push(r);
+          existingByDiv.set(r.dividendId, list);
+        }
+        const nextRemits: RawDividendRemittance[] = [];
+        const nextDivs: RawDividendRecord[] = [];
+        for (const d of action.dividends) {
+          nextDivs.push(toRawDividend(d));
+          const byId = new Map<string, RawDividendRemittance>();
+          for (const ex of existingByDiv.get(d.id) ?? []) byId.set(ex.id, ex);
+          for (const inc of d.remittances ?? []) {
+            const prev = byId.get(inc.id);
+            const rawInc = toRawDividendRemit(inc);
+            byId.set(inc.id, {
+              ...rawInc,
+              ...(rawInc.docRef === undefined && prev?.docRef ? { docRef: prev.docRef } : {}),
+            });
+          }
+          nextRemits.push(...Array.from(byId.values()));
+        }
+        current.dividends = nextDivs;
+        current.dividendRemits = nextRemits;
+      } else if (action.kind === 'dividends.clearAll') {
+        dispatch(clearAllDividends());
+        current.dividends = [];
+        current.dividendRemits = [];
+      }
+      dispatch(updateConfirmedSnapshot(current));
+      return { ok: true };
+    }
+
     await dispatch(drainSyncQueue());
     dispatch(setBulkBusy(true));
     try {
@@ -876,16 +1161,68 @@ export function runBulkSyncAction(
         current.remittances = [];
         current.saleMetadata = [];
       } else if (action.kind === 'dividends.importBulk') {
-        const survivingIds = new Set(action.dividends.map((d) => d.id));
-        current.dividends = action.dividends.map(toRawDividend);
-        current.dividendRemits = current.dividendRemits.filter((r) => survivingIds.has(r.dividendId));
+        const resDividends = (
+          res.data &&
+          typeof res.data === 'object' &&
+          Array.isArray((res.data as { dividends?: DividendRecord[] }).dividends)
+        )
+          ? (res.data as { dividends: DividendRecord[] }).dividends
+          : null;
+
+        if (resDividends && shouldUseRemoteApi()) {
+          current.dividends = resDividends.map(toRawDividend);
+          current.dividendRemits = resDividends.flatMap((d) =>
+            (d.remittances ?? []).map(toRawDividendRemit),
+          );
+        } else {
+          const existingByDiv = new Map<string, RawDividendRemittance[]>();
+          for (const r of current.dividendRemits) {
+            const list = existingByDiv.get(r.dividendId) ?? [];
+            list.push(r);
+            existingByDiv.set(r.dividendId, list);
+          }
+          const nextRemits: RawDividendRemittance[] = [];
+          const nextDivs: RawDividendRecord[] = [];
+          for (const d of action.dividends) {
+            nextDivs.push(toRawDividend(d));
+            const byId = new Map<string, RawDividendRemittance>();
+            for (const ex of existingByDiv.get(d.id) ?? []) {
+              byId.set(ex.id, ex);
+            }
+            for (const inc of d.remittances ?? []) {
+              const prev = byId.get(inc.id);
+              const rawInc = toRawDividendRemit(inc);
+              byId.set(inc.id, {
+                ...rawInc,
+                ...(rawInc.docRef === undefined && prev?.docRef ? { docRef: prev.docRef } : {}),
+              });
+            }
+            nextRemits.push(...Array.from(byId.values()));
+          }
+          current.dividends = nextDivs;
+          current.dividendRemits = nextRemits;
+        }
       } else if (action.kind === 'dividends.clearAll') {
         current.dividends = [];
         current.dividendRemits = [];
       }
 
       dispatch(updateConfirmedSnapshot(current));
-      hydrateAllSlicesFromSnapshot(dispatch, current, true);
+      const pendingQueue = getState().sync?.queue ?? [];
+      if (pendingQueue.length > 0) {
+        const replayed = selectiveReplay(current, pendingQueue);
+        if (replayed.survivingQueue.length !== pendingQueue.length) {
+          dispatch(
+            replaceQueueAfterFailure({
+              queue: replayed.survivingQueue,
+              confirmedSnapshot: current,
+            }),
+          );
+        }
+        hydrateAllSlicesFromSnapshot(dispatch, replayed.snapshot, true);
+      } else {
+        hydrateAllSlicesFromSnapshot(dispatch, current, true);
+      }
       return { ok: true };
     } finally {
       dispatch(setBulkBusy(false));

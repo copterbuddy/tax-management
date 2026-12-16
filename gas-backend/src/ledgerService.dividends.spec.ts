@@ -327,4 +327,115 @@ describe('LedgerService — Dividends, DividendRemits & YearLocks', () => {
     });
     expect(bootB2.yearLocks).toEqual({});
   });
+
+  it('rejects whtRate = 100 (Decision 2.2), allows finite FX > 0, and caps dividendRemits balance + date (Task 9.3)', () => {
+    const { api, userA } = setupTwoUsers();
+
+    // whtRate = 100 rejected
+    expect(
+      api({
+        action: 'dividends.create',
+        token: userA.token,
+        payload: makeDividend({ id: 'd-100', whtRate: 100, whtAmountUSD: 100, netAmountUSD: 0 }),
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+
+    // Any finite positive FX accepted (Decision 2.1)
+    expect(
+      api({
+        action: 'dividends.create',
+        token: userA.token,
+        payload: makeDividend({ id: 'd-fx', dividendFxRate: 62.5 }),
+      }).ok,
+    ).toBe(true);
+
+    // Remittance earlier than dividend date rejected
+    expect(
+      api({
+        action: 'dividendRemits.create',
+        token: userA.token,
+        payload: makeDivRemit({ id: 'dr-early', dividendId: 'd-fx', remitDate: '2025-03-01', amountUSD: 20 }),
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+
+    // Cumulative cap on dividendRemits.create (netAmountUSD = 85)
+    expect(
+      api({
+        action: 'dividendRemits.create',
+        token: userA.token,
+        payload: makeDivRemit({ id: 'dr-a', dividendId: 'd-fx', amountUSD: 60 }),
+      }).ok,
+    ).toBe(true);
+    expect(
+      api({
+        action: 'dividendRemits.create',
+        token: userA.token,
+        payload: makeDivRemit({ id: 'dr-over', dividendId: 'd-fx', amountUSD: 30 }),
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+  });
+
+  it('preserves existing docRef on dividends.importBulk, enforces unique cross-dividend remit.id, and validates yearLocks figures.year (Task 9.3)', () => {
+    const { api, userA } = setupTwoUsers();
+    api({ action: 'dividends.create', token: userA.token, payload: makeDividend({ id: 'd-1' }) });
+    api({ action: 'dividends.create', token: userA.token, payload: makeDividend({ id: 'd-2' }) });
+    api({
+      action: 'dividendRemits.create',
+      token: userA.token,
+      payload: makeDivRemit({ id: 'dr-keepdoc', dividendId: 'd-1', amountUSD: 30, docRef: 'https://example.com/doc.pdf' }),
+    });
+
+    // Import updates dr-keepdoc without docRef -> existing docRef is preserved
+    const imp = api({
+      action: 'dividends.importBulk',
+      token: userA.token,
+      payload: {
+        dividends: [
+          makeDividend({
+            id: 'd-1',
+            remittances: [makeDivRemit({ id: 'dr-keepdoc', dividendId: 'd-1', amountUSD: 40 })],
+          }),
+          makeDividend({ id: 'd-2' }),
+        ],
+      },
+    });
+    expect(imp.ok).toBe(true);
+    if (imp.ok) {
+      expect((imp.data as { dividends: DividendRecord[] }).dividends[0].remittances[0].docRef).toBe(
+        'https://example.com/doc.pdf',
+      );
+    }
+
+    // Cross-dividend duplicate remit.id rejected
+    expect(
+      api({
+        action: 'dividendRemits.create',
+        token: userA.token,
+        payload: makeDivRemit({ id: 'dr-keepdoc', dividendId: 'd-2', amountUSD: 10 }),
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'CONFLICT' }) });
+
+    // Duplicate remit.id across two dividends in importBulk rejected
+    expect(
+      api({
+        action: 'dividends.importBulk',
+        token: userA.token,
+        payload: {
+          dividends: [
+            makeDividend({ id: 'd-1', remittances: [makeDivRemit({ id: 'dr-dup', dividendId: 'd-1', amountUSD: 20 })] }),
+            makeDividend({ id: 'd-2', remittances: [makeDivRemit({ id: 'dr-dup', dividendId: 'd-2', amountUSD: 20 })] }),
+          ],
+        },
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+
+    // yearLocks.lock mismatched figures.year rejected
+    expect(
+      api({
+        action: 'yearLocks.lock',
+        token: userA.token,
+        payload: { year: 2025, figures: makeFigures(2024) },
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+  });
 });

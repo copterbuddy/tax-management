@@ -15,6 +15,7 @@ import type {
   LedgerError,
 } from '../types/trade';
 import { formatGainIndicator } from '../engine/fifoEngine';
+import { formatUsd } from '../utils/format';
 import { computeTaxYearJourney, type TaxYearJourneySummary } from '../engine/taxJourney';
 import { KpiCard } from './KpiCard';
 import { ProceedsJourneyCard } from './ProceedsJourneyCard';
@@ -94,7 +95,7 @@ export function TradesTab({
         />
         <KpiCard
           title={t('common:kpiNetGain')}
-          value={summary ? `$${fmtUSD(summary.netGainUSD)}` : '$0.00'}
+          value={summary ? formatUsd(summary.netGainUSD) : '$0.00'}
           subValue={summary?.netGainUSD !== 0 && summary
             ? `${summary.totalBuyCount} ${t('common:buys')} / ${summary.totalSellCount} ${t('common:sells')}`
             : undefined}
@@ -191,7 +192,7 @@ export function TradesTab({
                   value={formatGainIndicator(pb.taxableGainTHB)}
                   subValue={`$${fmtUSD(pb.totalRemittedUSD)} ${t('common:providerRemittedSuffix')}${pctText}`}
                   subValue2={pb.sellCount > 0
-                    ? `${pb.sellCount} ${t('common:sellsCount')} · ${t('common:providerGainLabel')}: ${pb.gainInRemittancesUSD >= 0 ? '+' : ''}$${fmtUSD(pb.gainInRemittancesUSD)}`
+                    ? `${pb.sellCount} ${t('common:sellsCount')} · ${t('common:providerGainLabel')}: {formatUsd(pb.gainInRemittancesUSD, { showPlus: true })}`
                     : t('common:noData')}
                   variant={pb.taxableGainTHB > 0 ? 'positive' : pb.taxableGainTHB < 0 ? 'negative' : 'neutral'}
                 />

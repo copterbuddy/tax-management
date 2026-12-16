@@ -7,7 +7,7 @@ The pointer from a recorded remittance to the document that proves it: what can 
 
 ### Requirement: A remittance can carry an optional document link
 
-A capital-gain remittance and a dividend remittance SHALL each accept an optional document link identifying the supporting document (bank slip, broker confirmation, withholding certificate). The field SHALL be optional; a remittance without it SHALL be valid. Only `http` and `https` URLs SHALL be accepted.
+A capital-gain remittance and a dividend remittance SHALL each accept an optional document link identifying the supporting document (bank slip, broker confirmation, withholding certificate). The field SHALL be optional; a remittance without it SHALL be valid, whitespace-only strings SHALL normalize to absent (`undefined`) rather than persisting invalid blank links, `DocRefDialog` SHALL share the exact same `http`/`https` URL validation as `documentLinkSchema`, and non-web links SHALL be refused.
 
 #### Scenario: A remittance without a link is valid
 
@@ -22,18 +22,22 @@ A capital-gain remittance and a dividend remittance SHALL each accept an optiona
 
 #### Scenario: A non-web link is refused
 
-- **WHEN** a link such as `javascript:alert(1)` or a bare file path is submitted
-- **THEN** it is refused with a message
-- **AND** the stored remittance is unchanged
+- **WHEN** a link such as `javascript:alert(1)`, `"   "`, or `"https://example:badport/a"` is submitted in `DocRefDialog` or store actions
+- **THEN** `DocRefDialog` rejects invalid URLs consistently with `documentLinkSchema`, whitespace-only values clear to `undefined`, and stored arrays never fail reload validation
 
 ### Requirement: The link survives storage, recompute and import
 
-The document link SHALL be retained when records are loaded, re-saved, recomputed from trades, or imported. It SHALL NOT be dropped, and it SHALL move with its remittance when the remittance does.
+The document link SHALL be retained when records are loaded, re-saved, edited via `RemitForm`, recomputed from trades, updated in GAS Sheets, or imported. It SHALL NOT be dropped when editing another field of a remittance or importing dividends without links over stored records, and it SHALL move with its remittance when the remittance does.
 
 #### Scenario: The link is intact after a reload
 
 - **WHEN** a stored remittance carrying a link is loaded and saved again
 - **THEN** the link is unchanged
+
+#### Scenario: Editing remittance amount, date, FX, or notes preserves its document link
+
+- **WHEN** a remittance carrying `docRef: "https://example.com/slip.pdf"` is edited in `RemitForm` (in either local mode or GAS mode) without modifying the document link
+- **THEN** the saved local record and Google Sheets row both preserve `docRef` intact
 
 #### Scenario: The link survives a recompute
 
@@ -42,8 +46,8 @@ The document link SHALL be retained when records are loaded, re-saved, recompute
 
 #### Scenario: The link survives a dividend import
 
-- **WHEN** a dividends file without links is imported over records that have them
-- **THEN** the links are still present afterwards
+- **WHEN** a dividends file containing matching remittance IDs without `docRef` is imported over stored records that carry `docRef`
+- **THEN** the stored `docRef` links remain present in both local Redux/`localStorage` and GAS `dividend_remits`
 
 ### Requirement: The row exposes the document
 

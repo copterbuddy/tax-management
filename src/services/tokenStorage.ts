@@ -26,14 +26,27 @@ export function getStoredToken(): string | null {
   return memoryToken;
 }
 
-/** Persist the session token in the first writable storage tier without throwing. */
+/**
+ * Persist the session token in the first writable storage tier without throwing.
+ * Clears higher/lower tiers on fallback so stale tokens never shadow newer writes.
+ */
 export function setStoredToken(token: string): void {
   try {
     localStorage.setItem(SESSION_TOKEN_KEY, token);
     memoryToken = null;
+    try {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore storage errors
+    }
     return;
   } catch {
-    // localStorage unavailable — fall back to sessionStorage
+    // Clear any stale localStorage value before falling back
+    try {
+      localStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore storage errors
+    }
   }
 
   try {
@@ -41,7 +54,12 @@ export function setStoredToken(token: string): void {
     memoryToken = null;
     return;
   } catch {
-    // sessionStorage unavailable — fall back to in-memory variable
+    // Clear any stale sessionStorage value before falling back to memory
+    try {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore storage errors
+    }
   }
 
   memoryToken = token;

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import type { ProviderType, RealizedGainResult, RemittanceRecord } from '../types/trade';
 import { PROVIDER_OPTIONS } from '../constants';
 import { useTranslation } from 'react-i18next';
+import { formatFxRate } from '../utils/format';
 import { DocRefDialog } from './DocRefDialog';
 import { computeTaxYearJourney, computeYearRemittanceBreakdowns, type RemittanceTaxBreakdown, type TaxYearJourneySummary } from '../engine/taxJourney';
 import { MonthlyRemittanceChart } from './MonthlyRemittanceChart';
@@ -292,7 +293,7 @@ export function RemittanceLog({
                         <td className="num">
                           <div className="cell-stack cell-stack-right">
                             <span>฿{fmtTHB(r.amountTHB)}</span>
-                            <span className="cell-sub">@ {r.fxRateTHB.toFixed(2)}</span>
+                            <span className="cell-sub">@ {formatFxRate(r.fxRateTHB)}</span>
                           </div>
                         </td>
                         <td className="num col-tablet-hide">{(r.gainPercent * 100).toFixed(1)}%</td>
@@ -489,7 +490,7 @@ export function RemittanceLog({
                       </div>
                       <div className="trade-card-row">
                         <span className="card-label">{t('remittance:colAmountTHB')}</span>
-                        <span className="card-value mono">฿{fmtTHB(r.amountTHB)} (@ {r.fxRateTHB.toFixed(2)})</span>
+                        <span className="card-value mono">฿{fmtTHB(r.amountTHB)} (@ {formatFxRate(r.fxRateTHB)})</span>
                       </div>
                       <div className="trade-card-row">
                         <span className="card-label">{t('remittance:colGainPercent')}</span>

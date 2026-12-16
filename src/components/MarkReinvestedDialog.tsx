@@ -58,7 +58,10 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
   const onFormSubmit = (data: { amountUSD: number }) => {
     if (submittedRef.current) return;
     submittedRef.current = true;
-    onSubmit({ sellTradeId: row.sellTradeId, amountUSD: Number(data.amountUSD) });
+    const entered = Number(data.amountUSD);
+    const existing = Number.isFinite(row.reinvestedUSD) && row.reinvestedUSD > 0 ? row.reinvestedUSD : 0;
+    const nextTotal = entered === 0 ? 0 : Math.round((existing + entered) * 1e6) / 1e6;
+    onSubmit({ sellTradeId: row.sellTradeId, amountUSD: nextTotal });
   };
 
   return (
@@ -75,7 +78,7 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
         </>
       }
     >
-      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
+      <form noValidate onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
         <div className="form-group">
           <p className="remit-note">{t('remittance:markReinvestedHelp')}</p>
         </div>
@@ -86,7 +89,7 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
             id="mark-reinvested-amount"
             type="number"
             inputMode="decimal"
-            step="0.01"
+            step="any"
             min={0}
             {...register('amountUSD', {
               setValueAs: v => (v === '' || v == null ? undefined : Number(v)),

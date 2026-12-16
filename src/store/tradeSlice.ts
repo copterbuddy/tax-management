@@ -16,7 +16,7 @@ import {
   validateRemittance,
 } from '../engine/fifoEngine';
 import { STORAGE_KEYS } from '../constants';
-import { tradeArraySchema, gainsArraySchema, safeParse } from '../validation/schemas';
+import { tradeTransactionSchema, realizedGainSchema, safeParseArray } from '../validation/schemas';
 import { getApiClient, hasCustomApiClient, isGasRuntime } from '../services/apiClient';
 import { isApiError, type ApiError, type SaleMetadata } from '../services/apiTypes';
 import { clearStoredToken } from '../services/tokenStorage';
@@ -64,14 +64,17 @@ function filterCrypto(trades: TradeTransaction[]): TradeTransaction[] {
 
 // ─── Persistence ──────────────────────────────────────────────────────────
 
-function loadTrades(): TradeTransaction[] {
+export function loadTrades(): TradeTransaction[] {
   if (isGasRuntime()) return [];
   try {
     const data = localStorage.getItem(STORAGE_KEYS.TRADES);
     if (data) {
-      const parsed = JSON.parse(data);
-      const validated = safeParse(tradeArraySchema, parsed, [] as TradeTransaction[]);
-      return filterCrypto(validated.map((t) => migrateTrade(t as TradeTransaction)));
+      const parsed: unknown = JSON.parse(data);
+      if (!Array.isArray(parsed)) return [];
+      const migrated = parsed
+        .filter((t) => t && typeof t === 'object' && (t as Record<string, unknown>).assetType !== 'CRYPTO')
+        .map((t) => migrateTrade(t as TradeTransaction));
+      return safeParseArray(tradeTransactionSchema, migrated) as TradeTransaction[];
     }
   } catch (e) {
     console.error('Failed to load trades:', e);
@@ -84,8 +87,8 @@ function loadGains(): RealizedGainResult[] {
   try {
     const data = localStorage.getItem(STORAGE_KEYS.GAINS);
     if (data) {
-      const parsed = JSON.parse(data);
-      return safeParse(gainsArraySchema, parsed, [] as RealizedGainResult[]);
+      const parsed: unknown = JSON.parse(data);
+      return safeParseArray(realizedGainSchema, parsed) as RealizedGainResult[];
     }
   } catch (e) {
     console.error('Failed to load gains:', e);
@@ -134,6 +137,7 @@ export interface HydrateTradesPayload {
   remittances: RemittanceRecord[];
   saleMetadata: SaleMetadata[];
   preserveYear?: boolean;
+  preserveLedgerError?: boolean;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -167,10 +171,10 @@ function recomputeGains(
 
   return freshGains.map((fg) => {
     const old = oldGainMap.get(fg.sellTradeId);
-    // Reinvested amounts and notes are user-recorded facts about the sale that
-    // FIFO cannot derive, so they survive every recompute (design D2).
-    const result = withReinvestedAmount(withNote({ ...fg }, old?.note), old?.reinvestedUSD);
-    return replayRemittances(result, old?.remittances ?? []);
+    // Replay real bank remittances before applying reinvestedUSD so shrinking a
+    // sale never demotes actual remittances to unapplied: true.
+    const replayed = replayRemittances(withNote({ ...fg }, old?.note), old?.remittances ?? []);
+    return withReinvestedAmount(replayed, old?.reinvestedUSD);
   });
 }
 
@@ -208,26 +212,33 @@ function withoutUnappliedFlag(record: RemittanceRecord): RemittanceRecord {
   return applied;
 }
 
-/** Carry a user-written note across a recompute; FIFO cannot derive it. */
+/** Carry or clear a user-written note across a recompute; FIFO cannot derive it. */
 function withNote(gain: RealizedGainResult, note: string | undefined): RealizedGainResult {
-  if (!note) return gain;
-  return { ...gain, note };
+  const trimmed = note?.trim();
+  if (!trimmed) {
+    if (gain.note === undefined) return gain;
+    const next = { ...gain };
+    delete next.note;
+    return next;
+  }
+  return { ...gain, note: trimmed };
 }
 
 /**
- * Re-apply a previously recorded reinvested amount. A stale amount that no
- * longer fits the sale is dropped rather than allowed to throw here.
+ * Re-apply a previously recorded reinvested amount after remittances are
+ * replayed, clamping to post-remittance revenue if a sale shrank.
  */
 function withReinvestedAmount(
   gain: RealizedGainResult,
   reinvestedUSD: number | undefined,
 ): RealizedGainResult {
-  if (reinvestedUSD === undefined || reinvestedUSD <= 0) return gain;
-  try {
-    return applyReinvestedAmount(gain, reinvestedUSD);
-  } catch {
+  if (reinvestedUSD === undefined || !Number.isFinite(reinvestedUSD) || reinvestedUSD <= 0) {
     return gain;
   }
+  const maxReinvestable = Math.max(0, gain.sellRevenueUSD - gain.totalRemittedUSD);
+  const effective = Math.min(reinvestedUSD, maxReinvestable);
+  if (effective <= 0) return gain;
+  return applyReinvestedAmount(gain, effective);
 }
 
 function recomputeGainsWithModifiedRemittances(
@@ -243,8 +254,8 @@ function recomputeGainsWithModifiedRemittances(
   return freshGains.map((fg) => {
     const old = oldGainMap.get(fg.sellTradeId);
     const records = fg.sellTradeId === sellTradeId ? newRemittances : (old?.remittances ?? []);
-    const result = withReinvestedAmount(withNote({ ...fg }, old?.note), old?.reinvestedUSD);
-    return replayRemittances(result, records);
+    const replayed = replayRemittances(withNote({ ...fg }, old?.note), records);
+    return withReinvestedAmount(replayed, old?.reinvestedUSD);
   });
 }
 
@@ -263,8 +274,16 @@ function recomputeSummaries(
 function buildInitialState(): TradeState {
   const trades = loadTrades();
   const existingGains = loadGains();
-  const gains = recomputeGains(trades, existingGains);
-  const remainingLots = computeAllRealizedGains(trades).remainingLots;
+  let gains: RealizedGainResult[] = [];
+  let remainingLots: FifoLot[] = [];
+  let taxSummaries: Record<number, TaxSummary> = {};
+  try {
+    remainingLots = computeAllRealizedGains(trades).remainingLots;
+    gains = recomputeGains(trades, existingGains);
+    taxSummaries = recomputeSummaries(trades, gains);
+  } catch (e) {
+    console.error('Failed to compute initial FIFO state:', e);
+  }
   const years = getAvailableYears(trades, gains);
   const currentYear = new Date().getFullYear();
   const selectedTaxYear = years.includes(currentYear) ? currentYear : years[0] || currentYear;
@@ -275,7 +294,7 @@ function buildInitialState(): TradeState {
     remainingLots,
     selectedTaxYear,
     displayTaxYear: selectedTaxYear,
-    taxSummaries: recomputeSummaries(trades, gains),
+    taxSummaries,
     ledgerError: null,
     saving: false,
     apiError: null,
@@ -285,33 +304,64 @@ function buildInitialState(): TradeState {
 // ─── State Mutation Helpers (shared by sync reducers & async thunks) ────────
 
 function applyAddTrade(state: TradeState, trade: TradeTransaction): void {
-  state.trades.push(trade);
-  saveTrades(state.trades);
-  state.gains = recomputeGains(state.trades, state.gains);
-  state.remainingLots = computeAllRealizedGains(state.trades).remainingLots;
-  state.taxSummaries = recomputeSummaries(state.trades, state.gains);
-  saveGains(state.gains);
+  const nextTrades = [...state.trades, trade];
+  try {
+    const { remainingLots } = computeAllRealizedGains(nextTrades);
+    const nextGains = recomputeGains(nextTrades, state.gains);
+    const nextSummaries = recomputeSummaries(nextTrades, nextGains);
+    state.trades = nextTrades;
+    state.gains = nextGains;
+    state.remainingLots = remainingLots;
+    state.taxSummaries = nextSummaries;
+    saveTrades(state.trades);
+    saveGains(state.gains);
+  } catch (e) {
+    console.error('Rejected addTrade — FIFO invariant failed:', e);
+  }
 }
 
 function applyUpdateTrade(state: TradeState, trade: TradeTransaction): void {
   const index = state.trades.findIndex((t) => t.id === trade.id);
-  if (index !== -1) {
-    state.trades[index] = trade;
+  if (index === -1) return;
+  const nextTrades = state.trades.map((t, i) => (i === index ? trade : t));
+  try {
+    const { remainingLots } = computeAllRealizedGains(nextTrades);
+    const nextGains = recomputeGains(nextTrades, state.gains);
+    const nextSummaries = recomputeSummaries(nextTrades, nextGains);
+    state.trades = nextTrades;
+    state.gains = nextGains;
+    state.remainingLots = remainingLots;
+    state.taxSummaries = nextSummaries;
     saveTrades(state.trades);
-    state.gains = recomputeGains(state.trades, state.gains);
-    state.remainingLots = computeAllRealizedGains(state.trades).remainingLots;
-    state.taxSummaries = recomputeSummaries(state.trades, state.gains);
     saveGains(state.gains);
+  } catch (e) {
+    console.error('Rejected updateTrade — FIFO invariant failed:', e);
   }
 }
 
 function applyDeleteTrade(state: TradeState, id: string): void {
-  state.trades = state.trades.filter((t) => t.id !== id);
-  saveTrades(state.trades);
-  state.gains = recomputeGains(state.trades, state.gains);
-  state.remainingLots = computeAllRealizedGains(state.trades).remainingLots;
-  state.taxSummaries = recomputeSummaries(state.trades, state.gains);
-  saveGains(state.gains);
+  const target = state.trades.find((t) => t.id === id);
+  if (!target) return;
+  if (target.type === 'SELL') {
+    const sellGain = state.gains.find((g) => g.sellTradeId === id);
+    if (sellGain && sellGain.remittances.length > 0) {
+      return;
+    }
+  }
+  const nextTrades = state.trades.filter((t) => t.id !== id);
+  try {
+    const { remainingLots } = computeAllRealizedGains(nextTrades);
+    const nextGains = recomputeGains(nextTrades, state.gains);
+    const nextSummaries = recomputeSummaries(nextTrades, nextGains);
+    state.trades = nextTrades;
+    state.gains = nextGains;
+    state.remainingLots = remainingLots;
+    state.taxSummaries = nextSummaries;
+    saveTrades(state.trades);
+    saveGains(state.gains);
+  } catch (e) {
+    console.error('Rejected deleteTrade — FIFO invariant failed:', e);
+  }
 }
 
 function applyAddRemittanceToState(state: TradeState, remittance: RemittanceRecord): void {
@@ -369,7 +419,9 @@ function applyUpdateRemittanceToState(state: TradeState, remittance: RemittanceR
   if (!gain) return;
 
   const updatedRemittances = gain.remittances.map((r) =>
-    r.id === remittance.id ? remittance : r,
+    r.id === remittance.id
+      ? { ...remittance, ...(remittance.docRef || !r.docRef ? {} : { docRef: r.docRef }) }
+      : r,
   );
 
   state.gains = recomputeGainsWithModifiedRemittances(
@@ -402,13 +454,21 @@ function applyDeleteRemittanceToState(
 }
 
 function applyImportTradesToState(state: TradeState, trades: TradeTransaction[]): void {
-  state.trades = trades;
-  saveTrades(state.trades);
-  state.gains = recomputeGains(state.trades, state.gains);
-  state.remainingLots = computeAllRealizedGains(state.trades).remainingLots;
-  state.taxSummaries = recomputeSummaries(state.trades, state.gains);
-  saveGains(state.gains);
-  state.ledgerError = null;
+  const deduped = Array.from(new Map(trades.map((t) => [t.id, t])).values());
+  try {
+    const { remainingLots } = computeAllRealizedGains(deduped);
+    const nextGains = recomputeGains(deduped, state.gains);
+    const nextSummaries = recomputeSummaries(deduped, nextGains);
+    state.trades = deduped;
+    state.gains = nextGains;
+    state.remainingLots = remainingLots;
+    state.taxSummaries = nextSummaries;
+    state.ledgerError = null;
+    saveTrades(state.trades);
+    saveGains(state.gains);
+  } catch (e) {
+    console.error('Rejected importTrades — FIFO invariant failed:', e);
+  }
 }
 
 function applyClearAllTradesToState(state: TradeState): void {
@@ -484,7 +544,30 @@ export const updateTradeAsync = createAsyncThunk<
 
 export const deleteTradeAsync = createAsyncThunk<string, string, { rejectValue: ApiError }>(
   'trade/deleteTradeAsync',
-  async (id, { dispatch, rejectWithValue }) => {
+  async (id, { dispatch, getState, rejectWithValue }) => {
+    const tradeState = (getState() as { trade?: TradeState }).trade;
+    if (tradeState) {
+      const target = tradeState.trades.find((t) => t.id === id);
+      if (target?.type === 'SELL') {
+        const sellGain = tradeState.gains.find((g) => g.sellTradeId === id);
+        if (sellGain && sellGain.remittances.length > 0) {
+          return rejectWithValue({
+            code: 'VALIDATION_ERROR',
+            message: 'Cannot delete a SELL trade that has recorded remittances',
+          });
+        }
+      }
+      const candidate = tradeState.trades.filter((t) => t.id !== id);
+      try {
+        computeAllRealizedGains(candidate);
+      } catch (err) {
+        return rejectWithValue({
+          code: 'VALIDATION_ERROR',
+          message: err instanceof Error ? err.message : 'FIFO lots conflict',
+        });
+      }
+    }
+
     if (!shouldUseRemoteApi()) return id;
     const res = await getApiClient().tradesDelete({ id });
     if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
@@ -629,11 +712,11 @@ export const tradeSlice = createSlice({
 
       const hydratedGains = freshGains.map((fg) => {
         const meta = metaBySale.get(fg.sellTradeId);
-        const withMeta = withReinvestedAmount(
+        const replayed = replayRemittances(
           withNote({ ...fg }, meta?.note),
-          meta?.reinvestedUSD,
+          remitsBySale.get(fg.sellTradeId) ?? [],
         );
-        return replayRemittances(withMeta, remitsBySale.get(fg.sellTradeId) ?? []);
+        return withReinvestedAmount(replayed, meta?.reinvestedUSD);
       });
 
       const years = getAvailableYears(migratedTrades, hydratedGains);
@@ -654,7 +737,9 @@ export const tradeSlice = createSlice({
       state.taxSummaries = recomputeSummaries(migratedTrades, hydratedGains);
       state.selectedTaxYear = selectedTaxYear;
       state.displayTaxYear = displayTaxYear;
-      state.ledgerError = null;
+      if (!action.payload.preserveLedgerError) {
+        state.ledgerError = null;
+      }
       state.saving = false;
       state.apiError = null;
     },
@@ -685,9 +770,13 @@ export const tradeSlice = createSlice({
 
     setReinvestedAmount: (
       state,
-      action: PayloadAction<{ sellTradeId: string; amountUSD: number }>,
+      action: PayloadAction<{ sellTradeId: string; amountUSD: number; note?: string }>,
     ) => {
       applySetReinvestedAmountToState(state, action.payload);
+    },
+
+    setLedgerError: (state, action: PayloadAction<LedgerError | null>) => {
+      state.ledgerError = action.payload;
     },
 
     clearLedgerError: (state) => {
@@ -909,6 +998,7 @@ export const {
   addRemittance,
   setRemittanceDocRef,
   setReinvestedAmount,
+  setLedgerError,
   clearLedgerError,
   updateRemittance,
   deleteRemittance,

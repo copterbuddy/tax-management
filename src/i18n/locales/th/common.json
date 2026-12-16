@@ -118,5 +118,6 @@
   "densityCompact": "กะทัดรัด",
   "filingSummaryShort": "สรุป {{year}}",
   "clearFilters": "ล้างตัวกรอง",
-  "expandDetails": "ดูรายละเอียด"
+  "expandDetails": "ดูรายละเอียด",
+  "fxSoftWarning": "อัตราแลกเปลี่ยน {{fx}} อยู่นอกช่วงปกติ ({{min}}–{{max}} บาท/ดอลลาร์) โปรดตรวจสอบอีกครั้ง แต่ยังบันทึกได้"
 }

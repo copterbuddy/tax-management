@@ -280,3 +280,89 @@ describe('TradeForm progressive disclosure, live summary & keyboard ergonomics',
     expect(pill!.textContent).toContain('Dime');
   });
 });
+
+describe('TradeForm cross-layer parity (Task 6.3)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const msftLot: FifoLot = {
+    tradeId: 'trd_msft',
+    date: '2026-01-10',
+    symbol: 'MSFT',
+    provider: 'Dime',
+    unitCostUSD: 200,
+    remainingQuantity: 100,
+    originalQuantity: 100,
+  };
+
+  it('uses local timezone today at 01:30 ICT for default date and max', () => {
+    jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-06-15T18:30:00.000Z');
+    jest.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026);
+    jest.spyOn(Date.prototype, 'getMonth').mockReturnValue(5);
+    jest.spyOn(Date.prototype, 'getDate').mockReturnValue(16);
+
+    const { container } = renderForm();
+    const dateInput = container.querySelector('#trade-date') as HTMLInputElement;
+    expect(dateInput.value).toBe('2026-06-16');
+    expect(dateInput.max).toBe('2026-06-16');
+  });
+
+  it('clears stale quantity error when switching SELL symbol from AAPL to MSFT with enough lots', async () => {
+    const onSubmit = jest.fn();
+    const { container } = renderForm({ remainingLots: [aaplLot, msftLot], onSubmit });
+
+    fireEvent.click(sellButton());
+    fireEvent.change(container.querySelector('#trade-symbol')!, { target: { value: 'sell|AAPL|Dime' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Unit Price (USD)'), { target: { value: '200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
+
+    await act(async () => {});
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(container.querySelector('.error-msg')).not.toBeNull();
+
+    // Switch symbol to MSFT (100 shares available) -> stale quantity error must clear and submit succeeds
+    fireEvent.change(container.querySelector('#trade-symbol')!, { target: { value: 'sell|MSFT|Dime' } });
+    await act(async () => {});
+    expect(container.querySelector('#trade-quantity')?.classList.contains('input-error')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].symbol).toBe('MSFT');
+  });
+
+  it('zeroes tafFeeUSD when switching SELL -> BUY or saving a legacy BUY trade', async () => {
+    const onSubmit = jest.fn();
+    const { container } = renderForm({
+      trade: { ...editTrade, type: 'BUY', tafFeeUSD: 0.45 },
+      onSubmit,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /update/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].tafFeeUSD).toBe(0);
+    expect(container.querySelector('#trade-taf-fee')).toBeNull();
+  });
+
+  it('uses localized Thai error messages for schema, rebate cap, and insufficient lots (no hardcoded English)', async () => {
+    await act(async () => { await i18next.changeLanguage('th'); });
+    const { container } = renderForm({ remainingLots: [aaplLot] });
+
+    // Empty BUY submit -> localized Thai error messages
+    fireEvent.submit(container.querySelector('form')!);
+    await act(async () => {});
+    const emptyMsgs = Array.from(container.querySelectorAll('.error-msg')).map(el => el.textContent ?? '').join(' ');
+    expect(emptyMsgs.length).toBeGreaterThan(0);
+    expect(emptyMsgs).not.toMatch(/Invalid date|Symbol is required|Must be positive/i);
+
+    // Rebate exceeding fees -> localized Thai error message
+    fireEvent.change(container.querySelector('#trade-symbol')!, { target: { value: 'AAPL' } });
+    fireEvent.change(container.querySelector('#trade-quantity')!, { target: { value: '5' } });
+    fireEvent.change(container.querySelector('#trade-price')!, { target: { value: '100' } });
+    fireEvent.change(container.querySelector('#trade-rebate')!, { target: { value: '10' } });
+    fireEvent.submit(container.querySelector('form')!);
+    await act(async () => {});
+    const rebateMsgs = Array.from(container.querySelectorAll('.error-msg')).map(el => el.textContent ?? '').join(' ');
+    expect(rebateMsgs).not.toMatch(/Rebate cannot exceed/i);
+  });
+});

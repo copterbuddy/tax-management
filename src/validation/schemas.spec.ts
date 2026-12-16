@@ -7,6 +7,11 @@ import {
   tradeTransactionSchema,
   remittanceRecordSchema,
   dividendRemittanceSchema,
+  dividendRecordSchema,
+  dividendArraySchema,
+  documentLinkSchema,
+  createRemittanceSchemaForSale,
+  isRemitDateOnOrAfterParent,
   providerTypeSchema,
   realizedGainSchema,
   gainsArraySchema,
@@ -94,13 +99,23 @@ describe('tradeTransactionSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('accepts valid exchangeFeeUSD and tafFeeUSD', () => {
-    const result = tradeTransactionSchema.safeParse({ ...validTrade, exchangeFeeUSD: 0.5, tafFeeUSD: 0.15 });
+  it('accepts valid exchangeFeeUSD and tafFeeUSD on SELL trades', () => {
+    const result = tradeTransactionSchema.safeParse({
+      ...validTrade,
+      type: 'SELL',
+      exchangeFeeUSD: 0.5,
+      tafFeeUSD: 0.15,
+    });
     expect(result.success).toBe(true);
   });
 
+  it('rejects non-zero tafFeeUSD on BUY trades', () => {
+    const result = tradeTransactionSchema.safeParse({ ...validTrade, type: 'BUY', tafFeeUSD: 0.15 });
+    expect(result.success).toBe(false);
+  });
+
   it('defaults missing exchangeFeeUSD to 0', () => {
-    const { exchangeFeeUSD, ...tradeWithoutExchange } = validTrade;
+    const { exchangeFeeUSD: _exchangeFeeUSD, ...tradeWithoutExchange } = validTrade;
     const result = tradeTransactionSchema.safeParse(tradeWithoutExchange);
     expect(result.success).toBe(true);
     if (result.success) {
@@ -109,7 +124,7 @@ describe('tradeTransactionSchema', () => {
   });
 
   it('defaults missing tafFeeUSD to 0', () => {
-    const { tafFeeUSD, ...tradeWithoutTaf } = validTrade;
+    const { tafFeeUSD: _tafFeeUSD, ...tradeWithoutTaf } = validTrade;
     const result = tradeTransactionSchema.safeParse(tradeWithoutTaf);
     expect(result.success).toBe(true);
     if (result.success) {
@@ -122,13 +137,13 @@ describe('tradeTransactionSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('accepts valid commissionRebateUSD', () => {
-    const result = tradeTransactionSchema.safeParse({ ...validTrade, commissionRebateUSD: 1 });
-    expect(result.success).toBe(true);
+  it('accepts valid commissionRebateUSD up to total fees and rejects excess', () => {
+    expect(tradeTransactionSchema.safeParse({ ...validTrade, commissionRebateUSD: 1 }).success).toBe(true);
+    expect(tradeTransactionSchema.safeParse({ ...validTrade, commissionRebateUSD: 5 }).success).toBe(false);
   });
 
   it('defaults missing commissionRebateUSD to 0', () => {
-    const { commissionRebateUSD, ...tradeWithoutRebate } = validTrade;
+    const { commissionRebateUSD: _commissionRebateUSD, ...tradeWithoutRebate } = validTrade;
     const result = tradeTransactionSchema.safeParse(tradeWithoutRebate);
     expect(result.success).toBe(true);
     if (result.success) {
@@ -147,12 +162,20 @@ describe('tradeTransactionSchema', () => {
   });
 
   it('defaults missing vatUSD to 0', () => {
-    const { vatUSD, ...tradeWithoutVat } = validTrade;
+    const { vatUSD: _vatUSD, ...tradeWithoutVat } = validTrade;
     const result = tradeTransactionSchema.safeParse(tradeWithoutVat);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.vatUSD).toBe(0);
     }
+  });
+
+  it('rejects impossible calendar dates and whitespace symbols while normalizing padded symbols', () => {
+    expect(tradeTransactionSchema.safeParse({ ...validTrade, date: '2026-02-31' }).success).toBe(false);
+    expect(tradeTransactionSchema.safeParse({ ...validTrade, date: '2026-13-01' }).success).toBe(false);
+    expect(tradeTransactionSchema.safeParse({ ...validTrade, symbol: '   ' }).success).toBe(false);
+    const trimmed = tradeTransactionSchema.safeParse({ ...validTrade, symbol: ' aapl ' });
+    expect(trimmed.success && trimmed.data.symbol).toBe('AAPL');
   });
 
   it('parses a trade with no grossAmountUSD as absent, not zero', () => {
@@ -202,14 +225,17 @@ describe('remittanceRecordSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects invalid fxRate below minimum', () => {
-    const result = remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: 15 });
-    expect(result.success).toBe(false);
+  it('accepts any finite positive FX rate including outside 20-50 (Decision 2.1)', () => {
+    expect(remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: 15 }).success).toBe(true);
+    expect(remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: 60 }).success).toBe(true);
   });
 
-  it('rejects invalid fxRate above maximum', () => {
-    const result = remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: 60 });
-    expect(result.success).toBe(false);
+  it('rejects zero, negative, non-finite FX rates, and invalid calendar dates', () => {
+    expect(remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: 0 }).success).toBe(false);
+    expect(remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: -5 }).success).toBe(false);
+    expect(remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: Number.NaN }).success).toBe(false);
+    expect(remittanceRecordSchema.safeParse({ ...validRemit, fxRateTHB: Number.POSITIVE_INFINITY }).success).toBe(false);
+    expect(remittanceRecordSchema.safeParse({ ...validRemit, remitDate: '2026-02-31' }).success).toBe(false);
   });
 
   it('accepts optional notes', () => {
@@ -387,5 +413,89 @@ describe('remittance document links', () => {
     };
     expect(dividendRemittanceSchema.safeParse({ ...dividend, docRef: 'https://example.com/1099.pdf' }).success).toBe(true);
     expect(dividendRemittanceSchema.safeParse({ ...dividend, docRef: 'ftp://x/y' }).success).toBe(false);
+  });
+});
+
+describe('dividendRecordSchema & dividendArraySchema (Task 6.1)', () => {
+  const validDividend = {
+    id: 'div_1',
+    date: '2026-03-01',
+    symbol: 'AAPL',
+    country: 'US' as const,
+    grossAmountUSD: 100,
+    whtRate: 15,
+    whtAmountUSD: 15,
+    netAmountUSD: 85,
+    dividendFxRate: 35,
+    grossAmountTHB: 3500,
+    whtAmountTHB: 525,
+    netAmountTHB: 2975,
+    totalRemittedUSD: 0,
+    remainingToRemitUSD: 85,
+    remittances: [],
+  };
+
+  it('rejects whtRate: 100, whtRate: 105, and netAmountUSD <= 0 (Decision 2.2)', () => {
+    expect(dividendRecordSchema.safeParse({ ...validDividend, whtRate: 100, whtAmountUSD: 100, netAmountUSD: 0 }).success).toBe(false);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, whtRate: 100 }).success).toBe(false);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, whtRate: 105 }).success).toBe(false);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, netAmountUSD: 0 }).success).toBe(false);
+  });
+
+  it('accepts whtRate boundaries 0 and 99.99 and finite positive FX outside 20-50 (Decision 2.1 & 2.2)', () => {
+    expect(dividendRecordSchema.safeParse({ ...validDividend, whtRate: 0, whtAmountUSD: 0, netAmountUSD: 100 }).success).toBe(true);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, whtRate: 99.99, whtAmountUSD: 99.99, netAmountUSD: 0.01 }).success).toBe(true);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, dividendFxRate: 15 }).success).toBe(true);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, dividendFxRate: 60 }).success).toBe(true);
+  });
+
+  it('rejects negative remainingToRemitUSD, impossible calendar dates, and whitespace symbol', () => {
+    expect(dividendRecordSchema.safeParse({ ...validDividend, remainingToRemitUSD: -0.01 }).success).toBe(false);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, date: '2026-02-31' }).success).toBe(false);
+    expect(dividendRecordSchema.safeParse({ ...validDividend, symbol: '   ' }).success).toBe(false);
+  });
+
+  it('rejects embedded dividend remittances dated earlier than dividend.date and validates dividendArraySchema', () => {
+    const withEarlyRemit = {
+      ...validDividend,
+      remittances: [
+        {
+          id: 'dr1',
+          dividendId: 'div_1',
+          amountUSD: 50,
+          remitDate: '2026-02-15',
+          remitFxRate: 35,
+          remitTHB: 1750,
+          reportableIncomeTHB: 1750,
+          whtCreditTHB: 308.82,
+        },
+      ],
+    };
+    expect(dividendRecordSchema.safeParse(withEarlyRemit).success).toBe(false);
+    expect(dividendArraySchema.safeParse([validDividend]).success).toBe(true);
+  });
+});
+
+describe('documentLinkSchema & remitDate >= parentDate helpers (Task 6.1)', () => {
+  it('rejects empty host URLs like "https://" and malformed URLs with whitespace', () => {
+    expect(documentLinkSchema.safeParse('https://').success).toBe(false);
+    expect(documentLinkSchema.safeParse('http://foo bar').success).toBe(false);
+    expect(documentLinkSchema.safeParse('javascript:alert(1)').success).toBe(false);
+    expect(documentLinkSchema.safeParse('/local/path').success).toBe(false);
+    const trimmed = documentLinkSchema.safeParse(' https://example.com/slip.pdf ');
+    expect(trimmed.success && trimmed.data).toBe('https://example.com/slip.pdf');
+  });
+
+  it('validates remitDate >= parentDate in helper and createRemittanceSchemaForSale', () => {
+    expect(isRemitDateOnOrAfterParent('2026-02-01', '2026-02-01')).toBe(true);
+    expect(isRemitDateOnOrAfterParent('2026-01-31', '2026-02-01')).toBe(false);
+
+    const schema = createRemittanceSchemaForSale('2026-02-01');
+    expect(
+      schema.safeParse({ id: 'r1', sellTradeId: 's1', amountUSD: 100, remitDate: '2026-01-31', fxRateTHB: 35 }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({ id: 'r1', sellTradeId: 's1', amountUSD: 100, remitDate: '2026-02-01', fxRateTHB: 35 }).success,
+    ).toBe(true);
   });
 });

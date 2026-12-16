@@ -59,4 +59,25 @@ describe('DocRefDialog', () => {
     fireEvent.click(container.querySelector('.trade-form-overlay')!);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it('rejects hostless URLs like "https://" matching documentLinkSchema', () => {
+    const onSave = jest.fn();
+    render(<DocRefDialog subject="ALLW · 2026-04-07" value={undefined} onSave={onSave} onClose={noop} />);
+
+    fireEvent.change(screen.getByLabelText('Document URL'), { target: { value: 'https://' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText(/http:\/\/ or https:\/\//)).toBeInTheDocument();
+  });
+
+  it('rejects malformed URLs that a loose regex would accept', () => {
+    const onSave = jest.fn();
+    render(<DocRefDialog subject="ALLW · 2026-04-07" value={undefined} onSave={onSave} onClose={noop} />);
+
+    fireEvent.change(screen.getByLabelText('Document URL'), { target: { value: 'https://bad:port' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onSave).not.toHaveBeenCalled();
+  });
 });

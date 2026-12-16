@@ -1,5 +1,4 @@
 import type { Config } from 'jest';
-import { defaults } from 'jest-config';
 
 const config: Config = {
   preset: 'ts-jest',
@@ -19,8 +18,8 @@ const config: Config = {
           resolveJsonModule: true,
           strict: false,
           noImplicitAny: false,
-          jsx: "react-jsx",
-          types: ["jest", "node", "testing-library__jest-dom"],
+          jsx: 'react-jsx',
+          types: ['jest', 'node', 'testing-library__jest-dom'],
         },
       },
     ],
@@ -32,6 +31,11 @@ const config: Config = {
     'src/engine/**/*.ts',
     'src/store/**/*.ts',
     'src/validation/**/*.ts',
+    'src/components/**/*.{ts,tsx}',
+    'src/utils/**/*.ts',
+    'gas-backend/src/**/*.ts',
+    '!**/*.spec.{ts,tsx}',
+    '!gas-backend/src/**/*.d.ts',
   ],
 };
 

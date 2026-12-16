@@ -118,5 +118,6 @@
   "densityCompact": "Compact",
   "filingSummaryShort": "Filing {{year}}",
   "clearFilters": "Clear filters",
-  "expandDetails": "Toggle details"
+  "expandDetails": "Toggle details",
+  "fxSoftWarning": "FX rate {{fx}} is outside the typical range ({{min}}–{{max}} THB/USD). Please double-check; you can still save."
 }

@@ -352,3 +352,50 @@ describe('LocalApiClient', () => {
     expect(reset).toEqual({ ok: true, data: { reset: true } });
   });
 });
+
+describe('tokenStorage & GasApiClient hardening (Task 11.1)', () => {
+  afterEach(() => {
+    clearStoredToken();
+    setGasGlobal();
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('prevents stale localStorage token from shadowing sessionStorage token after quota failure', () => {
+    setStoredToken('old-local-token');
+    expect(getStoredToken()).toBe('old-local-token');
+
+    const origSetItem = Storage.prototype.setItem;
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (this === window.localStorage) {
+        throw new DOMException('QuotaExceededError');
+      }
+      return origSetItem.call(this, k, v);
+    });
+
+    setStoredToken('fresh-session-token');
+    expect(getStoredToken()).toBe('fresh-session-token');
+  });
+
+  it('GasApiClient times out stalled calls and rejects malformed envelopes like { ok: true } without data', async () => {
+    jest.useFakeTimers();
+    setGasGlobal(() => {
+      // Never resolves
+    });
+    const client = new GasApiClient();
+    const pending = client.call('auth.me', {});
+    jest.advanceTimersByTime(30_000);
+    const res = await pending;
+    expect(isApiError(res)).toBe(true);
+    if (isApiError(res)) {
+      expect(res.error.details?.transport).toBe(true);
+    }
+
+    // Malformed envelope missing `data`
+    setGasGlobal((_req, onSuccess) => {
+      onSuccess({ ok: true });
+    });
+    const malformed = await client.call('auth.me', {});
+    expect(isApiError(malformed)).toBe(true);
+  });
+});

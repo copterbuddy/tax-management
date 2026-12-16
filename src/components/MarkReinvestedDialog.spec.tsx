@@ -118,4 +118,44 @@ describe('MarkReinvestedDialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it('uses <form noValidate> and step="any" on the amount input', () => {
+    renderDialog();
+    const input = screen.getByLabelText(/Reinvested amount/i) as HTMLInputElement;
+    expect(input.getAttribute('step')).toBe('any');
+    expect(input.form).toHaveAttribute('novalidate');
+  });
+
+  it('accumulates a second partial reinvestment onto prior reinvestedUSD instead of overwriting', async () => {
+    const { onSubmit: submitFull } = renderDialog({
+      sellRevenueUSD: 1000,
+      totalRemittedUSD: 0,
+      reinvestedUSD: 400,
+      availableBalanceUSD: 600,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /record reinvested amount/i }));
+    await waitFor(() => expect(submitFull).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 1000 }));
+  });
+
+  it('accumulates custom partial reinvestment amount (400 + 300 = 700)', async () => {
+    const { onSubmit } = renderDialog({
+      sellRevenueUSD: 1000,
+      totalRemittedUSD: 0,
+      reinvestedUSD: 400,
+      availableBalanceUSD: 600,
+    });
+    submit('300');
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 700 }));
+  });
+
+  it('still emits 0 when clearing even when prior reinvestedUSD > 0', async () => {
+    const { onSubmit } = renderDialog({
+      sellRevenueUSD: 1000,
+      totalRemittedUSD: 0,
+      reinvestedUSD: 400,
+      availableBalanceUSD: 600,
+    });
+    submit('0');
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 0 }));
+  });
 });

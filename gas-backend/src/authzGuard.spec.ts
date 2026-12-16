@@ -231,4 +231,60 @@ describe('authzGuard & RPC router', () => {
     });
     expect(store.readAllRows(SHEET_NAMES.TRADES)).toHaveLength(0);
   });
+
+  it('enforces auth across all 24 protected routes and redacts unexpected internal errors (Task 9.3)', () => {
+    const { api, ledger } = createAppFixture();
+    const protectedActions = [
+      'auth.me',
+      'auth.logout',
+      'auth.changePassword',
+      'bootstrap.loadAll',
+      'trades.create',
+      'trades.update',
+      'trades.delete',
+      'trades.importBulk',
+      'trades.clearAll',
+      'remittances.create',
+      'remittances.update',
+      'remittances.delete',
+      'remittances.setDocRef',
+      'saleMeta.upsert',
+      'dividends.create',
+      'dividends.update',
+      'dividends.delete',
+      'dividends.importBulk',
+      'dividends.clearAll',
+      'dividendRemits.create',
+      'dividendRemits.delete',
+      'dividendRemits.setDocRef',
+      'yearLocks.lock',
+      'yearLocks.unlock',
+    ];
+    expect(protectedActions).toHaveLength(24);
+
+    for (const action of protectedActions) {
+      expect(api({ action, payload: {} })).toEqual({
+        ok: false,
+        error: expect.objectContaining({ code: 'UNAUTHORIZED' }),
+      });
+    }
+
+    // Internal error redaction: never leak raw error message (e.g. sheet IDs or stack text)
+    const sRes = api({
+      action: 'auth.signup',
+      payload: { email: 'err@example.com', password: 'Password123', displayName: 'Err' },
+    }) as { ok: true; data: AuthSessionResponse };
+    jest.spyOn(ledger, 'bootstrapLoadAll').mockImplementationOnce(() => {
+      throw new Error('SECRET_SHEET_ID_12345 permission denied at sheetRepo.ts:99');
+    });
+
+    const errRes = api({ action: 'bootstrap.loadAll', token: sRes.data.token, payload: {} });
+    expect(errRes).toEqual({
+      ok: false,
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: 'An unexpected internal error occurred',
+      },
+    });
+  });
 });

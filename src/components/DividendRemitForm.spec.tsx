@@ -273,4 +273,112 @@ describe('DividendRemitForm RHF + Zod ergonomics and BaseDialog', () => {
     expect(onRemit).not.toHaveBeenCalled();
     expect(container.querySelector('.form-error-banner')?.textContent).toContain('850.00');
   });
+
+  it('displays Gross PND 90 Reportable Income and Net Received THB distinctly in live preview (Task 2.3)', () => {
+    const aaplDiv = {
+      ...dividend,
+      grossAmountUSD: 120,
+      whtRate: 15,
+      whtAmountUSD: 18,
+      netAmountUSD: 102,
+      remainingToRemitUSD: 102,
+    };
+    const { container } = render(
+      <DividendRemitForm open={true} onClose={jest.fn()} onRemit={jest.fn()} dividend={aaplDiv} />,
+    );
+
+    fireEvent.change(container.querySelector('#dremit-amount')!, { target: { value: '102' } });
+    fireEvent.change(container.querySelector('#dremit-fx')!, { target: { value: '34.4' } });
+
+    const preview = container.querySelector('.remit-preview') as HTMLElement;
+    expect(preview).not.toBeNull();
+    const lines = Array.from(preview.querySelectorAll('.remit-preview-line'));
+    const reportableLine = lines.find(l => l.textContent?.includes(i18next.t('dividend:remitPreviewReportable')));
+    const receivedLine = lines.find(l => l.textContent?.includes(i18next.t('dividend:remitPreviewReceived')));
+    expect(reportableLine?.textContent).toContain('4128.00');
+    expect(receivedLine?.textContent).toContain('3508.80');
+  });
+
+  describe('cross-layer validation parity (Task 6.3)', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('uses local timezone today at 01:30 ICT for default date and max', () => {
+      jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-06-15T18:30:00.000Z');
+      jest.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026);
+      jest.spyOn(Date.prototype, 'getMonth').mockReturnValue(5);
+      jest.spyOn(Date.prototype, 'getDate').mockReturnValue(16);
+
+      const { container } = render(
+        <DividendRemitForm open={true} onClose={jest.fn()} onRemit={jest.fn()} dividend={dividend} />,
+      );
+      const dateInput = container.querySelector('#dremit-date') as HTMLInputElement;
+      expect(dateInput.value).toBe('2026-06-16');
+      expect(dateInput.max).toBe('2026-06-16');
+    });
+
+    it('renders <form noValidate> and step="any" on FX and amount inputs', () => {
+      const { container } = render(
+        <DividendRemitForm open={true} onClose={jest.fn()} onRemit={jest.fn()} dividend={dividend} />,
+      );
+      expect(container.querySelector('form')).toHaveAttribute('novalidate');
+      expect(container.querySelector('#dremit-fx')).toHaveAttribute('step', 'any');
+      expect(container.querySelector('#dremit-amount')).toHaveAttribute('step', 'any');
+    });
+
+    it('shows non-blocking soft FX warning outside 20-50 and allows submit', async () => {
+      const onRemit = jest.fn(() => true);
+      const { container } = render(
+        <DividendRemitForm open={true} onClose={jest.fn()} onRemit={onRemit} dividend={dividend} />,
+      );
+
+      fireEvent.change(container.querySelector('#dremit-amount')!, { target: { value: '100' } });
+      fireEvent.change(container.querySelector('#dremit-fx')!, { target: { value: '12' } });
+      expect(container.querySelector('.form-warning[role="status"]')).not.toBeNull();
+
+      fireEvent.submit(container.querySelector('form')!);
+      await act(async () => {});
+      expect(onRemit).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows accurate future-date error key (not remitDateRequired) and rejects remitDate < dividend.date', async () => {
+      const onRemit = jest.fn(() => true);
+      const { container } = render(
+        <DividendRemitForm open={true} onClose={jest.fn()} onRemit={onRemit} dividend={dividend} />,
+      );
+
+      // Future date check
+      const future = new Date();
+      future.setDate(future.getDate() + 3);
+      fireEvent.change(container.querySelector('#dremit-date')!, {
+        target: { value: future.toISOString().slice(0, 10) },
+      });
+      fireEvent.change(container.querySelector('#dremit-amount')!, { target: { value: '100' } });
+      fireEvent.change(container.querySelector('#dremit-fx')!, { target: { value: '35' } });
+      fireEvent.submit(container.querySelector('form')!);
+      await act(async () => {});
+
+      expect(onRemit).not.toHaveBeenCalled();
+      expect(container.querySelector('.error-msg')?.textContent).toBe(i18next.t('dividend:remitDateFutureError'));
+
+      // Parent dividend.date is 2026-09-01 -> 2026-08-15 must be rejected
+      fireEvent.change(container.querySelector('#dremit-date')!, { target: { value: '2026-08-15' } });
+      fireEvent.submit(container.querySelector('form')!);
+      await act(async () => {});
+
+      expect(onRemit).not.toHaveBeenCalled();
+      expect(container.querySelector('.error-msg')?.textContent).toContain('2026-09-01');
+    });
+  });
+
+  test('renders 4-decimal FX rate (32.0355) without 2-decimal truncation in live preview', () => {
+    const { container } = render(
+      <DividendRemitForm open={true} onClose={jest.fn()} onRemit={jest.fn()} dividend={dividend} />,
+    );
+    fireEvent.change(container.querySelector('#dremit-amount')!, { target: { value: '100' } });
+    fireEvent.change(container.querySelector('#dremit-fx')!, { target: { value: '32.0355' } });
+    expect(container.querySelector('.remit-preview')!.textContent).toContain('32.0355');
+    expect(container.querySelector('.remit-preview')!.textContent).not.toContain('32.04');
+  });
 });

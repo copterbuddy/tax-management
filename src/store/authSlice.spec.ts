@@ -383,4 +383,39 @@ describe('authSlice', () => {
       expect(selectAuthError(store.getState())?.code).toBe('NOT_FOUND');
     });
   });
+
+  describe('token lifecycle resilience (Task 11.1)', () => {
+    it('keeps stored token when initAuthSession encounters a transient non-UNAUTHORIZED auth.me error', async () => {
+      setStoredToken('tok_keep');
+      setApiClient(
+        createMockClient({
+          authMe: jest.fn().mockResolvedValue({
+            ok: false,
+            error: { code: 'LOCK_TIMEOUT', message: 'Busy' },
+          }),
+        }),
+      );
+      const store = createFullStore();
+      const action = await store.dispatch(initAuthSession());
+
+      expect(initAuthSession.rejected.match(action)).toBe(true);
+      expect(getStoredToken()).toBe('tok_keep');
+    });
+
+    it('cleans up stored token if login or signup fails during bootstrapLoadAll with INTERNAL_ERROR', async () => {
+      setApiClient(
+        createMockClient({
+          bootstrapLoadAll: jest.fn().mockResolvedValue({
+            ok: false,
+            error: { code: 'INTERNAL_ERROR', message: 'Sheet unavailable' },
+          }),
+        }),
+      );
+      const store = createFullStore();
+      const action = await store.dispatch(loginUser({ email: 'a@b.com', password: 'password123' }));
+
+      expect(loginUser.rejected.match(action)).toBe(true);
+      expect(getStoredToken()).toBeNull();
+    });
+  });
 });

@@ -4,7 +4,9 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatFxRate } from '../utils/format';
 import type { DividendRecord } from '../types/trade';
+import { MONEY_TOLERANCE_USD } from '../constants';
 import { KpiCard } from './KpiCard';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocRefDialog } from './DocRefDialog';
@@ -86,16 +88,24 @@ export function DividendTab({
 
   const filteredDividends = useMemo(() => {
     return dividends.filter(record => {
-      // Show if has remittances in this year, or if unremitted
+      // Show if has remittances in this year, or if unremitted/partially remitted from current or prior years
       const hasRemitThisYear = record.remittances.some(r =>
         r.remitDate.startsWith(String(displayYear)),
       );
-      // Show unremitted dividends from any year based on dividend date
-      const isUnremitted = record.remittances.length === 0 &&
+      const hasRemaining =
+        record.remainingToRemitUSD > MONEY_TOLERANCE_USD &&
+        Number(record.date.slice(0, 4)) <= displayYear;
+      const isUnremittedInYear =
+        record.remittances.length === 0 &&
         record.date.startsWith(String(displayYear));
-      return hasRemitThisYear || isUnremitted;
+      return hasRemitThisYear || hasRemaining || isUnremittedInYear;
     });
   }, [dividends, displayYear]);
+
+  const unremittedCount = useMemo(
+    () => dividends.filter(record => record.remainingToRemitUSD > MONEY_TOLERANCE_USD).length,
+    [dividends],
+  );
 
   const getYearRemittances = (record: DividendRecord) =>
     record.remittances.filter(r => r.remitDate.startsWith(String(displayYear)));
@@ -118,7 +128,7 @@ export function DividendTab({
     const reportableTotalFor = (rec: DividendRecord) =>
       rec.remittances
         .filter(r => r.remitDate.startsWith(yearStr))
-        .reduce((s, r) => s + r.reportableIncomeTHB, 0);
+        .reduce((s, r) => s + r.reportableIncomeTHB + r.whtCreditTHB, 0);
 
     return [...filtered].sort((a, b) => {
       let cmp: number;
@@ -246,12 +256,29 @@ export function DividendTab({
               <tbody>
                 {record.remittances.map(remit => {
                   const remitPending = isRemitPending(record.id, remit.id);
+                  const remitYear = remit.remitDate.slice(0, 4);
+                  const isOtherYear = remitYear !== String(displayYear);
+                  const grossTHB = remit.reportableIncomeTHB + remit.whtCreditTHB;
                   return (
                     <tr key={remit.id}>
-                      <td>{remit.remitDate}</td>
+                      <td>
+                        <span>{remit.remitDate}</span>
+                        {isOtherYear && (
+                          <span className="badge badge-neutral" style={{ marginLeft: '0.4rem' }}>
+                            [{remitYear}]
+                          </span>
+                        )}
+                      </td>
                       <td className="mono" style={{ textAlign: 'right' }}>${fmtUSD(remit.amountUSD)}</td>
-                      <td className="mono" style={{ textAlign: 'right' }}>{remit.remitFxRate.toFixed(2)}</td>
-                      <td className="mono" style={{ textAlign: 'right', color: 'var(--color-primary)' }}>฿{fmtTHB(remit.reportableIncomeTHB)}</td>
+                      <td className="mono" style={{ textAlign: 'right' }}>{formatFxRate(remit.remitFxRate)}</td>
+                      <td className="mono" style={{ textAlign: 'right', color: 'var(--color-primary)' }}>
+                        <div>฿{fmtTHB(grossTHB)}</div>
+                        {remit.whtCreditTHB > 0 && (
+                          <small style={{ color: 'var(--color-text-tertiary)', display: 'block', fontSize: 'var(--text-xs)' }}>
+                            {t('dividend:remitPreviewReceived')}: ฿{fmtTHB(remit.reportableIncomeTHB)}
+                          </small>
+                        )}
+                      </td>
                       <td className="mono" style={{ textAlign: 'right', color: 'var(--color-success)' }}>฿{fmtTHB(remit.whtCreditTHB)}</td>
                       <td style={{ textAlign: 'center' }}>
                         <button
@@ -320,7 +347,7 @@ export function DividendTab({
         <KpiCard
           title={t('dividend:kpiUnremitted')}
           value={`$${summary ? fmtUSD(summary.totalUnremittedUSD) : '0.00'}`}
-          subValue={summary ? `${summary.recordCount} ${t('dividend:recordsCount')}` : undefined}
+          subValue={summary ? `${unremittedCount} ${t('dividend:recordsCount')}` : undefined}
           variant={summary && summary.totalUnremittedUSD > 0 ? 'warning' : 'neutral'}
           icon={<IconClock size={18} />}
           tooltip={t('dividend:kpiTooltipUnremitted')}
@@ -489,7 +516,12 @@ export function DividendTab({
                             </div>
                           </td>
                           <td className="mono" style={{ textAlign: 'right', color: 'var(--color-primary)' }}>
-                            ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB, 0))}
+                            <div>฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB + r.whtCreditTHB, 0))}</div>
+                            {yearRemits.some(r => r.whtCreditTHB > 0) && (
+                              <small style={{ color: 'var(--color-text-tertiary)', display: 'block', fontSize: 'var(--text-xs)' }}>
+                                {t('dividend:remitPreviewReceived')}: ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB, 0))}
+                              </small>
+                            )}
                           </td>
                           <td className="mono col-tablet-hide" style={{ textAlign: 'right', color: 'var(--color-success)' }}>
                             ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.whtCreditTHB, 0))}
@@ -634,8 +666,13 @@ export function DividendTab({
                       </div>
                       <div className="trade-card-row">
                         <span>{t('dividend:colReportable')}:</span>
-                        <span className="mono" style={{ color: 'var(--color-primary)' }}>
-                          ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB, 0))}
+                        <span className="mono" style={{ color: 'var(--color-primary)', textAlign: 'right' }}>
+                          <div>฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB + r.whtCreditTHB, 0))}</div>
+                          {yearRemits.some(r => r.whtCreditTHB > 0) && (
+                            <small style={{ color: 'var(--color-text-tertiary)', display: 'block', fontSize: 'var(--text-xs)' }}>
+                              {t('dividend:remitPreviewReceived')}: ฿{fmtTHB(yearRemits.reduce((s, r) => s + r.reportableIncomeTHB, 0))}
+                            </small>
+                          )}
                         </span>
                       </div>
                       <div className="trade-card-row">
@@ -660,10 +697,20 @@ export function DividendTab({
                             <div className="mobile-remittance-history">
                               {record.remittances.map(remit => {
                                 const remitPending = isRemitPending(record.id, remit.id);
+                                const remitYear = remit.remitDate.slice(0, 4);
+                                const isOtherYear = remitYear !== String(displayYear);
+                                const grossTHB = remit.reportableIncomeTHB + remit.whtCreditTHB;
                                 return (
                                   <div key={remit.id} className="mobile-remittance-item">
                                     <div className="mobile-remittance-item-header">
-                                      <span className="mono">{remit.remitDate}</span>
+                                      <span className="mono">
+                                        {remit.remitDate}
+                                        {isOtherYear && (
+                                          <span className="badge badge-neutral" style={{ marginLeft: '0.4rem' }}>
+                                            [{remitYear}]
+                                          </span>
+                                        )}
+                                      </span>
                                       <div className="action-buttons">
                                         <button
                                           type="button"
@@ -694,11 +741,18 @@ export function DividendTab({
                                     </div>
                                     <div className="trade-card-row">
                                       <span>{t('dividend:remitColAmount')}:</span>
-                                      <span className="mono">${fmtUSD(remit.amountUSD)} (@ {remit.remitFxRate.toFixed(2)})</span>
+                                      <span className="mono">${fmtUSD(remit.amountUSD)} (@ {formatFxRate(remit.remitFxRate)})</span>
                                     </div>
                                     <div className="trade-card-row">
                                       <span>{t('dividend:remitColReportable')}:</span>
-                                      <span className="mono" style={{ color: 'var(--color-primary)' }}>฿{fmtTHB(remit.reportableIncomeTHB)}</span>
+                                      <span className="mono" style={{ color: 'var(--color-primary)', textAlign: 'right' }}>
+                                        <div>฿{fmtTHB(grossTHB)}</div>
+                                        {remit.whtCreditTHB > 0 && (
+                                          <small style={{ color: 'var(--color-text-tertiary)', display: 'block', fontSize: 'var(--text-xs)' }}>
+                                            {t('dividend:remitPreviewReceived')}: ฿{fmtTHB(remit.reportableIncomeTHB)}
+                                          </small>
+                                        )}
+                                      </span>
                                     </div>
                                     <div className="trade-card-row">
                                       <span>{t('dividend:remitColCredit')}:</span>

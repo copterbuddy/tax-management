@@ -46,9 +46,9 @@ export function FilingSummarySheet({
     const lines = [
       t('common:filingSummaryTitle', { year: figures.year }),
       `${t('common:filingDividendGross')}: ฿${fmt(figures.dividendGrossTHB)}`,
-      `${t('common:filingDividendCredit')}: ฿${fmt(figures.dividendCreditTHB)}`,
       `${t('common:filingCapitalGain')}: ฿${fmt(figures.capitalGainTHB)}`,
       `${t('common:filingTotal')}: ฿${fmt(figures.totalAssessableTHB)}`,
+      `${t('common:filingDividendCredit')}: ฿${fmt(figures.dividendCreditTHB)}`,
     ];
     navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
     setCopied(true);

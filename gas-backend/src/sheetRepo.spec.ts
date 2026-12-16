@@ -5,7 +5,7 @@ import {
   InMemoryCacheProvider,
   InMemoryConfigProvider,
 } from './sheetRepo';
-import { ALL_SHEET_SCHEMAS, SHEET_NAMES, SHEET_SCHEMAS } from './schema';
+import { ALL_SHEET_SCHEMAS, SHEET_NAMES, SHEET_SCHEMAS, deserializeTradeRow, serializeTradeRow } from './schema';
 import { ApiError } from './types';
 
 describe('sheetRepo (InMemorySheetStore, LockProvider, CacheProvider)', () => {
@@ -188,5 +188,224 @@ describe('GasSheetStore build-time __GAS_SHEET_ID__ resolution', () => {
     expect(rows).toEqual([]);
     expect(openById).toHaveBeenCalledTimes(1);
     expect(openById).toHaveBeenCalledWith('injected-sheet-id');
+  });
+});
+
+describe('GasSheetStore simulated SpreadsheetApp hardening (Task 9.1)', () => {
+  const g = globalThis as Record<string, unknown>;
+  const origSheetId = g.__GAS_SHEET_ID__;
+  const origSpreadsheetApp = g.SpreadsheetApp;
+
+  afterEach(() => {
+    if (origSheetId === undefined) delete g.__GAS_SHEET_ID__;
+    else g.__GAS_SHEET_ID__ = origSheetId;
+    if (origSpreadsheetApp === undefined) delete g.SpreadsheetApp;
+    else g.SpreadsheetApp = origSpreadsheetApp;
+  });
+
+  function createFakeSpreadsheet(opts?: { initialMaxRows?: number; failOnSetValuesCall?: number }) {
+    const makeTab = (name: string) => {
+      const schema = SHEET_SCHEMAS[name as keyof typeof SHEET_SCHEMAS];
+      const state = {
+        name,
+        headers: (schema ? [...schema.headers] : []) as unknown[],
+        rows: [] as unknown[][],
+        formats: {} as Record<string, string>,
+        maxRows: opts?.initialMaxRows ?? 100,
+        frozenRows: 1,
+        setValuesCalls: 0,
+        clearContentCalls: 0,
+        clearContentBeforeSetValues: false,
+      };
+
+      const sheet = {
+        getName: () => state.name,
+        getLastRow: () => {
+          for (let i = state.rows.length - 1; i >= 0; i--) {
+            if (state.rows[i].some(c => c !== '' && c !== null && c !== undefined)) {
+              return i + 2;
+            }
+          }
+          return state.headers.length > 0 ? 1 : 0;
+        },
+        getLastColumn: () => state.headers.length,
+        getMaxRows: () => state.maxRows,
+        setFrozenRows: (n: number) => {
+          state.frozenRows = n;
+        },
+        deleteRow: (rowPos: number) => {
+          if (state.maxRows <= state.frozenRows + 1) {
+            throw new Error('Cannot delete all non-frozen rows');
+          }
+          const idx = rowPos - 2;
+          if (idx >= 0 && idx < state.rows.length) {
+            state.rows.splice(idx, 1);
+          }
+          state.maxRows -= 1;
+          return sheet;
+        },
+        getRange: (row: number, col: number, numRows = 1, numCols = 1) => ({
+          setNumberFormat: (fmt: string) => {
+            for (let r = row; r < row + numRows; r++) {
+              for (let c = col; c < col + numCols; c++) {
+                state.formats[`${r}:${c}`] = fmt;
+              }
+            }
+          },
+          getValues: () => {
+            const out: unknown[][] = [];
+            for (let r = row; r < row + numRows; r++) {
+              const line: unknown[] = [];
+              const source = r === 1 ? state.headers : (state.rows[r - 2] ?? []);
+              for (let c = col; c < col + numCols; c++) {
+                line.push(source[c - 1] ?? '');
+              }
+              out.push(line);
+            }
+            return out;
+          },
+          setValues: (values: unknown[][]) => {
+            state.setValuesCalls += 1;
+            if (opts?.failOnSetValuesCall && state.setValuesCalls === opts.failOnSetValuesCall) {
+              throw new Error('Simulated Sheets write failure');
+            }
+            if (row === 1 && values.length > 0) {
+              state.headers = [...values[0]];
+              return;
+            }
+            for (let i = 0; i < values.length; i++) {
+              const targetIdx = row - 2 + i;
+              const evaluated = values[i].map((cell, ci) => {
+                const absCol = col + ci;
+                const fmt = state.formats[`${row + i}:${absCol}`];
+                // Simulate Sheets formula evaluation if value starts with '='
+                if (typeof cell === 'string' && cell.startsWith('=')) {
+                  return `#EVAL:${cell}`;
+                }
+                // Simulate Sheets date coercion when column is NOT '@'
+                if (typeof cell === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cell) && fmt !== '@') {
+                  return new Date(`${cell}T00:00:00.000Z`);
+                }
+                return cell;
+              });
+              state.rows[targetIdx] = evaluated;
+            }
+          },
+          clearContent: () => {
+            state.clearContentCalls += 1;
+            if (state.setValuesCalls === 0) {
+              state.clearContentBeforeSetValues = true;
+            }
+            for (let r = row; r < row + numRows; r++) {
+              const idx = r - 2;
+              if (idx >= 0 && idx < state.rows.length) {
+                for (let c = col; c < col + numCols; c++) {
+                  state.rows[idx][c - 1] = '';
+                }
+              }
+            }
+          },
+        }),
+      };
+      return { sheet, state };
+    };
+    const sheets = new Map<string, ReturnType<typeof makeTab>>();
+
+    g.__GAS_SHEET_ID__ = 'fake-sheet-id';
+    const setupAll = () => {
+      for (const s of ALL_SHEET_SCHEMAS) {
+        sheets.set(s.name, makeTab(s.name));
+      }
+    };
+    setupAll();
+
+    g.SpreadsheetApp = {
+      openById: () => ({
+        getSheetByName: (name: string) => sheets.get(name)?.sheet ?? null,
+        insertSheet: (name: string) => {
+          const t = makeTab(name);
+          sheets.set(name, t);
+          return t.sheet;
+        },
+        getSpreadsheetTimeZone: () => 'Asia/Bangkok',
+      }),
+    };
+
+    return {
+      sheets,
+      store: new GasSheetStore(new InMemoryConfigProvider()),
+    };
+  }
+
+  it('prevents =TEXTJOIN(...) formula evaluation via @ format and formula-prefix escaping', () => {
+    const { store } = createFakeSpreadsheet();
+    const row = serializeTradeRow(
+      'u-1',
+      {
+        id: 't1',
+        date: '2026-01-15',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 1,
+        priceUSD: 100,
+        commissionUSD: 0,
+        exchangeFeeUSD: 0,
+        tafFeeUSD: 0,
+        commissionRebateUSD: 0,
+        vatUSD: 0,
+        notes: '=TEXTJOIN(",",TRUE,A1:A9)',
+      },
+      '2026-01-15T00:00:00.000Z',
+    );
+    store.appendRows(SHEET_NAMES.TRADES, [row]);
+    const loaded = store.readAllRows(SHEET_NAMES.TRADES);
+    expect(loaded).toHaveLength(1);
+    expect(String(loaded[0][14])).not.toMatch(/^#EVAL:/);
+    expect(deserializeTradeRow(loaded[0]).trade.notes).toBe('=TEXTJOIN(",",TRUE,A1:A9)');
+  });
+
+  it('replaceAllRows writes new rows before clearing trailing rows so a write error does not blank all users', () => {
+    const { sheets, store } = createFakeSpreadsheet();
+    store.appendRows(SHEET_NAMES.TRADES, [
+      ['t1', 'u1', '2026-01-01', 'AAPL', 'BUY', 'Dime', 1, 100, '', 0, 0, 0, 0, 0, '', '2026-01-01T00:00:00Z'],
+      ['t2', 'u2', '2026-01-02', 'MSFT', 'BUY', 'Dime', 1, 200, '', 0, 0, 0, 0, 0, '', '2026-01-02T00:00:00Z'],
+    ]);
+    const tabState = sheets.get(SHEET_NAMES.TRADES)!.state;
+    tabState.setValuesCalls = 0;
+    tabState.clearContentCalls = 0;
+    tabState.clearContentBeforeSetValues = false;
+
+    store.replaceAllRows(SHEET_NAMES.TRADES, [
+      ['t2', 'u2', '2026-01-02', 'MSFT', 'BUY', 'Dime', 1, 200, '', 0, 0, 0, 0, 0, '', '2026-01-02T00:00:00Z'],
+    ]);
+
+    expect(tabState.clearContentBeforeSetValues).toBe(false);
+    expect(store.readAllRows(SHEET_NAMES.TRADES)).toHaveLength(1);
+    expect(store.readAllRows(SHEET_NAMES.TRADES)[0][0]).toBe('t2');
+  });
+
+  it('deleteRowIndices handles maxRows === 2 (last remaining non-frozen row) without throwing', () => {
+    const { store } = createFakeSpreadsheet({ initialMaxRows: 2 });
+    store.appendRows(SHEET_NAMES.SESSIONS, [
+      ['h1', 'u1', '2026-12-01T00:00:00.000Z', false, '2026-11-01T00:00:00.000Z'],
+    ]);
+
+    expect(() => store.deleteRowIndices(SHEET_NAMES.SESSIONS, [0])).not.toThrow();
+    expect(store.readAllRows(SHEET_NAMES.SESSIONS)).toEqual([]);
+  });
+
+  it('validates header alignment and filters trailing blank rows on readAllRows', () => {
+    const { sheets, store } = createFakeSpreadsheet();
+    const tabState = sheets.get(SHEET_NAMES.TRADES)!.state;
+    tabState.rows = [
+      ['t1', 'u1', '2026-01-01', 'AAPL', 'BUY', 'Dime', 1, 100, '', 0, 0, 0, 0, 0, '', '2026-01-01T00:00:00Z'],
+      ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+    ];
+    expect(store.readAllRows(SHEET_NAMES.TRADES)).toHaveLength(1);
+
+    // Corrupt header order
+    tabState.headers[2] = 'wrong_header';
+    expect(() => store.readAllRows(SHEET_NAMES.TRADES)).toThrow(/header/i);
   });
 });

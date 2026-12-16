@@ -3,7 +3,8 @@
 // trade-import-safety, dividend-import-safety, and year-lock handlers.
 // Every mutating operation acquires LockService and enforces ctx.userId ownership.
 
-import { COUNTRY_WHT_INFO, PROVIDER_OPTIONS, VALIDATION } from '../../src/constants';
+import { COUNTRY_WHT_INFO, FLOAT_EPS, MONEY_TOLERANCE_USD, PROVIDER_OPTIONS, VALIDATION } from '../../src/constants';
+import { calculateSellRevenueUSD, computeAllRealizedGains } from '../../src/engine/fifoEngine';
 import type {
   CountryCode,
   DividendRecord,
@@ -56,7 +57,15 @@ export interface LedgerServiceDeps {
 }
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const HTTP_URL_REGEX = /^https?:\/\/[^\s/$.?#].\S*$/i;
+const isHttpOrHttpsUrl = (trimmed: string): boolean => {
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  try {
+    const u = new URL(trimmed);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname.length > 0;
+  } catch {
+    return false;
+  }
+};
 const VALID_PROVIDERS = new Set<string>(PROVIDER_OPTIONS);
 const VALID_COUNTRIES = new Set<string>(Object.keys(COUNTRY_WHT_INFO));
 
@@ -132,7 +141,7 @@ function validateDocRef(value: unknown, field = 'docRef'): string | undefined {
   }
   const trimmed = value.trim();
   if (trimmed.length === 0) return undefined;
-  if (!HTTP_URL_REGEX.test(trimmed)) {
+  if (!isHttpOrHttpsUrl(trimmed)) {
     throw new ApiError(
       'VALIDATION_ERROR',
       `${field} must be a valid http:// or https:// URL`,
@@ -144,11 +153,11 @@ function validateDocRef(value: unknown, field = 'docRef'): string | undefined {
 
 function validateFxRate(value: unknown, field: string): number {
   const fx = requireFiniteNumber(value, field);
-  if (fx < VALIDATION.FX_RATE_MIN || fx > VALIDATION.FX_RATE_MAX) {
+  if (fx <= 0) {
     throw new ApiError(
       'VALIDATION_ERROR',
-      `${field} must be between ${VALIDATION.FX_RATE_MIN} and ${VALIDATION.FX_RATE_MAX}`,
-      { field, min: VALIDATION.FX_RATE_MIN, max: VALIDATION.FX_RATE_MAX },
+      `${field} must be greater than 0`,
+      { field },
     );
   }
   return fx;
@@ -158,7 +167,7 @@ function validateTradePayload(raw: unknown): TradeTransaction {
   const body = asObject(raw, 'trade');
   const id = requireNonEmptyString(body.id, 'id');
   const date = requireDateString(body.date, 'date');
-  const symbol = requireNonEmptyString(body.symbol, 'symbol');
+  const symbol = requireNonEmptyString(body.symbol, 'symbol').toUpperCase();
   if (symbol.length > VALIDATION.SYMBOL_MAX_LENGTH) {
     throw new ApiError(
       'VALIDATION_ERROR',
@@ -210,6 +219,17 @@ function validateTradePayload(raw: unknown): TradeTransaction {
   const commissionRebateUSD =
     optionalNonNegativeNumber(body.commissionRebateUSD, 'commissionRebateUSD') ?? 0;
   const vatUSD = optionalNonNegativeNumber(body.vatUSD, 'vatUSD') ?? 0;
+  if (type === 'BUY' && tafFeeUSD > 0) {
+    throw new ApiError('VALIDATION_ERROR', 'BUY trades must not have a TAF fee', {
+      field: 'tafFeeUSD',
+    });
+  }
+  const totalFees = commissionUSD + exchangeFeeUSD + tafFeeUSD + vatUSD;
+  if (commissionRebateUSD > totalFees + FLOAT_EPS) {
+    throw new ApiError('VALIDATION_ERROR', 'commissionRebateUSD cannot exceed total fees', {
+      field: 'commissionRebateUSD',
+    });
+  }
   const notes = optionalString(body.notes, 'notes');
 
   // Explicitly reconstruct object so any client-supplied userId is stripped
@@ -266,7 +286,7 @@ function validateDividendSourcePayload(raw: unknown): {
   const body = asObject(raw, 'dividend');
   const id = requireNonEmptyString(body.id, 'id');
   const date = requireDateString(body.date, 'date');
-  const symbol = requireNonEmptyString(body.symbol, 'symbol');
+  const symbol = requireNonEmptyString(body.symbol, 'symbol').toUpperCase();
   if (symbol.length > VALIDATION.SYMBOL_MAX_LENGTH) {
     throw new ApiError(
       'VALIDATION_ERROR',
@@ -290,8 +310,8 @@ function validateDividendSourcePayload(raw: unknown): {
   }
 
   const whtRate = requireFiniteNumber(body.whtRate, 'whtRate');
-  if (whtRate < 0 || whtRate > 100) {
-    throw new ApiError('VALIDATION_ERROR', 'whtRate must be between 0 and 100', {
+  if (whtRate < 0 || whtRate >= 100) {
+    throw new ApiError('VALIDATION_ERROR', 'whtRate must be >= 0 and < 100', {
       field: 'whtRate',
     });
   }
@@ -339,9 +359,32 @@ function validateDividendSourcePayload(raw: unknown): {
         field: 'remittances',
       });
     }
+    let nestedTotal = 0;
+    const seenRemitIds = new Set<string>();
     for (const item of body.remittances) {
       const remit = validateDividendRemitPayload(item);
+      if (remit.remitDate < date) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `remitDate (${remit.remitDate}) cannot be earlier than dividend date (${date})`,
+          { field: 'remitDate' },
+        );
+      }
+      if (seenRemitIds.has(remit.id)) {
+        throw new ApiError('VALIDATION_ERROR', `Duplicate remittance id "${remit.id}"`, {
+          field: 'remittances',
+        });
+      }
+      seenRemitIds.add(remit.id);
+      nestedTotal += remit.amountUSD;
       remittances.push({ ...remit, dividendId: id });
+    }
+    if (nestedTotal > netAmountUSD + MONEY_TOLERANCE_USD) {
+      throw new ApiError(
+        'VALIDATION_ERROR',
+        'Total dividend remittances exceed net dividend amount',
+        { field: 'remittances' },
+      );
     }
   }
 
@@ -378,6 +421,13 @@ function validateDividendRemitPayload(raw: unknown): StoredDividendRemitSource {
 function validateFilingFigures(raw: unknown, expectedYear: number): FilingFigures {
   const body = asObject(raw, 'figures');
   const year = body.year === undefined ? expectedYear : requireFiniteNumber(body.year, 'figures.year');
+  if (year !== expectedYear) {
+    throw new ApiError(
+      'VALIDATION_ERROR',
+      `figures.year (${year}) must match locked year (${expectedYear})`,
+      { field: 'figures.year' },
+    );
+  }
   return {
     year,
     dividendGrossTHB: requireFiniteNumber(body.dividendGrossTHB, 'figures.dividendGrossTHB'),
@@ -488,6 +538,10 @@ export class LedgerService {
   // ─── Bootstrap ─────────────────────────────────────────────────────────────
 
   bootstrapLoadAll(ctx: AuthContext): BootstrapData {
+    return this.lock.withLock(() => this.loadBootstrapUnlocked(ctx));
+  }
+
+  private loadBootstrapUnlocked(ctx: AuthContext): BootstrapData {
     const trades = this.readAllTrades()
       .filter(r => r.userId === ctx.userId)
       .map(r => r.trade);
@@ -520,13 +574,7 @@ export class LedgerService {
       hydrateDividendRecord(d.dividend, remitsByDivId.get(d.dividend.id) ?? []),
     );
 
-    const dividendRemits: DividendRemittance[] = [];
-    for (const r of userDivRemitRows) {
-      const parent = divById.get(r.remit.dividendId);
-      if (parent) {
-        dividendRemits.push(hydrateDividendRemittance(r.remit, parent));
-      }
-    }
+    const dividendRemits: DividendRemittance[] = dividends.flatMap(d => d.remittances);
 
     const yearLocks: Record<number, YearLock> = {};
     for (const row of this.readAllYearLocks()) {
@@ -568,7 +616,7 @@ export class LedgerService {
 
     return this.lock.withLock(() => {
       const rows = this.readAllTrades();
-      const { index } = this.findOwnedRowIndex(
+      const { index, row } = this.findOwnedRowIndex(
         rows,
         r => r.trade.id === trade.id,
         ctx,
@@ -580,6 +628,30 @@ export class LedgerService {
         index,
         serializeTradeRow(ctx.userId, trade, this.nowIso()),
       );
+
+      if (row.trade.type === 'SELL' && trade.type === 'BUY') {
+        const remitRows = this.readAllRemittances();
+        const remitIndicesToDelete: number[] = [];
+        remitRows.forEach((r, idx) => {
+          if (r.userId === ctx.userId && r.remittance.sellTradeId === trade.id) {
+            remitIndicesToDelete.push(idx);
+          }
+        });
+        if (remitIndicesToDelete.length > 0) {
+          this.store.deleteRowIndices(SHEET_NAMES.REMITTANCES, remitIndicesToDelete);
+        }
+
+        const metaRows = this.readAllSaleMetadata();
+        const metaIndicesToDelete: number[] = [];
+        metaRows.forEach((m, idx) => {
+          if (m.userId === ctx.userId && m.metadata.sellTradeId === trade.id) {
+            metaIndicesToDelete.push(idx);
+          }
+        });
+        if (metaIndicesToDelete.length > 0) {
+          this.store.deleteRowIndices(SHEET_NAMES.SALE_METADATA, metaIndicesToDelete);
+        }
+      }
       return trade;
     });
   }
@@ -590,26 +662,39 @@ export class LedgerService {
 
     return this.lock.withLock(() => {
       const tradeRows = this.readAllTrades();
-      const { index } = this.findOwnedRowIndex(
+      const { index, row } = this.findOwnedRowIndex(
         tradeRows,
         r => r.trade.id === id,
         ctx,
         'trade',
       );
 
-      this.store.deleteRowIndices(SHEET_NAMES.TRADES, [index]);
-
-      // Cascade delete linked remittances owned by caller
       const remitRows = this.readAllRemittances();
-      const remitIndicesToDelete: number[] = [];
-      remitRows.forEach((r, idx) => {
-        if (r.userId === ctx.userId && r.remittance.sellTradeId === id) {
-          remitIndicesToDelete.push(idx);
-        }
-      });
-      if (remitIndicesToDelete.length > 0) {
-        this.store.deleteRowIndices(SHEET_NAMES.REMITTANCES, remitIndicesToDelete);
+      if (
+        row.trade.type === 'SELL' &&
+        remitRows.some(r => r.userId === ctx.userId && r.remittance.sellTradeId === id)
+      ) {
+        throw new ApiError(
+          'CONFLICT',
+          'Cannot delete a SELL trade that has recorded remittances',
+        );
       }
+
+      if (row.trade.type === 'BUY') {
+        const remainingTrades = tradeRows
+          .filter(r => r.userId === ctx.userId && r.trade.id !== id)
+          .map(r => r.trade);
+        try {
+          computeAllRealizedGains(remainingTrades);
+        } catch {
+          throw new ApiError(
+            'CONFLICT',
+            'Cannot delete BUY trade: existing SELL trades depend on its FIFO lots',
+          );
+        }
+      }
+
+      this.store.deleteRowIndices(SHEET_NAMES.TRADES, [index]);
 
       // Cascade delete linked sale_metadata owned by caller
       const metaRows = this.readAllSaleMetadata();
@@ -749,9 +834,35 @@ export class LedgerService {
         );
       }
 
+      if (remittance.remitDate < parentTrade.trade.date) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `remitDate (${remittance.remitDate}) cannot be earlier than sell date (${parentTrade.trade.date})`,
+          { field: 'remitDate' },
+        );
+      }
+
       const existing = this.readAllRemittances();
       if (existing.some(r => r.userId === ctx.userId && r.remittance.id === remittance.id)) {
         throw new ApiError('CONFLICT', `Remittance "${remittance.id}" already exists`);
+      }
+
+      const sellRevenue = calculateSellRevenueUSD(parentTrade.trade);
+      const alreadyRemitted = existing
+        .filter(r => r.userId === ctx.userId && r.remittance.sellTradeId === remittance.sellTradeId)
+        .reduce((sum, r) => sum + r.remittance.amountUSD, 0);
+      const metaRows = this.readAllSaleMetadata();
+      const saleMeta = metaRows.find(
+        m => m.userId === ctx.userId && m.metadata.sellTradeId === remittance.sellTradeId,
+      );
+      const reinvested = saleMeta?.metadata.reinvestedUSD ?? 0;
+      const available = Math.max(0, sellRevenue - reinvested - alreadyRemitted);
+      if (remittance.amountUSD > available + MONEY_TOLERANCE_USD) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `Remittance exceeds remaining proceeds ($${available.toFixed(2)})`,
+          { field: 'amountUSD' },
+        );
       }
 
       this.store.appendRows(SHEET_NAMES.REMITTANCES, [
@@ -763,10 +874,12 @@ export class LedgerService {
 
   updateRemittance(ctx: AuthContext, payload: unknown): RemittanceRecord {
     const remittance = validateRemittancePayload(payload);
+    const bodyObj = payload as Record<string, unknown>;
+    const hasExplicitDocRef = 'docRef' in bodyObj && bodyObj.docRef !== undefined;
 
     return this.lock.withLock(() => {
       const remits = this.readAllRemittances();
-      const { index } = this.findOwnedRowIndex(
+      const { index, row } = this.findOwnedRowIndex(
         remits,
         r => r.remittance.id === remittance.id,
         ctx,
@@ -789,12 +902,48 @@ export class LedgerService {
         );
       }
 
+      if (remittance.remitDate < parentTrade.trade.date) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `remitDate (${remittance.remitDate}) cannot be earlier than sell date (${parentTrade.trade.date})`,
+          { field: 'remitDate' },
+        );
+      }
+
+      const sellRevenue = calculateSellRevenueUSD(parentTrade.trade);
+      const otherRemitted = remits
+        .filter(
+          r =>
+            r.userId === ctx.userId &&
+            r.remittance.sellTradeId === remittance.sellTradeId &&
+            r.remittance.id !== remittance.id,
+        )
+        .reduce((sum, r) => sum + r.remittance.amountUSD, 0);
+      const metaRows = this.readAllSaleMetadata();
+      const saleMeta = metaRows.find(
+        m => m.userId === ctx.userId && m.metadata.sellTradeId === remittance.sellTradeId,
+      );
+      const reinvested = saleMeta?.metadata.reinvestedUSD ?? 0;
+      const available = Math.max(0, sellRevenue - reinvested - otherRemitted);
+      if (remittance.amountUSD > available + MONEY_TOLERANCE_USD) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `Remittance exceeds remaining proceeds ($${available.toFixed(2)})`,
+          { field: 'amountUSD' },
+        );
+      }
+
+      const nextRemittance: RemittanceRecord = {
+        ...remittance,
+        ...(!hasExplicitDocRef && row.remittance.docRef ? { docRef: row.remittance.docRef } : {}),
+      };
+
       this.store.updateRowAt(
         SHEET_NAMES.REMITTANCES,
         index,
-        serializeRemittanceRow(ctx.userId, remittance, this.nowIso()),
+        serializeRemittanceRow(ctx.userId, nextRemittance, this.nowIso()),
       );
-      return remittance;
+      return nextRemittance;
     });
   }
 
@@ -883,6 +1032,10 @@ export class LedgerService {
         );
       }
 
+      const rawReinvested = hasReinvested ? reinvestedUSD : undefined;
+      const cleanedReinvested = rawReinvested !== undefined && rawReinvested > 0 ? rawReinvested : undefined;
+      const cleanedNote = hasNote ? (note && note.trim().length > 0 ? note.trim() : undefined) : undefined;
+
       const rows = this.readAllSaleMetadata();
       const idx = rows.findIndex(
         r => r.userId === ctx.userId && r.metadata.sellTradeId === sellTradeId,
@@ -891,11 +1044,32 @@ export class LedgerService {
       const existing = idx !== -1 ? rows[idx].metadata : undefined;
       const merged: SaleMetadata = { sellTradeId };
 
-      const finalReinvested = hasReinvested ? reinvestedUSD : existing?.reinvestedUSD;
-      const finalNote = hasNote ? note : existing?.note;
+      const finalReinvested = hasReinvested ? cleanedReinvested : existing?.reinvestedUSD;
+      const finalNote = hasNote ? cleanedNote : existing?.note;
 
-      if (finalReinvested !== undefined) merged.reinvestedUSD = finalReinvested;
+      if (finalReinvested !== undefined && finalReinvested > 0) {
+        const sellRevenue = calculateSellRevenueUSD(parentTrade.trade);
+        const totalRemitted = this.readAllRemittances()
+          .filter(r => r.userId === ctx.userId && r.remittance.sellTradeId === sellTradeId)
+          .reduce((sum, r) => sum + r.remittance.amountUSD, 0);
+        const maxReinvest = Math.max(0, sellRevenue - totalRemitted);
+        if (finalReinvested > maxReinvest + MONEY_TOLERANCE_USD) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `reinvestedUSD exceeds remaining proceeds ($${maxReinvest.toFixed(2)})`,
+            { field: 'reinvestedUSD' },
+          );
+        }
+        merged.reinvestedUSD = finalReinvested;
+      }
       if (finalNote !== undefined) merged.note = finalNote;
+
+      if (merged.reinvestedUSD === undefined && merged.note === undefined) {
+        if (idx !== -1) {
+          this.store.deleteRowIndices(SHEET_NAMES.SALE_METADATA, [idx]);
+        }
+        return merged;
+      }
 
       const serialized = serializeSaleMetadataRow(ctx.userId, merged, this.nowIso());
       if (idx !== -1) {
@@ -917,6 +1091,18 @@ export class LedgerService {
       const existing = this.readAllDividends();
       if (existing.some(r => r.userId === ctx.userId && r.dividend.id === dividend.id)) {
         throw new ApiError('CONFLICT', `Dividend "${dividend.id}" already exists`);
+      }
+
+      if (remittances.length > 0) {
+        const existingRemits = this.readAllDividendRemits();
+        const existingIds = new Set(
+          existingRemits.filter(r => r.userId === ctx.userId).map(r => r.remit.id),
+        );
+        for (const r of remittances) {
+          if (existingIds.has(r.id)) {
+            throw new ApiError('CONFLICT', `Dividend remittance "${r.id}" already exists`);
+          }
+        }
       }
 
       const now = this.nowIso();
@@ -1005,6 +1191,7 @@ export class LedgerService {
       remittances: StoredDividendRemitSource[];
     }> = [];
     const seenIds = new Set<string>();
+    const seenRemitIds = new Set<string>();
     for (const item of body.dividends) {
       const parsed = validateDividendSourcePayload(item);
       if (seenIds.has(parsed.dividend.id)) {
@@ -1013,6 +1200,16 @@ export class LedgerService {
           `Duplicate dividend id "${parsed.dividend.id}" in import payload`,
           { field: 'dividends' },
         );
+      }
+      for (const r of parsed.remittances) {
+        if (seenRemitIds.has(r.id)) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `Duplicate dividend remittance id "${r.id}" across import payload`,
+            { field: 'dividends' },
+          );
+        }
+        seenRemitIds.add(r.id);
       }
       seenIds.add(parsed.dividend.id);
       parsedIncoming.push(parsed);
@@ -1057,13 +1254,25 @@ export class LedgerService {
         for (const existing of existingCallerRemitsByDiv.get(item.dividend.id) ?? []) {
           byId.set(existing.id, existing);
         }
-        // Incoming wins on shared remittance ID
+        // Incoming wins on shared remittance ID while preserving stored docRef if omitted
         for (const incoming of item.remittances) {
-          byId.set(incoming.id, incoming);
+          const prev = byId.get(incoming.id);
+          byId.set(incoming.id, {
+            ...incoming,
+            ...(!incoming.docRef && prev?.docRef ? { docRef: prev.docRef } : {}),
+          });
         }
         const mergedRemits = Array.from(byId.values()).sort((a, b) =>
           a.remitDate.localeCompare(b.remitDate),
         );
+        const totalMerged = mergedRemits.reduce((sum, r) => sum + r.amountUSD, 0);
+        if (totalMerged > item.dividend.netAmountUSD + MONEY_TOLERANCE_USD) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `Merged remittances exceed net dividend amount for "${item.dividend.id}"`,
+            { field: 'dividends' },
+          );
+        }
         for (const r of mergedRemits) {
           callerMergedRemitRows.push(serializeDividendRemitRow(ctx.userId, r, now));
         }
@@ -1110,16 +1319,36 @@ export class LedgerService {
         'dividend',
       );
 
+      if (remit.remitDate < parentDiv.dividend.date) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `remitDate (${remit.remitDate}) cannot be earlier than dividend date (${parentDiv.dividend.date})`,
+          { field: 'remitDate' },
+        );
+      }
+
       const existing = this.readAllDividendRemits();
       if (existing.some(r => r.userId === ctx.userId && r.remit.id === remit.id)) {
         throw new ApiError('CONFLICT', `Dividend remittance "${remit.id}" already exists`);
+      }
+
+      const alreadyRemitted = existing
+        .filter(r => r.userId === ctx.userId && r.remit.dividendId === remit.dividendId)
+        .reduce((sum, r) => sum + r.remit.amountUSD, 0);
+      const remainingBefore = Math.max(0, parentDiv.dividend.netAmountUSD - alreadyRemitted);
+      if (remit.amountUSD > remainingBefore + MONEY_TOLERANCE_USD) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `Dividend remittance exceeds remaining net amount ($${remainingBefore.toFixed(2)})`,
+          { field: 'amountUSD' },
+        );
       }
 
       this.store.appendRows(SHEET_NAMES.DIVIDEND_REMITS, [
         serializeDividendRemitRow(ctx.userId, remit, this.nowIso()),
       ]);
 
-      return hydrateDividendRemittance(remit, parentDiv.dividend);
+      return hydrateDividendRemittance(remit, parentDiv.dividend, remainingBefore);
     });
   }
 

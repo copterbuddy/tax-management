@@ -4,10 +4,12 @@ import {
   formatGainIndicator,
   calculateBuyCostUSD,
   calculateSellRevenueUSD,
+  computeAllRealizedGains,
   isNotionalFromFallback,
 } from '../engine/fifoEngine';
 import { PROVIDER_OPTIONS } from '../constants';
 import { useTranslation } from 'react-i18next';
+import { formatPriceUsd, formatUsd } from '../utils/format';
 import { IconBarChart, IconChevronDown, IconChevronRight, IconPencil, IconSearch, IconTrash } from './Icons';
 
 interface TradeTableProps {
@@ -37,6 +39,16 @@ function tradeTotalUSD(trade: TradeTransaction): number {
   return trade.type === 'BUY' ? calculateBuyCostUSD(trade) : calculateSellRevenueUSD(trade);
 }
 
+function computeYearAssessableTHB(gain: RealizedGainResult, yearStr: string): number {
+  if (gain.gainPercent <= 0) return 0;
+  return gain.remittances
+    .filter(r => r.unapplied !== true && r.remitDate.startsWith(yearStr))
+    .reduce(
+      (sum, r) => sum + Math.min(r.amountUSD, Math.max(0, r.amountUSD * gain.gainPercent)) * r.fxRateTHB,
+      0,
+    );
+}
+
 export function TradeTable({
   trades,
   gains,
@@ -62,7 +74,20 @@ export function TradeTable({
     setExpandedId(null);
   }, [selectedYear]);
 
-  const yearTrades = trades.filter(tc => tc.date.startsWith(String(selectedYear)));
+  const yearStr = String(selectedYear);
+  const gainMap = new Map<string, RealizedGainResult>();
+  for (const g of gains) {
+    gainMap.set(g.sellTradeId, g);
+  }
+
+  const yearTrades = trades.filter(tc => {
+    if (tc.date.startsWith(yearStr)) return true;
+    if (tc.type === 'SELL') {
+      const gain = gainMap.get(tc.id);
+      return Boolean(gain?.remittances.some(r => r.unapplied !== true && r.remitDate.startsWith(yearStr)));
+    }
+    return false;
+  });
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredTrades = yearTrades.filter(tc => {
@@ -75,11 +100,6 @@ export function TradeTable({
     }
     return true;
   });
-
-  const gainMap = new Map<string, RealizedGainResult>();
-  for (const g of gains) {
-    gainMap.set(g.sellTradeId, g);
-  }
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -108,6 +128,31 @@ export function TradeTable({
     }
     return sortDir === 'asc' ? cmp : -cmp;
   });
+
+  const blockedDeleteReasonById = new Map<string, string>();
+  for (const g of gains) {
+    if (g.remittances.length > 0) {
+      blockedDeleteReasonById.set(g.sellTradeId, t('trade:remitBeforeDelete'));
+    }
+  }
+  for (const tc of sortedTrades) {
+    if (tc.type !== 'BUY') continue;
+    const sym = tc.symbol.trim().toUpperCase();
+    const samePair = trades.filter(
+      tr => tr.symbol.trim().toUpperCase() === sym && tr.provider === tc.provider,
+    );
+    if (!samePair.some(tr => tr.type === 'SELL')) continue;
+    try {
+      computeAllRealizedGains(samePair);
+    } catch {
+      continue;
+    }
+    try {
+      computeAllRealizedGains(samePair.filter(tr => tr.id !== tc.id));
+    } catch {
+      blockedDeleteReasonById.set(tc.id, t('trade:fifoLotsDeleteConflict'));
+    }
+  }
 
   const isFiltered = providerFilter !== 'All' || typeFilter !== 'ALL' || normalizedQuery.length > 0;
 
@@ -306,10 +351,11 @@ export function TradeTable({
                 const fees = totalFeesUSD(trade);
                 const totalUSD = tradeTotalUSD(trade);
                 const fallbackNote = isNotionalFromFallback(trade)
-                  ? t('trade:totalFallbackNote', { quantity: trade.quantity, price: trade.priceUSD.toFixed(2) })
+                  ? t('trade:totalFallbackNote', { quantity: trade.quantity, price: formatPriceUsd(trade.priceUSD, { thousands: false }) })
                   : undefined;
 
                 const gain = trade.type === 'SELL' ? gainMap.get(trade.id) : null;
+                const yearAssessableTHB = gain ? computeYearAssessableTHB(gain, yearStr) : 0;
                 const isExpanded = expandedId === trade.id;
 
                 const isPending = pendingEntityKeys.includes(`trade:${trade.id}`);
@@ -358,7 +404,7 @@ export function TradeTable({
                       <td className="num">
                         <div className="cell-stack cell-stack-right">
                           <span>{trade.quantity}</span>
-                          <span className="cell-sub">@ ${trade.priceUSD.toFixed(2)}</span>
+                          <span className="cell-sub">@ {formatPriceUsd(trade.priceUSD, { thousands: false })}</span>
                         </div>
                       </td>
                       <td className="num col-total">
@@ -369,19 +415,21 @@ export function TradeTable({
                       <td className="num gain-cell">
                         {gain ? (
                           <span className={`gain-indicator ${gain.gainUSD >= 0 ? 'gain-positive' : 'gain-negative'}`}>
-                            {gain.gainUSD >= 0 ? '+' : ''}${gain.gainUSD.toFixed(2)}
+                            {formatUsd(gain.gainUSD, { showPlus: true, thousands: false })}
                           </span>
                         ) : (
                           <span className="gain-na">-</span>
                         )}
                       </td>
                       <td className="num gain-cell">
-                        {gain && gain.taxableGainTHB > 0 ? (
+                        {gain && yearAssessableTHB > 0 ? (
                           <span className="gain-indicator gain-positive">
-                            {formatGainIndicator(gain.taxableGainTHB)}
+                            {formatGainIndicator(yearAssessableTHB)}
                           </span>
                         ) : gain && gain.gainUSD < 0 ? (
                           <span className="taxable-no" title={t('trade:taxableNo')}>{t('trade:loss')}</span>
+                        ) : gain ? (
+                          <span className="gain-na">{formatGainIndicator(0)}</span>
                         ) : (
                           <span className="gain-na">-</span>
                         )}
@@ -403,7 +451,7 @@ export function TradeTable({
                             className="btn-icon btn-delete"
                             onClick={e => { e.stopPropagation(); onDelete(trade.id); }}
                             disabled={isPending}
-                            title={isPending ? t('common:rowSyncingTooltip') : t('common:delete')}
+                            title={isPending ? t('common:rowSyncingTooltip') : (blockedDeleteReasonById.get(trade.id) ?? t('common:delete'))}
                             aria-label={t('common:delete')}
                           >
                             <IconTrash size={15} />
@@ -424,10 +472,11 @@ export function TradeTable({
               const fees = totalFeesUSD(trade);
               const totalUSD = tradeTotalUSD(trade);
               const fallbackNote = isNotionalFromFallback(trade)
-                ? t('trade:totalFallbackNote', { quantity: trade.quantity, price: trade.priceUSD.toFixed(2) })
+                ? t('trade:totalFallbackNote', { quantity: trade.quantity, price: formatPriceUsd(trade.priceUSD, { thousands: false }) })
                 : undefined;
 
               const gain = trade.type === 'SELL' ? gainMap.get(trade.id) : null;
+              const yearAssessableTHB = gain ? computeYearAssessableTHB(gain, yearStr) : 0;
               const isPending = pendingEntityKeys.includes(`trade:${trade.id}`);
 
               return (
@@ -447,7 +496,7 @@ export function TradeTable({
                     <span className="trade-card-provider">{trade.provider}</span>
                     <div className="trade-card-actions">
                       <button type="button" className="btn-icon btn-edit" onClick={() => onEdit(trade)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:edit')} aria-label={t('common:edit')}><IconPencil size={15} /></button>
-                      <button type="button" className="btn-icon btn-delete" onClick={() => onDelete(trade.id)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : t('common:delete')} aria-label={t('common:delete')}><IconTrash size={15} /></button>
+                      <button type="button" className="btn-icon btn-delete" onClick={() => onDelete(trade.id)} disabled={isPending} title={isPending ? t('common:rowSyncingTooltip') : (blockedDeleteReasonById.get(trade.id) ?? t('common:delete'))} aria-label={t('common:delete')}><IconTrash size={15} /></button>
                     </div>
                   </div>
                   <div className="trade-card-body">
@@ -457,7 +506,7 @@ export function TradeTable({
                     </div>
                     <div className="trade-card-row">
                       <span className="card-label">{t('trade:colQty')}</span>
-                      <span className="card-value">{trade.quantity} × ${trade.priceUSD.toFixed(2)}</span>
+                      <span className="card-value">{trade.quantity} × {formatPriceUsd(trade.priceUSD, { thousands: false })}</span>
                     </div>
                     <div className="trade-card-row">
                       <span className="card-label">{t('trade:colTotal')}</span>
@@ -470,17 +519,17 @@ export function TradeTable({
                         <div className="trade-card-row">
                           <span className="card-label">{t('trade:gainLabel')}</span>
                           <span className={`card-value ${gain.gainUSD >= 0 ? 'gain-positive' : 'gain-negative'}`}>
-                            {gain.gainUSD >= 0 ? '+' : ''}${gain.gainUSD.toFixed(2)}
+                            {formatUsd(gain.gainUSD, { showPlus: true, thousands: false })}
                           </span>
                         </div>
                         <div className="trade-card-row">
                           <span className="card-label">{t('trade:taxableLabel')}</span>
-                          <span className={`card-value ${gain.taxableGainTHB > 0 ? 'gain-positive' : gain.gainUSD < 0 ? 'gain-negative' : ''}`}>
-                            {gain.taxableGainTHB > 0
-                              ? formatGainIndicator(gain.taxableGainTHB)
+                          <span className={`card-value ${yearAssessableTHB > 0 ? 'gain-positive' : gain.gainUSD < 0 ? 'gain-negative' : ''}`}>
+                            {yearAssessableTHB > 0
+                              ? formatGainIndicator(yearAssessableTHB)
                               : gain.gainUSD < 0
                                 ? t('trade:loss')
-                                : '-'}
+                                : formatGainIndicator(0)}
                           </span>
                         </div>
                       </>

@@ -8,7 +8,7 @@ Provides cohesive macro ("along the way") and micro (per-remittance transaction)
 
 ### Requirement: Pure engine computes clamped per-remittance tax breakdowns
 
-`src/engine/taxJourney.ts` SHALL expose pure functions (`computeRemittanceBreakdown`, `computeYearRemittanceBreakdowns`) that derive each remittance's complete tax decomposition without React, Redux, DOM, or i18n dependencies. For any remittance with `amountUSD` and `fxRateTHB`, `taxableGainUSD` SHALL be clamped via `Math.max(0, amountUSD * gainPercent)`, `taxFreePrincipalUSD` SHALL be `amountUSD - taxableGainUSD` (so loss sales and extreme losses where `gainPercent < -1` always yield `taxableGainUSD = 0` and `taxFreePrincipalUSD = amountUSD`), `assessableIncomeTHB` SHALL be `taxableGainUSD * fxRateTHB`, `taxFreePrincipalTHB` SHALL be `taxFreePrincipalUSD * fxRateTHB` (preserving `taxFreePrincipalTHB + assessableIncomeTHB === amountTHB`), `excludedLossUSD` SHALL track `Math.max(0, -(amountUSD * gainPercent))`, and `outcome` SHALL classify `'gain' | 'loss' | 'breakeven' | 'unapplied'`. Each breakdown SHALL carry origin context (`sellDate`, `isCrossYearSale`, `sellRevenueUSD`, `buyCostBasisUSD`, `saleGainUSD`, `gainPercent`, `matchedLots`, `reinvestedUSD`, `remainingProceedsUSD`, `trancheIndex`, and `trancheCount`).
+`src/engine/taxJourney.ts` SHALL expose pure functions (`computeRemittanceBreakdown`, `computeYearRemittanceBreakdowns`) that derive each remittance's complete tax decomposition without React, Redux, DOM, or i18n dependencies. For any remittance with `amountUSD` and `fxRateTHB`, `taxableGainUSD` SHALL be clamped via `Math.min(amountUSD, Math.max(0, amountUSD * gainPercent))`, `taxFreePrincipalUSD` SHALL be `Math.max(0, amountUSD - taxableGainUSD)` (so loss sales, extreme losses where `gainPercent < -1`, and corrupted `gainPercent > 1` inputs never yield negative `taxFreePrincipalUSD` or `taxFreePrincipalTHB`), `assessableIncomeTHB` SHALL be `taxableGainUSD * fxRateTHB`, `taxFreePrincipalTHB` SHALL be `taxFreePrincipalUSD * fxRateTHB`, `excludedLossUSD` SHALL track `Math.max(0, -(amountUSD * gainPercent))`, and `outcome` SHALL classify `'gain' | 'loss' | 'breakeven' | 'unapplied'`. Each breakdown SHALL carry origin context (`sellDate`, `isCrossYearSale`, `sellRevenueUSD`, `buyCostBasisUSD`, `saleGainUSD`, `gainPercent`, `matchedLots`, `reinvestedUSD`, `remainingProceedsUSD`, `trancheIndex`, and `trancheCount`).
 
 #### Scenario: Profitable remittance splits principal and assessable gain accurately
 
@@ -22,19 +22,22 @@ Provides cohesive macro ("along the way") and micro (per-remittance transaction)
 
 #### Scenario: Zero-gain, zero-revenue, and unapplied remittances produce safe non-NaN results
 
-- **WHEN** a sale has `gainUSD === 0` or `sellRevenueUSD <= 0`, or a remittance carries `unapplied: true`
-- **THEN** `assessableIncomeTHB` is `0` with no `NaN` values, `unapplied` classifies as `'unapplied'`, and `computeYearRemittanceBreakdowns` flags `isCrossYearSale` as `true` whenever `sellDate.slice(0, 4) !== remitDate.slice(0, 4)`
-
----
+- **WHEN** a sale has `gainUSD === 0` or `sellRevenueUSD <= 0`, or a remittance carries `unapplied: true`, or `gainPercent > 1`
+- **THEN** `assessableIncomeTHB` and `taxFreePrincipalTHB` are non-negative with no `NaN` values, `unapplied` classifies as `'unapplied'`, and `computeYearRemittanceBreakdowns` flags `isCrossYearSale` as `true` whenever `sellDate.slice(0, 4) !== remitDate.slice(0, 4)`
 
 ### Requirement: Pure engine computes cross-year-conserving tax-year proceeds journey and monthly timeline
 
-`src/engine/taxJourney.ts` SHALL expose `computeTaxYearJourney(gains, taxYear)` returning a `TaxYearJourneySummary` and `simulateOffshoreGainTHB(potentialGainUSD, fxRateTHB)` respecting `VALIDATION.FX_RATE_MIN` (`20`) and `VALIDATION.FX_RATE_MAX` (`50`). `TaxYearJourneySummary` SHALL reconcile the Stage 1 USD pool (`saleYearRevenueUSD + fromPriorYearSalesUSD`) with the Stage 2 USD fate buckets (`yearRemittedUSD + cohortRemittedOtherYearsUSD + cohortReinvestedUSD + cohortRemainingOffshoreUSD`) before over-recorded clamping, track Stage 3 actual THB totals (`taxFreePrincipalTHB`, `assessableGainTHB` matching `TaxSummary.taxableGainTHB`, `excludedLossesUSD`), report remaining offshore potential gain strictly in USD (`cohortRemainingPotentialGainUSD`) without inventing an FX rate, exclude `unapplied: true` remittances from all totals and timeline buckets (while reporting `unappliedCount` and `unappliedAmountUSD`), and compute 12 chronological monthly buckets (`months[0..11]`), `activeMonthCount`, and `showMonthlyChart === (activeMonthCount >= 2)`.
+`src/engine/taxJourney.ts` SHALL expose `computeTaxYearJourney(gains, taxYear)` returning a `TaxYearJourneySummary` and `simulateOffshoreGainTHB(potentialGainUSD, fxRateTHB)` respecting `VALIDATION.FX_RATE_MIN` (`20`) and `VALIDATION.FX_RATE_MAX` (`50`). `TaxYearJourneySummary` SHALL classify breakeven sales (`gainUSD === 0`) consistently outside loss-sale revenue buckets, use `reinvestedUSDOf(g)` for non-negative reinvested handling, handle negative `sellRevenueUSD` (fees exceeding notional) without tripping false overflow or breaking Stage 1/2 reconciliation, reject invalid calendar-month dates cleanly so Stage 3 `assessableGainTHB` always equals `TaxSummary.taxableGainTHB`, report remaining offshore potential gain strictly in USD (`cohortRemainingPotentialGainUSD`) without inventing an FX rate, exclude `unapplied: true` remittances from all totals and timeline buckets (while reporting `unappliedCount` and `unappliedAmountUSD`), and compute 12 chronological monthly buckets (`months[0..11]`), `activeMonthCount`, and `showMonthlyChart === (activeMonthCount >= 2)`.
 
 #### Scenario: Cross-year cohort remittance conserves USD flows across stages
 
 - **WHEN** a 2025 sale of `$10,000` is fully remitted in 2026 and `computeTaxYearJourney(gains, 2025)` is evaluated
 - **THEN** `saleYearRevenueUSD` is `10000`, `yearRemittedUSD` is `0`, `cohortRemittedOtherYearsUSD` is `10000`, `cohortRemainingOffshoreUSD` is `0`, and `Stage 1 Pool === Stage 2 Fate` holds exactly
+
+#### Scenario: Breakeven sales and negative-revenue sales conserve totals without false overflow
+
+- **WHEN** a year includes a breakeven sale (`gainUSD === 0`) or a small fractional sale whose fees exceed notional (`sellRevenueUSD < 0`)
+- **THEN** breakeven revenue is excluded from loss-only buckets and Stage 1/2 conservation holds without falsely flagging `hasUnclampedOverflow`
 
 #### Scenario: Monthly chart visibility threshold requires at least two active months
 
@@ -46,8 +49,6 @@ Provides cohesive macro ("along the way") and micro (per-remittance transaction)
 
 - **WHEN** `simulateOffshoreGainTHB(400, 34.5)` is called vs `simulateOffshoreGainTHB(400, 15)`
 - **THEN** `34.5` returns `13800` and out-of-range `15` (outside `20..50`) returns `null`
-
----
 
 ### Requirement: TaxSplitBar communicates principal vs assessable split across all remittance outcomes
 
@@ -135,3 +136,17 @@ Provides cohesive macro ("along the way") and micro (per-remittance transaction)
 - **WHEN** `selectedYear` has applied remittances in March and May, the user expands `.monthly-remit-chart`, and clicks the March bar
 - **THEN** `.monthly-remit-chart` initially lacked `open` before interaction, expands to show the 12-month SVG chart, displays the March inspection summary, and filters `RemittanceLog` rows and counted totals to March
 - **AND** clicking `Clear Filters` or switching the Global Tax Year clears the month filter
+
+### Requirement: Trade table and numeric traces display year-scoped assessable gain with consistent currency and FX precision
+
+`TradeTable` SHALL compute each `SELL` row's `Assessable (THB)` strictly from remittances dated in `selectedYear`, negative USD amounts SHALL format as `-$X.XX` (minus before `$`), and tables/traces SHALL preserve up to 4-decimal FX rates and sub-cent unit prices.
+
+#### Scenario: Cross-year sale displays zero assessable gain in its sale year when remitted next year
+
+- **WHEN** a `2025` sale (`+$1,000` gain) has `$0` remitted in `2025` and 100% remitted in `2026` (`฿35,000`) and `selectedYear` is `2025`
+- **THEN** `TradeTable` displays `฿0.00` in the `2025` `SELL` row (matching `2025` KPIs) and displays `+฿35,000.00` only when `selectedYear` is `2026`
+
+#### Scenario: Negative USD values and 4-decimal FX/prices format accurately
+
+- **WHEN** a component displays `-$150.00` or an FX rate of `32.0355` / unit price of `0.0025`
+- **THEN** negative USD renders as `-$150.00` (never `$-150.00`) and trace/table FX rates display up to 4 decimals without truncating `32.0355` to `32.04`

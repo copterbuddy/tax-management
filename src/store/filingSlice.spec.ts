@@ -120,4 +120,37 @@ describe('filingSlice', () => {
     resetApiClient();
     clearStoredToken();
   });
+
+  it('recovers safely when tax_tracker_year_locks contains "null", array, or partially corrupted lock entries', () => {
+    localStorage.setItem(STORAGE_KEYS_YEAR_LOCKS.LOCKS, 'null');
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fresh = require('./filingSlice') as typeof import('./filingSlice');
+      expect(fresh.default(undefined, { type: '@@INIT' }).locks).toEqual({});
+    });
+
+    localStorage.setItem(STORAGE_KEYS_YEAR_LOCKS.LOCKS, '[]');
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fresh = require('./filingSlice') as typeof import('./filingSlice');
+      expect(fresh.default(undefined, { type: '@@INIT' }).locks).toEqual({});
+    });
+
+    localStorage.setItem(
+      STORAGE_KEYS_YEAR_LOCKS.LOCKS,
+      JSON.stringify({
+        '2026': { lockedAt: '2027-03-01T10:00:00.000Z', figures },
+        '2025': { broken: true },
+        notAYear: { lockedAt: '2026-01-01T00:00:00.000Z', figures },
+      }),
+    );
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fresh = require('./filingSlice') as typeof import('./filingSlice');
+      const locks = fresh.default(undefined, { type: '@@INIT' }).locks;
+      expect(locks[2026].figures).toEqual(figures);
+      expect(locks[2025]).toBeUndefined();
+      expect(Object.keys(locks)).toEqual(['2026']);
+    });
+  });
 });

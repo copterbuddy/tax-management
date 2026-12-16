@@ -29,6 +29,12 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Type-check frontend & GAS backend
+        run: |
+          npx tsc --noEmit -p tsconfig.app.json
+          npx tsc --noEmit -p tsconfig.node.json
+          npx tsc --noEmit -p gas-backend/tsconfig.json
+
       - name: Run linter
         run: npm run lint
 
@@ -135,6 +141,10 @@ jobs:
           fi
           if [ -z "$CLASPRC_JSON" ]; then
             echo "::error::CLASPRC_JSON is required (set in GitHub Repository Secrets)."
+            exit 1
+          fi
+          if [ "${PASSWORD_RESET_MODE:-DISABLED}" = "DIRECT" ]; then
+            echo "::error::PRD deployment forbidden while PASSWORD_RESET_MODE=DIRECT."
             exit 1
           fi
 

@@ -18,8 +18,10 @@ import {
   setSyncRetryDelaysForTest,
 } from './syncQueue';
 import { resetApiClient, setApiClient } from '../services/apiClient';
+import { applyOpToSnapshot } from './syncQueue';
+import { selectPendingEntityKeys as selectKeys } from './syncSlice';
 import type { ApiClient, ApiResponse, BootstrapData } from '../services/apiTypes';
-import type { DividendRecord, RemittanceRecord, TradeTransaction } from '../types/trade';
+import type { DividendRecord, DividendRemittance, RemittanceRecord, TradeTransaction } from '../types/trade';
 
 function makeStore() {
   return configureStore({
@@ -444,7 +446,7 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
     expect(selectPendingCount(store.getState())).toBe(0);
   });
 
-  it('restores deleted trade and its remittances when delete fails definitively', async () => {
+  it('restores deleted unremitted SELL trade and its saleMetadata when delete fails definitively', async () => {
     const mockClient = {
       tradesDelete: jest.fn().mockResolvedValue({
         ok: false,
@@ -456,11 +458,101 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
     const store = makeStore();
     const buy = makeTrade({ id: 'trd_b', type: 'BUY' });
     const sell = makeTrade({ id: 'trd_s', type: 'SELL', date: '2026-02-01' });
+
+    store.dispatch(
+      seedConfirmedSnapshot({
+        trades: [buy, sell],
+        remittances: [],
+        saleMetadata: [{ sellTradeId: 'trd_s', reinvestedUSD: 50 }],
+        dividends: [],
+        dividendRemits: [],
+        yearLocks: {},
+      }),
+    );
+    store.dispatch(
+      hydrateTrades({
+        trades: [buy, sell],
+        remittances: [],
+        saleMetadata: [{ sellTradeId: 'trd_s', reinvestedUSD: 50 }],
+      }),
+    );
+
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.delete',
+        entityKey: makeEntityKey('trade', sell.id),
+        entityId: sell.id,
+        label: 'SELL AAPL',
+        payload: { id: sell.id },
+      }),
+    );
+    await store.dispatch(drainSyncQueue());
+
+    expect(store.getState().trade.trades.map((t) => t.id)).toEqual(['trd_b', 'trd_s']);
+    expect(store.getState().trade.gains[0]?.reinvestedUSD).toBe(50);
+    expect(selectSyncErrorQueue(store.getState())[0]?.rollbackKind).toBe('restoredDelete');
+  });
+
+  it('clears a gain note via saleMeta.reinvested with empty note string in local mode', () => {
+    resetApiClient();
+    const store = makeStore();
+    const buy = makeTrade({ id: 'b1', type: 'BUY', quantity: 10, priceUSD: 100, commissionUSD: 0 });
+    const sell = makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01', quantity: 10, priceUSD: 120, commissionUSD: 0 });
+
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.create',
+        entityKey: makeEntityKey('trade', buy.id),
+        entityId: buy.id,
+        label: 'BUY',
+        payload: buy,
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.create',
+        entityKey: makeEntityKey('trade', sell.id),
+        entityId: sell.id,
+        label: 'SELL',
+        payload: sell,
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'saleMeta.reinvested',
+        entityKey: makeEntityKey('trade', sell.id),
+        entityId: sell.id,
+        label: 'Reinvest',
+        payload: { sellTradeId: sell.id, amountUSD: 200, note: 'Broker rebuy' },
+      }),
+    );
+    expect(store.getState().trade.gains[0].note).toBe('Broker rebuy');
+
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'saleMeta.reinvested',
+        entityKey: makeEntityKey('trade', sell.id),
+        entityId: sell.id,
+        label: 'Clear note',
+        payload: { sellTradeId: sell.id, amountUSD: 200, note: '' },
+      }),
+    );
+    expect(store.getState().trade.gains[0].note).toBeUndefined();
+  });
+
+  it('rejects over-balance saleMeta.reinvested in GAS mode, preserves ledgerError across unrelated ops, and clears on valid save', async () => {
+    const saleMetaUpsert = jest.fn().mockResolvedValue({ ok: true, data: {} });
+    const dividendsCreate = jest.fn().mockResolvedValue({ ok: true, data: {} });
+    setApiClient({ saleMetaUpsert, dividendsCreate } as unknown as ApiClient);
+
+    const store = makeStore();
+    const buy = makeTrade({ id: 'b1', type: 'BUY', quantity: 10, priceUSD: 100, commissionUSD: 0 });
+    const sell = makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01', quantity: 10, priceUSD: 120, commissionUSD: 0 });
     const remit: RemittanceRecord = {
-      id: 'rem_1',
-      sellTradeId: 'trd_s',
-      remitDate: '2026-02-05',
-      amountUSD: 50,
+      id: 'r1',
+      sellTradeId: 's1',
+      remitDate: '2026-02-15',
+      amountUSD: 700,
       fxRateTHB: 35,
     };
 
@@ -477,20 +569,358 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
     store.dispatch(
       hydrateTrades({ trades: [buy, sell], remittances: [remit], saleMetadata: [] }),
     );
+    expect(store.getState().trade.gains[0].remainingProceedsUSD).toBeCloseTo(500, 2);
 
+    // Exceeds remaining $500 balance -> refused before RPC, sets ledgerError
     store.dispatch(
       enqueueOptimisticOp({
-        kind: 'trade.delete',
-        entityKey: makeEntityKey('trade', sell.id),
-        entityId: sell.id,
-        label: 'SELL AAPL',
-        payload: { id: sell.id },
+        kind: 'saleMeta.reinvested',
+        entityKey: makeEntityKey('trade', 's1'),
+        entityId: 's1',
+        label: 'Over limit',
+        payload: { sellTradeId: 's1', amountUSD: 600 },
       }),
     );
     await store.dispatch(drainSyncQueue());
 
-    expect(store.getState().trade.trades.map((t) => t.id)).toEqual(['trd_b', 'trd_s']);
-    expect(store.getState().trade.gains[0]?.remittances.map((r) => r.id)).toEqual(['rem_1']);
-    expect(selectSyncErrorQueue(store.getState())[0]?.rollbackKind).toBe('restoredDelete');
+    expect(saleMetaUpsert).not.toHaveBeenCalled();
+    expect(store.getState().trade.ledgerError).toEqual({ code: 'reinvestedExceedsBalance' });
+    expect(store.getState().trade.gains[0].remainingProceedsUSD).toBeCloseTo(500, 2);
+
+    // Unrelated op must NOT clear active ledgerError via hydrateTrades
+    const div = makeDividend({ id: 'div_unrelated' });
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividend.create',
+        entityKey: makeEntityKey('dividend', div.id),
+        entityId: div.id,
+        label: 'DIV MSFT',
+        payload: div,
+      }),
+    );
+    await store.dispatch(drainSyncQueue());
+
+    expect(store.getState().trade.ledgerError).toEqual({ code: 'reinvestedExceedsBalance' });
+
+    // Valid saleMeta.reinvested clears ledgerError and persists to GAS
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'saleMeta.reinvested',
+        entityKey: makeEntityKey('trade', 's1'),
+        entityId: 's1',
+        label: 'Valid',
+        payload: { sellTradeId: 's1', amountUSD: 300 },
+      }),
+    );
+    await store.dispatch(drainSyncQueue());
+
+    expect(saleMetaUpsert).toHaveBeenCalledTimes(1);
+    expect(store.getState().trade.ledgerError).toBeNull();
+    expect(store.getState().trade.gains[0].reinvestedUSD).toBeCloseTo(300, 2);
+  });
+});
+
+describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
+  beforeEach(() => {
+    resetApiClient();
+    localStorage.clear();
+    setSyncRetryDelaysForTest([0, 0]);
+  });
+
+  it('(a) toRawDividendRemit / applyOpToSnapshot preserves notes on dividendRemit.create', async () => {
+    const store = makeStore();
+    setApiClient({
+      dividendRemitsCreate: jest.fn().mockResolvedValue({ ok: true, data: {} }),
+    } as unknown as ApiClient);
+    const div = makeDividend({ id: 'd_note' });
+    store.dispatch(
+      seedConfirmedSnapshot({
+        trades: [],
+        remittances: [],
+        saleMetadata: [],
+        dividends: [div],
+        dividendRemits: [],
+        yearLocks: {},
+      }),
+    );
+    const dr: DividendRemittance = {
+      id: 'dr_note',
+      dividendId: 'd_note',
+      amountUSD: 50,
+      remitDate: '2026-03-01',
+      remitFxRate: 35,
+      remitTHB: 1750,
+      reportableIncomeTHB: 1750,
+      whtCreditTHB: 300,
+      notes: 'Wise wire slip #42',
+    };
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividendRemit.create',
+        entityKey: makeEntityKey('dividendRemit', dr.id),
+        entityId: dr.id,
+        label: 'DR note',
+        payload: dr,
+      }),
+    );
+    await store.dispatch(drainSyncQueue());
+    expect(store.getState().sync.confirmedSnapshot.dividendRemits[0].notes).toBe('Wise wire slip #42');
+    expect(store.getState().dividend.records[0].remittances[0].notes).toBe('Wise wire slip #42');
+  });
+
+  it('(b) manual Retry after definite 1st-attempt CONFLICT does NOT false-confirm on 2nd CONFLICT', async () => {
+    const tradesCreate = jest.fn().mockResolvedValue({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'Already owned by another record' },
+    });
+    setApiClient({ tradesCreate } as unknown as ApiClient);
+
+    const store = makeStore();
+    const t = makeTrade({ id: 't_conf' });
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.create',
+        entityKey: makeEntityKey('trade', t.id),
+        entityId: t.id,
+        label: 'BUY CONFLICT',
+        payload: t,
+      }),
+    );
+    await store.dispatch(drainSyncQueue());
+    expect(selectSyncErrorQueue(store.getState())).toHaveLength(1);
+
+    const errId = selectSyncErrorQueue(store.getState())[0].id;
+    store.dispatch(retryFailedSyncOp(errId));
+    await store.dispatch(drainSyncQueue());
+
+    // Must surface error again instead of silently treating manual retry CONFLICT as success!
+    expect(selectSyncErrorQueue(store.getState())).toHaveLength(1);
+    expect(store.getState().sync.confirmedSnapshot.trades).toHaveLength(0);
+  });
+
+  it('(c) confirms succeeded trade.update, remit.update, remit.setDocRef, saleMeta, dividend.update, dividendRemit.setDocRef, yearLock (rejecting stale locks), and persists survivingQueue', async () => {
+    const updatedTrade = makeTrade({ id: 't1', date: '2026-01-10', notes: 'edited-on-server' });
+    const updatedRemit: RemittanceRecord = {
+      id: 'r1',
+      sellTradeId: 's1',
+      remitDate: '2026-02-20',
+      amountUSD: 75,
+      fxRateTHB: 34,
+      notes: 'new-note',
+    };
+    const updatedDiv = makeDividend({ id: 'd1', grossAmountUSD: 1500, notes: 'edited-div' });
+
+    const bootResponse = {
+      ok: true as const,
+      data: {
+        trades: [updatedTrade, makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01' })],
+        remittances: [{ ...updatedRemit, docRef: 'https://example.com/r1.pdf' }],
+        saleMetadata: [{ sellTradeId: 's1', reinvestedUSD: 120, note: 'reinv' }],
+        dividends: [{ ...updatedDiv }],
+        dividendRemits: [
+          {
+            id: 'dr1',
+            dividendId: 'd1',
+            amountUSD: 50,
+            remitDate: '2026-03-01',
+            remitFxRate: 35,
+            remitTHB: 1750,
+            reportableIncomeTHB: 1750,
+            whtCreditTHB: 300,
+            docRef: 'https://example.com/dr1.pdf',
+          },
+        ],
+        yearLocks: {
+          2026: {
+            lockedAt: '2026-04-01T00:00:00Z',
+            figures: { year: 2026, dividendGrossTHB: 10, dividendCreditTHB: 1, capitalGainTHB: 20, totalAssessableTHB: 30, remittedUSD: 50 },
+          },
+        },
+      },
+    };
+
+    const transportErr = {
+      ok: false as const,
+      error: { code: 'INTERNAL_ERROR' as const, message: 'Timeout', details: { transport: true } },
+    };
+
+    setApiClient({
+      tradesUpdate: jest.fn().mockResolvedValueOnce(transportErr),
+      remittancesUpdate: jest.fn().mockResolvedValueOnce(transportErr),
+      remittancesSetDocRef: jest.fn().mockResolvedValueOnce(transportErr),
+      saleMetaUpsert: jest.fn().mockResolvedValueOnce(transportErr),
+      dividendsUpdate: jest.fn().mockResolvedValueOnce(transportErr),
+      dividendRemitsSetDocRef: jest.fn().mockResolvedValueOnce(transportErr),
+      yearLocksLock: jest.fn().mockResolvedValueOnce(transportErr).mockResolvedValueOnce(transportErr),
+      bootstrapLoadAll: jest.fn().mockResolvedValue(bootResponse),
+    } as unknown as ApiClient);
+
+    const store = makeStore();
+    store.dispatch(
+      seedConfirmedSnapshot({
+        trades: [makeTrade({ id: 't1', date: '2026-01-10' }), makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01' })],
+        remittances: [{ id: 'r1', sellTradeId: 's1', remitDate: '2026-02-20', amountUSD: 50, fxRateTHB: 33 }],
+        saleMetadata: [],
+        dividends: [makeDividend({ id: 'd1' })],
+        dividendRemits: [{ id: 'dr1', dividendId: 'd1', amountUSD: 50, remitDate: '2026-03-01', remitFxRate: 35 }],
+        yearLocks: {
+          2026: {
+            lockedAt: '2026-04-01T00:00:00Z',
+            figures: { year: 2026, dividendGrossTHB: 10, dividendCreditTHB: 1, capitalGainTHB: 20, totalAssessableTHB: 30, remittedUSD: 50 },
+          },
+        },
+      }),
+    );
+
+    store.dispatch(enqueueOptimisticOp({ kind: 'trade.update', entityKey: 'trade:t1', entityId: 't1', label: 't1', payload: updatedTrade }));
+    store.dispatch(enqueueOptimisticOp({ kind: 'remit.update', entityKey: 'remit:r1', entityId: 'r1', label: 'r1', payload: updatedRemit }));
+    store.dispatch(enqueueOptimisticOp({ kind: 'remit.setDocRef', entityKey: 'remit:r1', entityId: 'r1', label: 'r1-doc', payload: { sellTradeId: 's1', remittanceId: 'r1', docRef: 'https://example.com/r1.pdf' } }));
+    store.dispatch(enqueueOptimisticOp({ kind: 'saleMeta.reinvested', entityKey: 'trade:s1', entityId: 's1', label: 'meta', payload: { sellTradeId: 's1', amountUSD: 120, note: 'reinv' } }));
+    store.dispatch(enqueueOptimisticOp({ kind: 'dividend.update', entityKey: 'dividend:d1', entityId: 'd1', label: 'd1', payload: updatedDiv }));
+    store.dispatch(enqueueOptimisticOp({ kind: 'dividendRemit.setDocRef', entityKey: 'dividendRemit:dr1', entityId: 'dr1', label: 'dr1-doc', payload: { dividendId: 'd1', remittanceId: 'dr1', docRef: 'https://example.com/dr1.pdf' } }));
+    await store.dispatch(drainSyncQueue());
+
+    // All 6 updates/docRef/saleMeta must be confirmed from bootstrap with zero false rollbacks!
+    expect(selectSyncErrorQueue(store.getState())).toHaveLength(0);
+    expect(store.getState().sync.queue).toHaveLength(0);
+
+    // Stale yearLock.lock (server still has old lockedAt 2026-04-01T00:00:00Z while op sent 2026-05-01T00:00:00Z) must NOT false-confirm!
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'yearLock.lock',
+        entityKey: 'yearLock:2026',
+        entityId: '2026',
+        label: 'Re-lock 2026',
+        payload: {
+          year: 2026,
+          lockedAt: '2026-05-01T00:00:00Z',
+          figures: { year: 2026, dividendGrossTHB: 999, dividendCreditTHB: 1, capitalGainTHB: 20, totalAssessableTHB: 30, remittedUSD: 50 },
+        },
+      }),
+    );
+    await store.dispatch(drainSyncQueue());
+    expect(selectSyncErrorQueue(store.getState())).toHaveLength(1);
+    expect(store.getState().filing.locks[2026]?.lockedAt).toBe('2026-04-01T00:00:00Z');
+  });
+
+  it('(d) applyOpToSnapshot enforces trade.delete FIFO/remit guards, remit.create cap, and dividendRemit.create cap', () => {
+    const buy = makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 5, priceUSD: 100, commissionUSD: 0 });
+    const sell = makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 5, priceUSD: 150, commissionUSD: 0 });
+    const div = makeDividend({ id: 'd1', date: '2026-02-01', netAmountUSD: 85 });
+
+    const snap = {
+      trades: [buy, sell],
+      remittances: [{ id: 'r1', sellTradeId: 's1', remitDate: '2026-02-10', amountUSD: 500, fxRateTHB: 35 }],
+      saleMetadata: [],
+      dividends: [div],
+      dividendRemits: [],
+      yearLocks: {},
+    };
+
+    // Deleting BUY that breaks FIFO coverage must be rejected
+    expect(
+      applyOpToSnapshot(snap, {
+        opId: 'op1', kind: 'trade.delete', entityKey: 'trade:b1', entityId: 'b1', label: 'del buy', payload: { id: 'b1' }, attempts: 0,
+      }).ok,
+    ).toBe(false);
+
+    // Deleting SELL with existing remittance must be rejected
+    expect(
+      applyOpToSnapshot(snap, {
+        opId: 'op2', kind: 'trade.delete', entityKey: 'trade:s1', entityId: 's1', label: 'del sell', payload: { id: 's1' }, attempts: 0,
+      }).ok,
+    ).toBe(false);
+
+    // Over-remitting SELL proceeds (750 - 500 = 250 left; try 300) rejected
+    expect(
+      applyOpToSnapshot(snap, {
+        opId: 'op3',
+        kind: 'remit.create',
+        entityKey: 'remit:r2',
+        entityId: 'r2',
+        label: 'over remit',
+        payload: { id: 'r2', sellTradeId: 's1', remitDate: '2026-02-11', amountUSD: 300, fxRateTHB: 35 },
+        attempts: 0,
+      }).ok,
+    ).toBe(false);
+
+    // Over-remitting dividend netAmountUSD (85; try 100) rejected
+    expect(
+      applyOpToSnapshot(snap, {
+        opId: 'op4',
+        kind: 'dividendRemit.create',
+        entityKey: 'dividendRemit:dr1',
+        entityId: 'dr1',
+        label: 'over div',
+        payload: {
+          id: 'dr1', dividendId: 'd1', remitDate: '2026-02-11', amountUSD: 100, remitFxRate: 35, remitTHB: 3500, reportableIncomeTHB: 3500, whtCreditTHB: 0,
+        },
+        attempts: 0,
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('(e) runBulkSyncAction("dividends.importBulk") preserves merged remittances and works in local mode', async () => {
+    const store = makeStore();
+    const dr: DividendRemittance = {
+      id: 'dr_imp',
+      dividendId: 'd_imp',
+      amountUSD: 50,
+      remitDate: '2026-03-01',
+      remitFxRate: 35,
+      remitTHB: 1750,
+      reportableIncomeTHB: 1750,
+      whtCreditTHB: 300,
+      docRef: 'https://example.com/imp.pdf',
+    };
+    const div = makeDividend({ id: 'd_imp', remittances: [dr], totalRemittedUSD: 50, remainingToRemitUSD: 800 });
+
+    const { runBulkSyncAction } = await import('./syncQueue');
+    await store.dispatch(runBulkSyncAction({ kind: 'dividends.importBulk', dividends: [div] }));
+
+    expect(store.getState().dividend.records[0].remittances).toHaveLength(1);
+    expect(store.getState().dividend.records[0].remittances[0].id).toBe('dr_imp');
+    expect(store.getState().sync.confirmedSnapshot.dividendRemits).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('tax_tracker_dividends') ?? '[]')).toHaveLength(1);
+  });
+
+  it('(f) enqueueOp updates 2nd distinct edit instead of dropping it, and handles worker exit cleanly', async () => {
+    let r1!: (v: { ok: true; data: TradeTransaction }) => void;
+    let r2!: (v: { ok: true; data: TradeTransaction }) => void;
+    const p1 = new Promise<{ ok: true; data: TradeTransaction }>(res => { r1 = res; });
+    const p2 = new Promise<{ ok: true; data: TradeTransaction }>(res => { r2 = res; });
+    const tradesUpdate = jest.fn()
+      .mockReturnValueOnce(p1)
+      .mockReturnValueOnce(p2);
+    setApiClient({ tradesUpdate } as unknown as ApiClient);
+
+    const store = makeStore();
+    const t1 = makeTrade({ id: 't1', priceUSD: 100 });
+    store.dispatch(
+      seedConfirmedSnapshot({
+        trades: [t1],
+        remittances: [],
+        saleMetadata: [],
+        dividends: [],
+        dividendRemits: [],
+        yearLocks: {},
+      }),
+    );
+
+    const edit1 = makeTrade({ id: 't1', priceUSD: 110 });
+    const edit2 = makeTrade({ id: 't1', priceUSD: 125 });
+
+    store.dispatch(enqueueOptimisticOp({ kind: 'trade.update', entityKey: 'trade:t1', entityId: 't1', label: 'edit1', payload: edit1 }));
+    store.dispatch(enqueueOptimisticOp({ kind: 'trade.update', entityKey: 'trade:t1', entityId: 't1', label: 'edit2', payload: edit2 }));
+
+    expect(store.getState().trade.trades[0].priceUSD).toBe(125);
+    r1({ ok: true, data: edit1 });
+    await new Promise((r) => setTimeout(r, 0));
+    r2({ ok: true, data: edit2 });
+    await store.dispatch(drainSyncQueue());
+
+    expect(tradesUpdate).toHaveBeenCalledTimes(2);
+    expect(store.getState().sync.confirmedSnapshot.trades[0].priceUSD).toBe(125);
+    void selectKeys;
   });
 });

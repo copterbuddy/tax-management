@@ -95,13 +95,13 @@ describe('LedgerService — Trades, Remittances, SaleMetadata & Isolation', () =
     const remit = makeRemit({ id: 'r-1', sellTradeId: 'sell-1' });
     expect(api({ action: 'remittances.create', token: userA.token, payload: remit }).ok).toBe(true);
 
-    // Reject out-of-bounds FX rate and non-http docRef URL
-    const badFx = api({
+    // Reject non-positive FX rates while allowing any finite positive FX rate (Decision 2.1)
+    const zeroFx = api({
       action: 'remittances.create',
       token: userA.token,
-      payload: makeRemit({ id: 'r-bad-fx', fxRateTHB: 99 }),
+      payload: makeRemit({ id: 'r-bad-fx', fxRateTHB: 0 }),
     });
-    expect(badFx).toEqual({
+    expect(zeroFx).toEqual({
       ok: false,
       error: expect.objectContaining({ code: 'VALIDATION_ERROR' }),
     });
@@ -190,8 +190,9 @@ describe('LedgerService — Trades, Remittances, SaleMetadata & Isolation', () =
     });
   });
 
-  it('cascade-deletes linked remittances and sale metadata when a sell trade is deleted', () => {
+  it('blocks deleting a SELL trade with recorded remittances and cleans sale metadata once unremitted (Decision 3)', () => {
     const { api, userA } = setupTwoUsers();
+    api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'buy-0', date: '2025-03-01', type: 'BUY', quantity: 20 }) });
     api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'sell-1', type: 'SELL' }) });
     api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'sell-2', type: 'SELL' }) });
     api({ action: 'remittances.create', token: userA.token, payload: makeRemit({ id: 'r-1', sellTradeId: 'sell-1' }) });
@@ -199,6 +200,15 @@ describe('LedgerService — Trades, Remittances, SaleMetadata & Isolation', () =
     api({ action: 'saleMeta.upsert', token: userA.token, payload: { sellTradeId: 'sell-1', reinvestedUSD: 100 } });
     api({ action: 'saleMeta.upsert', token: userA.token, payload: { sellTradeId: 'sell-2', reinvestedUSD: 200 } });
 
+    // Blocked while r-1 is attached to sell-1
+    const blocked = api({ action: 'trades.delete', token: userA.token, payload: { id: 'sell-1' } });
+    expect(blocked).toEqual({
+      ok: false,
+      error: expect.objectContaining({ code: 'CONFLICT' }),
+    });
+
+    // After deleting r-1, deleting sell-1 succeeds and cleans up linked sale_metadata while keeping sell-2
+    expect(api({ action: 'remittances.delete', token: userA.token, payload: { id: 'r-1', sellTradeId: 'sell-1' } }).ok).toBe(true);
     const del = api({ action: 'trades.delete', token: userA.token, payload: { id: 'sell-1' } });
     expect(del).toEqual({ ok: true, data: { id: 'sell-1', deleted: true } });
 
@@ -208,7 +218,7 @@ describe('LedgerService — Trades, Remittances, SaleMetadata & Isolation', () =
         data: BootstrapData;
       }
     ).data;
-    expect(boot.trades.map(t => t.id)).toEqual(['sell-2']);
+    expect(boot.trades.map(t => t.id)).toEqual(['buy-0', 'sell-2']);
     expect(boot.remittances.map(r => r.id)).toEqual(['r-2']);
     expect(boot.saleMetadata.map(m => m.sellTradeId)).toEqual(['sell-2']);
   });
@@ -342,5 +352,122 @@ describe('LedgerService — Trades, Remittances, SaleMetadata & Isolation', () =
     ).data;
     expect(bootAAfter.trades.map(t => t.id)).toEqual(['alice-sell']);
     expect(bootAAfter.remittances.map(r => r.id)).toEqual(['alice-remit']);
+  });
+});
+
+describe('LedgerService — Hardening, Parity Validation & Delete Guards (Task 9.3)', () => {
+  it('acquires LockService during bootstrap.loadAll', () => {
+    const { api, lock, userA } = setupTwoUsers();
+    lock.simulateTimeout = true;
+    const res = api({ action: 'bootstrap.loadAll', token: userA.token, payload: {} });
+    expect(res).toEqual({ ok: false, error: expect.objectContaining({ code: 'LOCK_TIMEOUT' }) });
+  });
+
+  it('enforces cross-layer trade validation: BUY tafFeeUSD === 0 and commissionRebateUSD <= totalFees', () => {
+    const { api, userA } = setupTwoUsers();
+    expect(
+      api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'bad-taf', type: 'BUY', tafFeeUSD: 0.25 }) }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+
+    expect(
+      api({
+        action: 'trades.create',
+        token: userA.token,
+        payload: makeTrade({ id: 'bad-reb', commissionUSD: 1, vatUSD: 0, exchangeFeeUSD: 0, tafFeeUSD: 0, commissionRebateUSD: 2 }),
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+  });
+
+  it('enforces server-side balance caps and remitDate >= sellDate on remittances and saleMeta.upsert', () => {
+    const { api, userA } = setupTwoUsers();
+    // BUY + SELL: sell revenue = 10 * 200 - (1 + 0.07) = 1998.93
+    api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'buy-1', date: '2025-03-10', type: 'BUY' }) });
+    api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'sell-1', date: '2025-03-20', type: 'SELL', priceUSD: 200 }) });
+
+    // Early remitDate < sellDate rejected
+    expect(
+      api({
+        action: 'remittances.create',
+        token: userA.token,
+        payload: makeRemit({ id: 'r-early', sellTradeId: 'sell-1', remitDate: '2025-03-15', amountUSD: 100 }),
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+
+    // Accepts arbitrary finite positive FX rate (Decision 2.1: e.g. 12 and 65)
+    expect(
+      api({
+        action: 'remittances.create',
+        token: userA.token,
+        payload: makeRemit({ id: 'r-ok', sellTradeId: 'sell-1', amountUSD: 1500, fxRateTHB: 65 }),
+      }).ok,
+    ).toBe(true);
+
+    // Over-remitting remaining proceeds rejected
+    expect(
+      api({
+        action: 'remittances.create',
+        token: userA.token,
+        payload: makeRemit({ id: 'r-over', sellTradeId: 'sell-1', amountUSD: 600, fxRateTHB: 35 }),
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+
+    // saleMeta.upsert above remaining proceeds rejected
+    expect(
+      api({
+        action: 'saleMeta.upsert',
+        token: userA.token,
+        payload: { sellTradeId: 'sell-1', reinvestedUSD: 600 },
+      }),
+    ).toEqual({ ok: false, error: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+  });
+
+  it('blocks deleting a BUY trade that breaks FIFO coverage, and cleans SELL->BUY updates', () => {
+    const { api, userA } = setupTwoUsers();
+    const buy = makeTrade({ id: 'buy-fifo', date: '2025-03-10', type: 'BUY', quantity: 10 });
+    const sell = makeTrade({ id: 'sell-fifo', date: '2025-03-20', type: 'SELL', quantity: 10, priceUSD: 200 });
+    api({ action: 'trades.create', token: userA.token, payload: buy });
+    api({ action: 'trades.create', token: userA.token, payload: sell });
+
+    expect(api({ action: 'trades.delete', token: userA.token, payload: { id: 'buy-fifo' } })).toEqual({
+      ok: false,
+      error: expect.objectContaining({ code: 'CONFLICT' }),
+    });
+
+    // SELL with remittance + metadata updated to BUY cleans orphaned remittance and metadata
+    api({ action: 'remittances.create', token: userA.token, payload: makeRemit({ id: 'r-clean', sellTradeId: 'sell-fifo', amountUSD: 100 }) });
+    api({ action: 'saleMeta.upsert', token: userA.token, payload: { sellTradeId: 'sell-fifo', reinvestedUSD: 50, note: 'reinvest' } });
+    expect(api({ action: 'trades.update', token: userA.token, payload: { ...sell, type: 'BUY', tafFeeUSD: 0 } }).ok).toBe(true);
+
+    const boot = (api({ action: 'bootstrap.loadAll', token: userA.token, payload: {} }) as { ok: true; data: BootstrapData }).data;
+    expect(boot.remittances).toEqual([]);
+    expect(boot.saleMetadata).toEqual([]);
+  });
+
+  it('remittances.update preserves existing docRef when omitted and saleMeta.upsert deletes row when cleared', () => {
+    const { api, store, userA } = setupTwoUsers();
+    api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'buy-1', date: '2025-03-10', type: 'BUY' }) });
+    api({ action: 'trades.create', token: userA.token, payload: makeTrade({ id: 'sell-1', date: '2025-03-20', type: 'SELL', priceUSD: 200 }) });
+    api({
+      action: 'remittances.create',
+      token: userA.token,
+      payload: makeRemit({ id: 'r-doc', sellTradeId: 'sell-1', docRef: 'https://example.com/slip.pdf' }),
+    });
+
+    // Update amount without docRef -> preserved
+    const upd = api({
+      action: 'remittances.update',
+      token: userA.token,
+      payload: { id: 'r-doc', sellTradeId: 'sell-1', amountUSD: 400, remitDate: '2025-04-06', fxRateTHB: 35 },
+    });
+    expect(upd.ok).toBe(true);
+    if (upd.ok) {
+      expect((upd.data as RemittanceRecord).docRef).toBe('https://example.com/slip.pdf');
+    }
+
+    // Set metadata then clear both reinvestedUSD and note -> removes ghost row from sheet
+    api({ action: 'saleMeta.upsert', token: userA.token, payload: { sellTradeId: 'sell-1', reinvestedUSD: 100, note: 'temp' } });
+    expect(store.readAllRows('sale_metadata')).toHaveLength(1);
+    api({ action: 'saleMeta.upsert', token: userA.token, payload: { sellTradeId: 'sell-1', reinvestedUSD: 0, note: '' } });
+    expect(store.readAllRows('sale_metadata')).toHaveLength(0);
   });
 });

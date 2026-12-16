@@ -2,6 +2,8 @@
 // Single source of truth for tab names, exact column orders, Plain Text (@)
 // date/ID column indexes, and defensive Date-to-YYYY-MM-DD normalization.
 
+import { ApiError } from './types';
+import { calculateWhtCredit } from '../../src/engine/dividendEngine';
 import type {} from './gasGlobals';
 import type {
   TradeTransaction,
@@ -85,7 +87,7 @@ export const SHEET_SCHEMAS: Record<SheetName, SheetTabSchema> = {
       'notes',
       'updated_at',
     ],
-    plainTextColumns: [1, 2, 3, 4, 16],
+    plainTextColumns: [1, 2, 3, 4, 15, 16],
   },
   [SHEET_NAMES.REMITTANCES]: {
     name: SHEET_NAMES.REMITTANCES,
@@ -100,12 +102,12 @@ export const SHEET_SCHEMAS: Record<SheetName, SheetTabSchema> = {
       'doc_ref',
       'updated_at',
     ],
-    plainTextColumns: [1, 2, 3, 5, 9],
+    plainTextColumns: [1, 2, 3, 5, 7, 8, 9],
   },
   [SHEET_NAMES.SALE_METADATA]: {
     name: SHEET_NAMES.SALE_METADATA,
     headers: ['sell_trade_id', 'user_id', 'reinvested_usd', 'note', 'updated_at'],
-    plainTextColumns: [1, 2, 5],
+    plainTextColumns: [1, 2, 4, 5],
   },
   [SHEET_NAMES.DIVIDENDS]: {
     name: SHEET_NAMES.DIVIDENDS,
@@ -123,7 +125,7 @@ export const SHEET_SCHEMAS: Record<SheetName, SheetTabSchema> = {
       'notes',
       'updated_at',
     ],
-    plainTextColumns: [1, 2, 3, 4, 12],
+    plainTextColumns: [1, 2, 3, 4, 11, 12],
   },
   [SHEET_NAMES.DIVIDEND_REMITS]: {
     name: SHEET_NAMES.DIVIDEND_REMITS,
@@ -138,7 +140,7 @@ export const SHEET_SCHEMAS: Record<SheetName, SheetTabSchema> = {
       'doc_ref',
       'updated_at',
     ],
-    plainTextColumns: [1, 2, 3, 5, 9],
+    plainTextColumns: [1, 2, 3, 5, 7, 8, 9],
   },
   [SHEET_NAMES.YEAR_LOCKS]: {
     name: SHEET_NAMES.YEAR_LOCKS,
@@ -212,10 +214,40 @@ export function normalizeStringCell(value: unknown): string {
   return String(value);
 }
 
+export function escapeFormulaCell(value: string): string {
+  if (!value) return value;
+  if (/^[=+\-@]/.test(value) || /^'[=+\-@']/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+export function unescapeFormulaCell(value: string): string {
+  if (!value) return value;
+  if (/^'[=+\-@']/.test(value)) {
+    return value.slice(1);
+  }
+  return value;
+}
+
+export function escapeOptionalFormulaCell(value: string | undefined): string {
+  if (value === undefined || value === '') return '';
+  return escapeFormulaCell(value);
+}
+
+export function normalizeTextCell(value: unknown): string {
+  return unescapeFormulaCell(normalizeStringCell(value));
+}
+
 export function normalizeOptionalStringCell(value: unknown): string | undefined {
   if (value === null || value === undefined) return undefined;
   const s = String(value);
   return s.length > 0 ? s : undefined;
+}
+
+export function normalizeOptionalTextCell(value: unknown): string | undefined {
+  const s = normalizeOptionalStringCell(value);
+  return s === undefined ? undefined : unescapeFormulaCell(s);
 }
 
 export function normalizeNumberCell(value: unknown, fallback = 0): number {
@@ -305,7 +337,7 @@ export function serializeUserRow(user: UserRecord): unknown[] {
   return [
     user.userId,
     user.email,
-    user.displayName,
+    escapeFormulaCell(user.displayName),
     user.passwordHash,
     user.passwordSalt,
     user.role,
@@ -321,7 +353,7 @@ export function deserializeUserRow(row: unknown[]): UserRecord {
   return {
     userId: normalizeStringCell(row[0]),
     email: normalizeStringCell(row[1]).trim().toLowerCase(),
-    displayName: normalizeStringCell(row[2]),
+    displayName: normalizeTextCell(row[2]),
     passwordHash: normalizeStringCell(row[3]),
     passwordSalt: normalizeStringCell(row[4]),
     role: (roleRaw === 'ADMIN' ? 'ADMIN' : 'USER') as UserRole,
@@ -364,7 +396,7 @@ export function serializeTradeRow(
     trade.id,
     userId,
     trade.date,
-    trade.symbol,
+    escapeFormulaCell(trade.symbol),
     trade.type,
     trade.provider,
     trade.quantity,
@@ -375,7 +407,7 @@ export function serializeTradeRow(
     trade.tafFeeUSD,
     trade.commissionRebateUSD,
     trade.vatUSD,
-    trade.notes ?? '',
+    escapeOptionalFormulaCell(trade.notes),
     updatedAt,
   ];
 }
@@ -385,12 +417,12 @@ export function deserializeTradeRow(
   timeZone = DEFAULT_TIME_ZONE,
 ): StoredTradeRow {
   const grossAmountUSD = normalizeOptionalNumberCell(row[8]);
-  const notes = normalizeOptionalStringCell(row[14]);
+  const notes = normalizeOptionalTextCell(row[14]);
 
   const trade: TradeTransaction = {
     id: normalizeStringCell(row[0]),
     date: normalizeDateCell(row[2], timeZone),
-    symbol: normalizeStringCell(row[3]),
+    symbol: normalizeTextCell(row[3]),
     type: normalizeStringCell(row[4]) as TradeType,
     provider: normalizeStringCell(row[5]) as ProviderType,
     quantity: normalizeNumberCell(row[6]),
@@ -425,8 +457,8 @@ export function serializeRemittanceRow(
     remittance.amountUSD,
     remittance.remitDate,
     remittance.fxRateTHB,
-    remittance.notes ?? '',
-    remittance.docRef ?? '',
+    escapeOptionalFormulaCell(remittance.notes),
+    escapeOptionalFormulaCell(remittance.docRef),
     updatedAt,
   ];
 }
@@ -435,8 +467,8 @@ export function deserializeRemittanceRow(
   row: unknown[],
   timeZone = DEFAULT_TIME_ZONE,
 ): StoredRemittanceRow {
-  const notes = normalizeOptionalStringCell(row[6]);
-  const docRef = normalizeOptionalStringCell(row[7]);
+  const notes = normalizeOptionalTextCell(row[6]);
+  const docRef = normalizeOptionalTextCell(row[7]);
 
   const remittance: RemittanceRecord = {
     id: normalizeStringCell(row[0]),
@@ -466,14 +498,14 @@ export function serializeSaleMetadataRow(
     metadata.sellTradeId,
     userId,
     metadata.reinvestedUSD ?? '',
-    metadata.note ?? '',
+    escapeOptionalFormulaCell(metadata.note),
     updatedAt,
   ];
 }
 
 export function deserializeSaleMetadataRow(row: unknown[]): StoredSaleMetadataRow {
   const reinvestedUSD = normalizeOptionalNumberCell(row[2]);
-  const note = normalizeOptionalStringCell(row[3]);
+  const note = normalizeOptionalTextCell(row[3]);
 
   const metadata: SaleMetadata = {
     sellTradeId: normalizeStringCell(row[0]),
@@ -499,14 +531,14 @@ export function serializeDividendRow(
     dividend.id,
     userId,
     dividend.date,
-    dividend.symbol,
+    escapeFormulaCell(dividend.symbol),
     dividend.country,
     dividend.grossAmountUSD,
     dividend.whtRate,
     dividend.whtAmountUSD,
     dividend.netAmountUSD,
     dividend.dividendFxRate,
-    dividend.notes ?? '',
+    escapeOptionalFormulaCell(dividend.notes),
     updatedAt,
   ];
 }
@@ -515,12 +547,12 @@ export function deserializeDividendRow(
   row: unknown[],
   timeZone = DEFAULT_TIME_ZONE,
 ): StoredDividendRow {
-  const notes = normalizeOptionalStringCell(row[10]);
+  const notes = normalizeOptionalTextCell(row[10]);
 
   const dividend: StoredDividendSource = {
     id: normalizeStringCell(row[0]),
     date: normalizeDateCell(row[2], timeZone),
-    symbol: normalizeStringCell(row[3]),
+    symbol: normalizeTextCell(row[3]),
     country: normalizeStringCell(row[4]) as CountryCode,
     grossAmountUSD: normalizeNumberCell(row[5]),
     whtRate: normalizeNumberCell(row[6]),
@@ -551,8 +583,8 @@ export function serializeDividendRemitRow(
     remit.amountUSD,
     remit.remitDate,
     remit.remitFxRate,
-    remit.notes ?? '',
-    remit.docRef ?? '',
+    escapeOptionalFormulaCell(remit.notes),
+    escapeOptionalFormulaCell(remit.docRef),
     updatedAt,
   ];
 }
@@ -561,8 +593,8 @@ export function deserializeDividendRemitRow(
   row: unknown[],
   timeZone = DEFAULT_TIME_ZONE,
 ): StoredDividendRemitRow {
-  const notes = normalizeOptionalStringCell(row[6]);
-  const docRef = normalizeOptionalStringCell(row[7]);
+  const notes = normalizeOptionalTextCell(row[6]);
+  const docRef = normalizeOptionalTextCell(row[7]);
 
   const remit: StoredDividendRemitSource = {
     id: normalizeStringCell(row[0]),
@@ -586,12 +618,16 @@ export function deserializeDividendRemitRow(
 export function hydrateDividendRemittance(
   remit: StoredDividendRemitSource,
   parent: StoredDividendSource,
+  remainingNetUSD = parent.netAmountUSD,
 ): DividendRemittance {
   const remitTHB = remit.amountUSD * remit.remitFxRate;
-  const whtCreditTHB =
-    parent.netAmountUSD > 0
-      ? (remit.amountUSD / parent.netAmountUSD) * parent.whtAmountUSD * remit.remitFxRate
-      : 0;
+  const whtCreditTHB = calculateWhtCredit(
+    remit.amountUSD,
+    parent.netAmountUSD,
+    parent.whtAmountUSD,
+    remit.remitFxRate,
+    remainingNetUSD,
+  );
 
   const result: DividendRemittance = {
     id: remit.id,
@@ -612,9 +648,13 @@ export function hydrateDividendRecord(
   dividend: StoredDividendSource,
   remits: StoredDividendRemitSource[],
 ): DividendRecord {
-  const hydratedRemits = remits
-    .map(r => hydrateDividendRemittance(r, dividend))
-    .sort((a, b) => a.remitDate.localeCompare(b.remitDate));
+  const sortedSources = [...remits].sort((a, b) => a.remitDate.localeCompare(b.remitDate));
+  let remittedSoFar = 0;
+  const hydratedRemits = sortedSources.map(r => {
+    const remainingBefore = Math.max(0, dividend.netAmountUSD - remittedSoFar);
+    remittedSoFar += r.amountUSD;
+    return hydrateDividendRemittance(r, dividend, remainingBefore);
+  });
 
   const totalRemittedUSD = hydratedRemits.reduce((sum, r) => sum + r.amountUSD, 0);
 
@@ -650,20 +690,41 @@ export function serializeYearLockRow(
 }
 
 export function deserializeYearLockRow(row: unknown[]): StoredYearLockRow {
-  const figuresRaw = normalizeStringCell(row[3]);
-  let figures: FilingFigures;
+  const figuresRaw = normalizeStringCell(row[3]).trim();
+  let parsed: unknown;
   try {
-    figures = JSON.parse(figuresRaw) as FilingFigures;
+    parsed = JSON.parse(figuresRaw);
   } catch {
-    figures = {
-      year: normalizeNumberCell(row[1]),
-      dividendGrossTHB: 0,
-      dividendCreditTHB: 0,
-      capitalGainTHB: 0,
-      totalAssessableTHB: 0,
-      remittedUSD: 0,
-    };
+    throw new ApiError('INTERNAL_ERROR', 'Corrupt year_locks.figures_json: invalid JSON');
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ApiError('INTERNAL_ERROR', 'Corrupt year_locks.figures_json: expected JSON object');
+  }
+  const obj = parsed as Record<string, unknown>;
+  const reqFields = [
+    'year',
+    'dividendGrossTHB',
+    'dividendCreditTHB',
+    'capitalGainTHB',
+    'totalAssessableTHB',
+    'remittedUSD',
+  ] as const;
+  for (const key of reqFields) {
+    if (typeof obj[key] !== 'number' || !Number.isFinite(obj[key] as number)) {
+      throw new ApiError(
+        'INTERNAL_ERROR',
+        `Corrupt year_locks.figures_json: invalid numeric field "${key}"`,
+      );
+    }
+  }
+  const figures: FilingFigures = {
+    year: obj.year as number,
+    dividendGrossTHB: obj.dividendGrossTHB as number,
+    dividendCreditTHB: obj.dividendCreditTHB as number,
+    capitalGainTHB: obj.capitalGainTHB as number,
+    totalAssessableTHB: obj.totalAssessableTHB as number,
+    remittedUSD: obj.remittedUSD as number,
+  };
 
   return {
     userId: normalizeStringCell(row[0]),

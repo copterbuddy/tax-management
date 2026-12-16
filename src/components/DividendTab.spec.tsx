@@ -473,3 +473,114 @@ describe('DividendTab Phase 5 — 8-column responsive layout, sorting & disabled
   });
 });
 
+describe('DividendTab Gross/Net parity, prior-year partial visibility & KPI #4 unremitted count (Task 2.3)', () => {
+  it('displays Gross PND 90 THB (฿4,128.00) in desktop row, mobile card, and expanded history matching KPI Card #1', async () => {
+    const { computeDividendSummary } = await import('../engine/dividendEngine');
+    const aapl = record();
+    const summary = computeDividendSummary([aapl], 2026);
+    const { container } = renderTab([aapl], { summary });
+
+    const kpi0 = container.querySelectorAll('.kpi-grid .kpi-card')[0];
+    expect(kpi0.querySelector('.kpi-value')?.textContent).toContain('฿4,128.00');
+    expect(kpi0.querySelector('.kpi-sub')?.textContent).toContain('฿3,508.80');
+
+    // Desktop Reportable cell (column index 5) headlines Gross ฿4,128.00
+    const rowCells = container.querySelectorAll('.trade-table tbody tr.trade-row td');
+    expect(rowCells[5].textContent).toContain('฿4,128.00');
+
+    // Mobile card Reportable row shows Gross ฿4,128.00
+    const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
+    const cardRows = Array.from(mobileCard.querySelectorAll('.trade-card-row'));
+    const reportableCardRow = cardRows.find(r => r.textContent?.includes(i18next.t('dividend:colReportable')));
+    expect(reportableCardRow?.textContent).toContain('฿4,128.00');
+
+    // Expanded desktop history row shows Gross ฿4,128.00
+    fireEvent.click(container.querySelector('.trade-table tbody tr.trade-row')!);
+    const historyRow = container.querySelector('.remittance-history-row tbody tr') as HTMLElement;
+    expect(historyRow.querySelectorAll('td')[3].textContent).toContain('฿4,128.00');
+  });
+
+  it('keeps prior-year partially remitted dividends visible in 2026 with Remit action and year badge in history', async () => {
+    const { computeDividendSummary } = await import('../engine/dividendEngine');
+    const priorPartial = record({
+      id: 'd-2025-part',
+      date: '2025-11-01',
+      grossAmountUSD: 117.65,
+      whtRate: 15,
+      whtAmountUSD: 17.65,
+      netAmountUSD: 100,
+      totalRemittedUSD: 40,
+      remainingToRemitUSD: 60,
+      remittances: [
+        {
+          id: 'r-2025',
+          dividendId: 'd-2025-part',
+          amountUSD: 40,
+          remitDate: '2025-12-01',
+          remitFxRate: 34,
+          remitTHB: 1360,
+          reportableIncomeTHB: 1360,
+          whtCreditTHB: 240,
+        },
+      ],
+    });
+    const summary = computeDividendSummary([priorPartial], 2026);
+    const { container } = renderTab([priorPartial], { displayYear: 2026, summary });
+
+    const rows = container.querySelectorAll('.trade-table tbody tr.trade-row');
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0] as HTMLElement).getByRole('button', { name: i18next.t('dividend:remitBtn') })).toBeEnabled();
+
+    // Expanded history tags 2025 remittance with year context badge
+    fireEvent.click(rows[0]);
+    const historyText = container.querySelector('.remittance-history-row')?.textContent ?? '';
+    expect(historyText).toContain('2025');
+  });
+
+  it('counts unremitted dividends rather than remitted-in-year recordCount under KPI #4', async () => {
+    const { computeDividendSummary } = await import('../engine/dividendEngine');
+    const unremittedList = [1, 2, 3].map(i =>
+      record({
+        id: `d-u${i}`,
+        date: '2026-01-10',
+        grossAmountUSD: 100,
+        whtAmountUSD: 15,
+        netAmountUSD: 85,
+        totalRemittedUSD: 0,
+        remainingToRemitUSD: 85,
+        remittances: [],
+      }),
+    );
+    const summary = computeDividendSummary(unremittedList, 2026);
+    expect(summary.recordCount).toBe(0);
+    const { container } = renderTab(unremittedList, { displayYear: 2026, summary });
+    const kpi4 = container.querySelectorAll('.kpi-grid .kpi-card')[3];
+    expect(kpi4.querySelector('.kpi-value')?.textContent).toContain('$255.00');
+    expect(kpi4.querySelector('.kpi-sub')?.textContent).toContain('3');
+    expect(kpi4.querySelector('.kpi-sub')?.textContent).not.toContain('0 ');
+  });
+
+  it('renders 4-decimal remittance FX rate (32.0355) without 2-decimal truncation', () => {
+    const rec = record({
+      remittances: [
+        {
+          id: 'dr_fx4',
+          dividendId: 'd1',
+          amountUSD: 102,
+          remitDate: '2026-03-15',
+          remitFxRate: 32.0355,
+          remitTHB: 3267.621,
+          reportableIncomeTHB: 3267.621,
+          whtCreditTHB: 576.639,
+        },
+      ],
+    });
+    const { container } = renderTab([rec]);
+    fireEvent.click(container.querySelector('.trade-row-clickable')!);
+    expect(container.textContent).toContain('32.0355');
+    expect(container.textContent).not.toContain('32.04');
+
+    expect(container.querySelector('.trade-cards')!.textContent).toContain('@ 32.0355');
+    expect(container.querySelector('.trade-cards')!.textContent).not.toContain('32.04');
+  });
+});

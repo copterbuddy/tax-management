@@ -1,10 +1,10 @@
 import type { TradeTransaction, FifoLot, FifoMatchDetail, RealizedGainResult, RemittanceRecord, TaxSummary, ProviderType, ProviderBreakdown, OutstandingProceedsRow } from '../types/trade';
 import type { ValidationResult } from './dividendEngine';
-import { MONEY_TOLERANCE_USD } from '../constants';
+import { FLOAT_EPS, MONEY_TOLERANCE_USD, PROVIDER_OPTIONS, QTY_EPSILON } from '../constants';
 
 // ─── Key generation ──────────────────────────────────────────────────────
 function lotKey(symbol: string, provider: ProviderType): string {
-  return `${symbol}|${provider}`;
+  return `${symbol.trim().toUpperCase()}|${provider}`;
 }
 
 // ─── USD helpers ─────────────────────────────────────────────────────────
@@ -49,7 +49,7 @@ export function notionalMismatchUSD(trade: NotionalTrade): NotionalMismatch | nu
   const derived = trade.quantity * trade.priceUSD;
   const delta = gross - derived;
   const tolerance = trade.quantity * MISMATCH_REL_TOLERANCE + MISMATCH_ABS_TOLERANCE;
-  return Math.abs(delta) > tolerance ? { derived, gross, delta } : null;
+  return Math.abs(delta) > tolerance + FLOAT_EPS ? { derived, gross, delta } : null;
 }
 
 export function calculateBuyCostUSD(trade: TradeTransaction): number {
@@ -83,13 +83,24 @@ export function validateSellLots(
   lots: FifoLot[]
 ): LotValidationResult {
   const totalAvailable = lots.reduce((sum, lot) => sum + lot.remainingQuantity, 0);
+  if (!Number.isFinite(sell.quantity) || sell.quantity <= 0) {
+    return {
+      valid: false,
+      availableQuantity: totalAvailable,
+      requestedQuantity: sell.quantity,
+      symbol: sell.symbol,
+      provider: sell.provider,
+      message: `Sell quantity for ${sell.symbol} must be a finite positive number`,
+    };
+  }
+  const valid = totalAvailable + QTY_EPSILON >= sell.quantity;
   return {
-    valid: totalAvailable >= sell.quantity,
+    valid,
     availableQuantity: totalAvailable,
     requestedQuantity: sell.quantity,
     symbol: sell.symbol,
     provider: sell.provider,
-    message: totalAvailable >= sell.quantity
+    message: valid
       ? undefined
       : `Insufficient lots for ${sell.symbol} via ${sell.provider}. Available: ${totalAvailable}, Requested: ${sell.quantity}`,
   };
@@ -101,6 +112,9 @@ export function processSellTrade(
   sell: TradeTransaction,
   lots: FifoLot[]
 ): { result: RealizedGainResult; updatedLots: FifoLot[] } {
+  if (!Number.isFinite(sell.quantity) || sell.quantity <= 0) {
+    throw new Error(`Sell quantity for ${sell.symbol} must be a finite positive number`);
+  }
   const sellRevenueUSD = calculateSellRevenueUSD(sell);
   let remainingSellQty = sell.quantity;
   const matchedLots: FifoMatchDetail[] = [];
@@ -108,15 +122,16 @@ export function processSellTrade(
   let totalBuyCostUSD = 0;
 
   for (const lot of lots) {
-    if (remainingSellQty <= 0) {
-      updatedLots.push(lot);
+    if (remainingSellQty <= QTY_EPSILON) {
+      if (lot.remainingQuantity > QTY_EPSILON) {
+        updatedLots.push(lot);
+      }
+      continue;
+    }
+    if (lot.remainingQuantity <= QTY_EPSILON) {
       continue;
     }
     const matchedQty = Math.min(remainingSellQty, lot.remainingQuantity);
-    if (matchedQty <= 0) {
-      updatedLots.push(lot);
-      continue;
-    }
     const matchedCost = matchedQty * lot.unitCostUSD;
     totalBuyCostUSD += matchedCost;
     remainingSellQty -= matchedQty;
@@ -131,12 +146,12 @@ export function processSellTrade(
     });
 
     const newRemaining = lot.remainingQuantity - matchedQty;
-    if (newRemaining > 0) {
+    if (newRemaining > QTY_EPSILON) {
       updatedLots.push({ ...lot, remainingQuantity: newRemaining });
     }
   }
 
-  if (remainingSellQty > 0) {
+  if (remainingSellQty > QTY_EPSILON) {
     throw new Error(
       `Insufficient lots for ${sell.symbol} via ${sell.provider}. ` +
       `${remainingSellQty.toFixed(4)} units could not be matched.`
@@ -150,7 +165,7 @@ export function processSellTrade(
     result: {
       sellTradeId: sell.id,
       sellDate: sell.date,
-      symbol: sell.symbol,
+      symbol: sell.symbol.trim().toUpperCase(),
       provider: sell.provider,
       sellQuantity: sell.quantity,
       sellRevenueUSD,
@@ -175,18 +190,23 @@ export function computeAllRealizedGains(
 ): { gains: RealizedGainResult[]; remainingLots: FifoLot[] } {
   const sortedTrades = [...trades]
     .filter(t => t.id !== excludeTradeId)
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        (a.type === b.type ? 0 : a.type === 'BUY' ? -1 : 1)
+    );
   const gains: RealizedGainResult[] = [];
   const lotsByKey: Record<string, FifoLot[]> = {};
 
   for (const trade of sortedTrades) {
     const key = lotKey(trade.symbol, trade.provider);
+    const normalizedSymbol = trade.symbol.trim().toUpperCase();
     if (trade.type === 'BUY') {
       if (!lotsByKey[key]) lotsByKey[key] = [];
       lotsByKey[key].push({
         tradeId: trade.id,
         date: trade.date,
-        symbol: trade.symbol,
+        symbol: normalizedSymbol,
         provider: trade.provider,
         unitCostUSD: calculateUnitCostUSD(trade),
         remainingQuantity: trade.quantity,
@@ -231,7 +251,7 @@ export function applyRemittance(
   return {
     ...gainResult,
     totalRemittedUSD: newTotalRemitted,
-    remainingProceedsUSD: gainResult.sellRevenueUSD - newTotalRemitted - reinvested,
+    remainingProceedsUSD: Math.max(0, gainResult.sellRevenueUSD - newTotalRemitted - reinvested),
     remittances: [...gainResult.remittances, remittance],
     taxableGainTHB: gainResult.taxableGainTHB + taxableTHB,
   };
@@ -247,9 +267,9 @@ function remittableRevenueOf(gain: RealizedGainResult): number {
   return gain.sellRevenueUSD - reinvestedUSDOf(gain);
 }
 
-/** Nothing to apply when the amount carries no positive value. */
+/** Nothing to apply when the amount carries no finite positive value. */
 function hasNonPositiveAmount(amountUSD: number): boolean {
-  return amountUSD <= 0;
+  return !Number.isFinite(amountUSD) || amountUSD <= 0;
 }
 
 /** A remittance belongs to exactly one sale. */
@@ -259,7 +279,7 @@ function belongsToAnotherSale(gain: RealizedGainResult, remittance: RemittanceRe
 
 /** Adding it would push the total past the remittable proceeds, to the cent. */
 function exceedsRemittableProceeds(gain: RealizedGainResult, amountUSD: number): boolean {
-  return gain.totalRemittedUSD + amountUSD > remittableRevenueOf(gain) + MONEY_TOLERANCE_USD;
+  return amountUSD > availableForRemittance(gain) + MONEY_TOLERANCE_USD + FLOAT_EPS;
 }
 
 /** What a sale can still take before the next remittance would not fit. */
@@ -284,7 +304,7 @@ export function validateRemittance(
   if (exceedsRemittableProceeds(gain, remittance.amountUSD)) {
     return {
       valid: false,
-      message: `Remittance exceeds remaining proceeds. Available: $${availableForRemittance(gain).toFixed(2)}`,
+      message: `Remittance exceeds remaining proceeds. Available: $${Math.max(0, availableForRemittance(gain)).toFixed(2)}`,
     };
   }
   return { valid: true };
@@ -314,14 +334,21 @@ export function applyReinvestedAmount(
     throw new Error('Reinvested amount cannot be negative');
   }
   const limit = gainResult.sellRevenueUSD - gainResult.totalRemittedUSD;
-  if (amountUSD > limit + MONEY_TOLERANCE_USD) {
+  if (amountUSD === 0) {
+    return {
+      ...gainResult,
+      reinvestedUSD: 0,
+      remainingProceedsUSD: Math.max(0, limit),
+    };
+  }
+  if (amountUSD > limit + MONEY_TOLERANCE_USD + FLOAT_EPS) {
     throw new Error(`Reinvested amount exceeds remaining proceeds. Available: $${limit.toFixed(2)}`);
   }
 
   return {
     ...gainResult,
     reinvestedUSD: amountUSD,
-    remainingProceedsUSD: limit - amountUSD,
+    remainingProceedsUSD: Math.max(0, limit - amountUSD),
   };
 }
 
@@ -344,8 +371,8 @@ export function computeGainSummary(gains: RealizedGainResult[]): GainSummary {
     const reinvested = reinvestedUSDOf(g);
     totalReinvestedUSD += reinvested;
     const balance = g.sellRevenueUSD - g.totalRemittedUSD - reinvested;
-    unremittedUSD += Math.max(0, balance);
     if (balance > MONEY_TOLERANCE_USD) {
+      unremittedUSD += balance;
       rows.push({
         sellTradeId: g.sellTradeId,
         sellDate: g.sellDate,
@@ -363,30 +390,7 @@ export function computeGainSummary(gains: RealizedGainResult[]): GainSummary {
   return { totalReinvestedUSD, unremittedUSD, rows };
 }
 
-/**
- * SRP: Separate taxable gain from net gain (Thai law: losses cannot offset).
- */
-export function computeTaxableGainsTHB(gains: RealizedGainResult[]): {
-  taxableGainTHB: number;
-  excludedLossesTHB: number;
-} {
-  let taxableGainTHB = 0;
-  let excludedLossesTHB = 0;
-
-  for (const g of gains) {
-    if (g.gainUSD > 0) {
-      taxableGainTHB += g.taxableGainTHB; // Only remitted gains count
-    } else if (g.gainUSD < 0) {
-      excludedLossesTHB += Math.abs(g.gainUSD); // Loss in USD for display
-    }
-  }
-
-  return { taxableGainTHB, excludedLossesTHB };
-}
-
 // ─── Tax summary ─────────────────────────────────────────────────────────
-
-const PROVIDERS: readonly ProviderType[] = ['Dime', 'Liberator', 'FinansiaSyrus'];
 
 /**
  * One pass over the complete book, three explicit populations.
@@ -446,7 +450,7 @@ export function computeTaxSummary(
 
   // Provider rows are a partition of `yearRemittances`: same money, split by
   // provider. A provider with no remittance this year has no row.
-  const providerBreakdown: ProviderBreakdown[] = PROVIDERS.flatMap(provider => {
+  const providerBreakdown: ProviderBreakdown[] = PROVIDER_OPTIONS.flatMap(provider => {
     const rows = yearRemittances.filter(x => x.gain.provider === provider);
     if (rows.length === 0) return [];
     // `taxableGainUSD` and `gainInRemittancesUSD` are the same sum by

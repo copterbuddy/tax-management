@@ -1,5 +1,6 @@
 import { MONEY_TOLERANCE_USD, VALIDATION } from '../constants';
 import type { ProviderType, RealizedGainResult, RemittanceRecord, FifoMatchDetail } from '../types/trade';
+import { reinvestedUSDOf } from './fifoEngine';
 
 export type RemittanceOutcome = 'gain' | 'loss' | 'breakeven' | 'unapplied';
 
@@ -97,11 +98,11 @@ export function computeRemittanceBreakdown(
   const amountUSD = remit.amountUSD;
   const amountTHB = amountUSD * remit.fxRateTHB;
   const rawGainUSD = amountUSD * gain.gainPercent;
-  const taxableGainUSD = unapplied ? 0 : Math.max(0, rawGainUSD);
+  const taxableGainUSD = unapplied ? 0 : Math.min(amountUSD, Math.max(0, rawGainUSD));
   const excludedLossUSD = unapplied ? 0 : Math.max(0, -rawGainUSD);
   const taxFreePrincipalUSD = unapplied ? 0 : Math.max(0, amountUSD - taxableGainUSD);
   const assessableIncomeTHB = taxableGainUSD * remit.fxRateTHB;
-  const taxFreePrincipalTHB = unapplied ? 0 : amountTHB - assessableIncomeTHB;
+  const taxFreePrincipalTHB = unapplied ? 0 : taxFreePrincipalUSD * remit.fxRateTHB;
 
   let outcome: RemittanceOutcome;
   if (unapplied) outcome = 'unapplied';
@@ -127,7 +128,7 @@ export function computeRemittanceBreakdown(
     saleGainUSD: gain.gainUSD,
     gainPercent: gain.gainPercent,
     matchedLots: gain.matchedLots,
-    reinvestedUSD: gain.reinvestedUSD ?? 0,
+    reinvestedUSD: reinvestedUSDOf(gain),
     remainingProceedsUSD: gain.remainingProceedsUSD,
     amountUSD,
     fxRateTHB: remit.fxRateTHB,
@@ -180,22 +181,23 @@ export function computeTaxYearJourney(gains: RealizedGainResult[], taxYear: numb
 
   for (const g of gains) {
     if (yearOf(g.sellDate) !== taxYear) continue;
-    saleYearRevenueUSD += g.sellRevenueUSD;
-    if (g.gainUSD > 0) saleYearProfitableRevenueUSD += g.sellRevenueUSD;
-    else saleYearLossRevenueUSD += g.sellRevenueUSD;
+    const effectiveRev = Math.max(0, g.sellRevenueUSD);
+    saleYearRevenueUSD += effectiveRev;
+    if (g.gainUSD > 0) saleYearProfitableRevenueUSD += effectiveRev;
+    else if (g.gainUSD < 0) saleYearLossRevenueUSD += effectiveRev;
     for (const r of g.remittances) {
       if (r.unapplied !== true && yearOf(r.remitDate) !== taxYear) cohortRemittedOtherYearsUSD += r.amountUSD;
     }
-    const reinvested = g.reinvestedUSD ?? 0;
+    const reinvested = reinvestedUSDOf(g);
     cohortReinvestedUSD += reinvested;
-    const balance = g.sellRevenueUSD - g.totalRemittedUSD - reinvested;
+    const balance = effectiveRev - g.totalRemittedUSD - reinvested;
     if (balance < -MONEY_TOLERANCE_USD) hasUnclampedOverflow = true;
     const remaining = Math.max(0, balance);
     cohortRemainingOffshoreUSD += remaining;
     if (g.gainUSD > 0) {
       cohortRemainingGainSalesUSD += remaining;
       cohortRemainingPotentialGainUSD += remaining * Math.max(0, g.gainPercent);
-    } else {
+    } else if (g.gainUSD < 0) {
       cohortRemainingLossSalesUSD += remaining;
     }
   }
@@ -257,9 +259,9 @@ export function computeTaxYearJourney(gains: RealizedGainResult[], taxYear: numb
     cohortRemainingOffshoreUSD,
     fateTotalUSD: yearRemittedUSD + cohortRemittedOtherYearsUSD + cohortReinvestedUSD + cohortRemainingOffshoreUSD,
     hasUnclampedOverflow,
-    totalRemittedTHB: cumR,
-    taxFreePrincipalTHB: cumP,
-    assessableGainTHB: cumA,
+    totalRemittedTHB: applied.reduce((s, b) => s + b.amountTHB, 0),
+    taxFreePrincipalTHB: applied.reduce((s, b) => s + b.taxFreePrincipalTHB, 0),
+    assessableGainTHB: applied.reduce((s, b) => s + b.assessableIncomeTHB, 0),
     assessableGainUSD: applied.reduce((s, b) => s + b.taxableGainUSD, 0),
     excludedLossesUSD: applied.reduce((s, b) => s + b.excludedLossUSD, 0),
     cohortRemainingGainSalesUSD,

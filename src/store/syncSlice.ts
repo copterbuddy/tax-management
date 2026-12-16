@@ -76,6 +76,7 @@ export interface PendingSyncOp<K extends SyncOpKind = SyncOpKind> {
   payload: SyncOpPayloadMap[K];
   attempts: number;
   isRetry?: boolean;
+  retryReason?: 'auto' | 'manual';
 }
 
 export type RollbackOutcomeKind =
@@ -144,11 +145,29 @@ export const syncSlice = createSlice({
 
     enqueueOp: (state, action: PayloadAction<PendingSyncOp>) => {
       const incoming = action.payload;
-      const isDuplicate = state.queue.some(
-        (existing) =>
-          existing.kind === incoming.kind && existing.entityId === incoming.entityId,
-      );
-      if (isDuplicate) return;
+      let matchIdx = -1;
+      for (let i = state.queue.length - 1; i >= 0; i--) {
+        if (state.queue[i].kind === incoming.kind && state.queue[i].entityId === incoming.entityId) {
+          matchIdx = i;
+          break;
+        }
+      }
+      if (matchIdx !== -1) {
+        const existing = state.queue[matchIdx];
+        if (JSON.stringify(existing.payload) === JSON.stringify(incoming.payload)) {
+          return;
+        }
+        if (existing.opId !== state.inFlightOpId) {
+          state.queue[matchIdx] = {
+            ...existing,
+            payload: incoming.payload,
+            label: incoming.label,
+            relatedKeys: incoming.relatedKeys,
+            retryReason: incoming.retryReason,
+          };
+          return;
+        }
+      }
       state.queue.push(incoming);
     },
 

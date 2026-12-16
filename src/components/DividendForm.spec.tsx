@@ -1,3 +1,4 @@
+import i18next from '../i18n/index';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { DividendForm } from './DividendForm';
@@ -7,8 +8,11 @@ import { DividendForm } from './DividendForm';
 describe('DividendForm modal display', () => {
   const mockOnClose = jest.fn();
   
-  beforeEach(() => {
+  beforeEach(async () => {
     mockOnClose.mockClear();
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
   });
 
   test('renders overlay when open=true', () => {
@@ -250,7 +254,7 @@ describe('DividendForm RHF + Zod ergonomics and BaseDialog', () => {
     });
   });
 
-  it('starts gross and FX empty with inputMode="decimal" and updates country WHT rate on country change', () => {
+  it('starts gross and FX empty with inputMode="decimal" and updates country WHT rate on country change', async () => {
     const { container } = render(
       <DividendForm
         open={true}
@@ -272,6 +276,7 @@ describe('DividendForm RHF + Zod ergonomics and BaseDialog', () => {
     expect(wht.value).toBe('15');
 
     fireEvent.change(container.querySelector('#div-country')!, { target: { value: 'SG' } });
+    await act(async () => {});
     expect(wht.value).toBe('0');
   });
 
@@ -300,5 +305,99 @@ describe('DividendForm RHF + Zod ergonomics and BaseDialog', () => {
       await i18next.changeLanguage('th');
     });
     expect(container.textContent).toMatch(/สหรัฐ|ภาษีหัก|US|WHT/);
+  });
+});
+
+describe('DividendForm cross-layer parity (Task 6.3)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  beforeEach(async () => {
+    const { default: i18next } = await import('../i18n/index');
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
+  });
+
+  it('uses local timezone today at 01:30 ICT for default date and max', () => {
+    jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-06-15T18:30:00.000Z');
+    jest.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026);
+    jest.spyOn(Date.prototype, 'getMonth').mockReturnValue(5);
+    jest.spyOn(Date.prototype, 'getDate').mockReturnValue(16);
+
+    const { container } = render(
+      <DividendForm open={true} onClose={jest.fn()} onSave={jest.fn()} availableSymbols={['AAPL']} />,
+    );
+    const dateInput = container.querySelector('#div-date') as HTMLInputElement;
+    expect(dateInput.value).toBe('2026-06-16');
+    expect(dateInput.max).toBe('2026-06-16');
+  });
+
+  it('rejects whtRate = 100 (Decision 2.2) and blocks submission', async () => {
+    const onSave = jest.fn();
+    const { container } = render(
+      <DividendForm open={true} onClose={jest.fn()} onSave={onSave} availableSymbols={['AAPL']} />,
+    );
+
+    fireEvent.change(container.querySelector('#div-symbol')!, { target: { value: 'AAPL' } });
+    fireEvent.change(container.querySelector('#div-wht')!, { target: { value: '100' } });
+    fireEvent.change(container.querySelector('#div-gross')!, { target: { value: '100' } });
+    fireEvent.change(container.querySelector('#div-fx')!, { target: { value: '35' } });
+    fireEvent.submit(container.querySelector('form')!);
+
+    await act(async () => {});
+    expect(onSave).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('.error-msg').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('displays non-blocking soft warning for FX outside 20-50 and allows submit', async () => {
+    const onSave = jest.fn();
+    const { container } = render(
+      <DividendForm open={true} onClose={jest.fn()} onSave={onSave} availableSymbols={['AAPL']} />,
+    );
+
+    fireEvent.change(container.querySelector('#div-symbol')!, { target: { value: 'AAPL' } });
+    fireEvent.change(container.querySelector('#div-gross')!, { target: { value: '100' } });
+    fireEvent.change(container.querySelector('#div-fx')!, { target: { value: '60' } });
+
+    expect(container.querySelector('.form-warning[role="status"]')).not.toBeNull();
+    fireEvent.submit(container.querySelector('form')!);
+
+    await act(async () => {});
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].dividendFxRate).toBe(60);
+  });
+
+  it('recalculates remainingToRemitUSD cleanly when editing grossAmountUSD or whtRate', async () => {
+    const onSave = jest.fn();
+    const editRecord = {
+      id: 'div_edit',
+      date: '2026-03-15',
+      symbol: 'AAPL',
+      country: 'US' as const,
+      grossAmountUSD: 1000,
+      whtRate: 15,
+      whtAmountUSD: 150,
+      netAmountUSD: 850,
+      dividendFxRate: 35,
+      grossAmountTHB: 35000,
+      whtAmountTHB: 5250,
+      netAmountTHB: 29750,
+      totalRemittedUSD: 500,
+      remainingToRemitUSD: 350,
+      remittances: [],
+    };
+    const { container } = render(
+      <DividendForm open={true} onClose={jest.fn()} onSave={onSave} editRecord={editRecord} availableSymbols={['AAPL']} />,
+    );
+
+    fireEvent.change(container.querySelector('#div-gross')!, { target: { value: '1200' } });
+    fireEvent.submit(container.querySelector('form')!);
+
+    await act(async () => {});
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].netAmountUSD).toBeCloseTo(1020, 2);
+    expect(onSave.mock.calls[0][0].remainingToRemitUSD).toBeCloseTo(520, 2);
   });
 });

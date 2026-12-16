@@ -3,8 +3,9 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import type { TradeTransaction, TradeType, ProviderType, FifoLot } from '../types/trade';
-import { PROVIDER_OPTIONS, DATE_LIMITS, VALIDATION } from '../constants';
+import { PROVIDER_OPTIONS, DATE_LIMITS, VALIDATION, QTY_EPSILON, FLOAT_EPS } from '../constants';
 import { notionalMismatchUSD } from '../engine/fifoEngine';
+import { getLocalMinTradeDate, getLocalTodayIsoDate, isValidCalendarDate } from '../utils/date';
 import { useTranslation } from 'react-i18next';
 import { BaseDialog } from './BaseDialog';
 import { TradeTypeToggle } from './TradeTypeToggle';
@@ -12,24 +13,43 @@ import { IconChevronDown, IconChevronRight } from './Icons';
 
 // ─── Form Schema ───────────────────────────────────────────────────────────
 
-const tradeFormSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date'),
-  symbol: z.string().min(1, 'Symbol is required').max(VALIDATION.SYMBOL_MAX_LENGTH),
-  type: z.enum(['BUY', 'SELL']),
-  provider: z.enum(PROVIDER_OPTIONS as [string, ...string[]]),
-  quantity: z.number().positive('Must be positive').max(VALIDATION.QUANTITY_MAX),
-  priceUSD: z.number().min(VALIDATION.PRICE_MIN).max(VALIDATION.PRICE_MAX),
-  /** Optional slip gross amount; undefined means "not recorded", never 0. */
-  grossAmountUSD: z.number().min(0).optional(),
-  commissionUSD: z.number().min(0),
-  exchangeFeeUSD: z.number().min(0),
-  tafFeeUSD: z.number().min(0),
-  commissionRebateUSD: z.number().min(0),
-  vatUSD: z.number().min(0),
-  notes: z.string().optional(),
-});
+type TradeFormT = (key: string, opts?: Record<string, unknown>) => string;
 
-type TradeFormData = z.infer<typeof tradeFormSchema>;
+function createTradeFormSchema(t: TradeFormT, min: string, max: string) {
+  const nonNeg = z.number({ message: t('trade:formAmountNonNegative') }).min(0, t('trade:formAmountNonNegative'));
+  return z.object({
+    date: z
+      .string()
+      .refine(v => isValidCalendarDate(v), { message: t('trade:formDateInvalid') })
+      .refine(v => !isValidCalendarDate(v) || (v >= min && v <= max), {
+        message: t('trade:formDateOutOfRange'),
+      }),
+    symbol: z
+      .string()
+      .min(1, t('trade:formSymbolRequired'))
+      .max(VALIDATION.SYMBOL_MAX_LENGTH),
+    type: z.enum(['BUY', 'SELL']),
+    provider: z.enum(PROVIDER_OPTIONS as [string, ...string[]]),
+    quantity: z
+      .number({ message: t('trade:formQuantityPositive') })
+      .positive(t('trade:formQuantityPositive'))
+      .max(VALIDATION.QUANTITY_MAX, t('trade:formQuantityPositive')),
+    priceUSD: z
+      .number({ message: t('trade:formPriceRange') })
+      .min(VALIDATION.PRICE_MIN, t('trade:formPriceRange'))
+      .max(VALIDATION.PRICE_MAX, t('trade:formPriceRange')),
+    /** Optional slip gross amount; undefined means "not recorded", never 0. */
+    grossAmountUSD: nonNeg.optional(),
+    commissionUSD: nonNeg,
+    exchangeFeeUSD: nonNeg,
+    tafFeeUSD: nonNeg,
+    commissionRebateUSD: nonNeg,
+    vatUSD: nonNeg,
+    notes: z.string().optional(),
+  });
+}
+
+type TradeFormData = z.infer<ReturnType<typeof createTradeFormSchema>>;
 
 const EMPTY_NUMERIC = '' as unknown as number;
 
@@ -55,17 +75,20 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   const [draftId] = useState(() => generateId());
   const submittedRef = useRef(false);
 
-  const dateConstraints = useMemo(() => {
-    const today = new Date().toISOString().substring(0, 10);
-    const fiveYearsAgo = new Date();
-    fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - DATE_LIMITS.MAX_PAST_YEARS);
-    const minDate = fiveYearsAgo.toISOString().substring(0, 10);
+  const today = useMemo(() => getLocalTodayIsoDate(), []);
 
+  const dateConstraints = useMemo(() => {
+    const minDate = getLocalMinTradeDate(DATE_LIMITS.MAX_PAST_YEARS);
     if (trade) {
       return { min: trade.date < minDate ? trade.date : minDate, max: today };
     }
     return { min: minDate, max: today };
-  }, [trade]);
+  }, [trade, today]);
+
+  const tradeFormSchema = useMemo(
+    () => createTradeFormSchema(t as unknown as TradeFormT, dateConstraints.min, dateConstraints.max),
+    [t, dateConstraints],
+  );
 
   const {
     register,
@@ -79,9 +102,9 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
     clearErrors,
     formState: { errors },
   } = useForm<TradeFormData>({
-    resolver: zodResolver(tradeFormSchema),
+    resolver: zodResolver(tradeFormSchema) as never,
     defaultValues: {
-      date: trade?.date ?? new Date().toISOString().substring(0, 10),
+      date: trade?.date ?? today,
       symbol: trade?.symbol ?? '',
       type: (trade?.type as 'BUY' | 'SELL') ?? 'BUY',
       provider: (trade?.provider as string) ?? 'Dime',
@@ -109,7 +132,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   // Reset form when trade prop changes (edit vs add)
   useEffect(() => {
     reset({
-      date: trade?.date ?? new Date().toISOString().substring(0, 10),
+      date: trade?.date ?? today,
       symbol: trade?.symbol ?? '',
       type: (trade?.type as 'BUY' | 'SELL') ?? 'BUY',
       provider: (trade?.provider as string) ?? 'Dime',
@@ -124,7 +147,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       notes: trade?.notes ?? '',
     });
     syncGrossAmountInput(trade?.grossAmountUSD);
-  }, [trade, reset]);
+  }, [trade, reset, today]);
 
   // ─── Sellable Options (SELL mode Symbol dropdown) ─────────────────────────
 
@@ -290,7 +313,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       ...(slipGrossUSD === undefined ? {} : { grossAmountUSD: Number(slipGrossUSD) }),
       commissionUSD: Number(data.commissionUSD),
       exchangeFeeUSD: Number(data.exchangeFeeUSD),
-      tafFeeUSD: Number(data.tafFeeUSD),
+      tafFeeUSD: data.type === 'SELL' ? Number(data.tafFeeUSD) : 0,
       commissionRebateUSD: Number(data.commissionRebateUSD),
       vatUSD: Number(data.vatUSD),
       notes: data.notes?.trim() || undefined,
@@ -298,9 +321,9 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
 
     // Validate rebate does not exceed total fees (including VAT)
     const totalFees = tradeData.commissionUSD + tradeData.exchangeFeeUSD + tradeData.tafFeeUSD + tradeData.vatUSD;
-    if (tradeData.commissionRebateUSD > totalFees) {
+    if (tradeData.commissionRebateUSD > totalFees + FLOAT_EPS) {
       setError('commissionRebateUSD', {
-        message: `Rebate cannot exceed total fees ($${totalFees.toFixed(2)})`,
+        message: t('trade:rebateExceedsFees', { total: totalFees.toFixed(2) }),
       });
       return;
     }
@@ -308,9 +331,13 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
     // Check real-time availability BEFORE calling onValidate
     if (tradeData.type === 'SELL') {
       const available = getAvailableQty(tradeData.symbol, tradeData.provider);
-      if (available !== null && tradeData.quantity > available) {
+      if (available !== null && tradeData.quantity > available + QTY_EPSILON) {
         setError('quantity', {
-          message: `Insufficient lots — only ${available} shares of ${tradeData.symbol} available from ${tradeData.provider}`,
+          message: t('trade:insufficientLotsDetail', {
+            available,
+            symbol: tradeData.symbol,
+            provider: tradeData.provider,
+          }),
         });
         return;
       }
@@ -370,7 +397,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       title={trade ? t('trade:formEditTitle') : t('trade:formAddTitle')}
       size="lg"
     >
-      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form">
+      <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form" noValidate>
         <div className="form-group">
           <label id="trade-type-label">{t('trade:formTradeType')}</label>
           <TradeTypeToggle
@@ -432,6 +459,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                             const provider = parts[2];
                             field.onChange(symbol);
                             setValue('provider', provider);
+                            clearErrors(['quantity', 'symbol']);
                           }}
                           className={errors.symbol ? 'input-error' : ''}
                         >

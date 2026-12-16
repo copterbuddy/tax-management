@@ -123,10 +123,11 @@ export function Dashboard() {
     showToast(t('auth:changePasswordSuccess'), 'info');
   }, [dispatch, showToast, t]);
 
-  const handleSignOut = useCallback(() => {
-    void dispatch(drainSyncQueue()).finally(() => {
+  const handleSignOut = useCallback(async () => {
+    const canSignOut = await dispatch(drainSyncQueue());
+    if (canSignOut) {
       void dispatch(logoutUser());
-    });
+    }
   }, [dispatch]);
 
   const handleMobileChangePassword = useCallback(() => {
@@ -205,15 +206,44 @@ export function Dashboard() {
     );
   }, [dispatch]);
 
+  const getDeleteBlockReason = useCallback((id: string): string | null => {
+    const target = trades.find(tr => tr.id === id);
+    if (!target) return null;
+    if (target.type === 'SELL') {
+      const sellGain = gains.find(g => g.sellTradeId === id);
+      if (sellGain && sellGain.remittances.length > 0) {
+        return t('trade:remitBeforeDelete');
+      }
+    }
+    if (target.type === 'BUY') {
+      try {
+        computeAllRealizedGains(trades.filter(tr => tr.id !== id));
+      } catch {
+        return t('trade:fifoLotsDeleteConflict');
+      }
+    }
+    return null;
+  }, [trades, gains, t]);
+
   const handleDeleteTrade = useCallback((id: string) => {
+    const reason = getDeleteBlockReason(id);
+    if (reason) {
+      showToast(reason, 'warning');
+      return;
+    }
     setDeleteConfirmId(id);
-  }, []);
+  }, [getDeleteBlockReason, showToast]);
 
   const confirmDelete = useCallback(() => {
     if (deleteConfirmId) {
       const targetId = deleteConfirmId;
-      const target = trades.find(tr => tr.id === targetId);
       setDeleteConfirmId(null);
+      const reason = getDeleteBlockReason(targetId);
+      if (reason) {
+        showToast(reason, 'warning');
+        return;
+      }
+      const target = trades.find(tr => tr.id === targetId);
       dispatch(
         enqueueOptimisticOp({
           kind: 'trade.delete',
@@ -224,7 +254,7 @@ export function Dashboard() {
         }),
       );
     }
-  }, [dispatch, deleteConfirmId, trades]);
+  }, [dispatch, deleteConfirmId, trades, getDeleteBlockReason, showToast]);
 
   const handleEditTrade = useCallback((trade: TradeTransaction) => {
     // R1: Remittance guard — SELL ที่มี remittance ต้องลบก่อนถึงจะแก้ได้
@@ -274,6 +304,7 @@ export function Dashboard() {
       enqueueOptimisticOp({
         kind: 'remit.create',
         entityKey: makeEntityKey('remit', remit.id),
+        relatedKeys: [makeEntityKey('trade', remit.sellTradeId)],
         entityId: remit.id,
         label: `${gain.symbol} $${remit.amountUSD.toFixed(2)} (${remit.remitDate})`,
         payload: remit,
@@ -324,6 +355,7 @@ export function Dashboard() {
       enqueueOptimisticOp({
         kind: 'remit.update',
         entityKey: makeEntityKey('remit', remit.id),
+        relatedKeys: [makeEntityKey('trade', remit.sellTradeId)],
         entityId: remit.id,
         label: `$${remit.amountUSD.toFixed(2)} (${remit.remitDate})`,
         payload: remit,
@@ -344,6 +376,7 @@ export function Dashboard() {
         enqueueOptimisticOp({
           kind: 'remit.delete',
           entityKey: makeEntityKey('remit', target.id),
+          relatedKeys: [makeEntityKey('trade', target.sellTradeId)],
           entityId: target.id,
           label: `$${target.amountUSD.toFixed(2)} (${target.remitDate})`,
           payload: { id: target.id, sellTradeId: target.sellTradeId },
@@ -376,8 +409,8 @@ export function Dashboard() {
     [gains, selectedTaxYear],
   );
   const filingIssues = useMemo(
-    () => findFilingIssues(gains, selectedTaxYear),
-    [gains, selectedTaxYear],
+    () => findFilingIssues(gains, selectedTaxYear, dividendRecords),
+    [gains, selectedTaxYear, dividendRecords],
   );
   const changedFields = useMemo(
     () => (yearLock ? changedFilingFields(filingFigures, yearLock.figures) : []),

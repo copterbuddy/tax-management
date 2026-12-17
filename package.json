@@ -55,7 +55,7 @@
     "@vitejs/plugin-react": "6.0.3",
     "dependency-cruiser": "^18.9.1",
     "jest": "^30.4.2",
-    "jest-environment-jsdom": "^30.4.1",
+    "jest-environment-jsdom": "^30.5.2",
     "lefthook": "^2.3.3",
     "lint-staged": "^17.7.0",
     "oxlint": "1.71.0",

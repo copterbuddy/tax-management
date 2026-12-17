@@ -36,8 +36,10 @@ export function Tooltip({ content, children, position = 'bottom' }: TooltipProps
     if (!open) return;
     const handleClick = (e: MouseEvent) => {
       if (
-        tooltipRef.current && !tooltipRef.current.contains(e.target as Node) &&
-        triggerRef.current && !triggerRef.current.contains(e.target as Node)
+        tooltipRef.current &&
+        !tooltipRef.current.contains(e.target as Node) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(e.target as Node)
       ) {
         close();
       }
@@ -56,7 +58,7 @@ export function Tooltip({ content, children, position = 'bottom' }: TooltipProps
     return () => document.removeEventListener('keydown', handleKey);
   }, [open, close]);
 
-  const handleToggle = () => setOpen(prev => !prev);
+  const handleToggle = () => setOpen((prev) => !prev);
 
   return (
     <span className="tooltip-container">

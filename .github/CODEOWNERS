@@ -1,0 +1,18 @@
+# Default repository owners
+* @copterbuddy
+
+# CI/CD & Governance
+/.github/ @copterbuddy
+/openspec/ @copterbuddy
+/scripts/ @copterbuddy
+
+# Domain & Backend
+/src/engine/ @copterbuddy
+/gas-backend/ @copterbuddy
+/packages/ @copterbuddy
+/apps/gas-backend/ @copterbuddy
+
+# Frontend & E2E
+/src/ @copterbuddy
+/apps/web/ @copterbuddy
+/e2e/ @copterbuddy

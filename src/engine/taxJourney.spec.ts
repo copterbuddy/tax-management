@@ -6,14 +6,31 @@ import {
   simulateOffshoreGainTHB,
 } from './taxJourney';
 
-function remit(id: string, sellTradeId: string, amountUSD: number, remitDate: string, fxRateTHB: number, unapplied = false): RemittanceRecord {
-  return { id, sellTradeId, amountUSD, remitDate, fxRateTHB, ...(unapplied ? { unapplied: true } : {}) };
+function remit(
+  id: string,
+  sellTradeId: string,
+  amountUSD: number,
+  remitDate: string,
+  fxRateTHB: number,
+  unapplied = false,
+): RemittanceRecord {
+  return {
+    id,
+    sellTradeId,
+    amountUSD,
+    remitDate,
+    fxRateTHB,
+    ...(unapplied ? { unapplied: true } : {}),
+  };
 }
 
-function gain(over: Partial<RealizedGainResult> & { sellTradeId: string; sellDate: string }, remittances: RemittanceRecord[] = []): RealizedGainResult {
+function gain(
+  over: Partial<RealizedGainResult> & { sellTradeId: string; sellDate: string },
+  remittances: RemittanceRecord[] = [],
+): RealizedGainResult {
   const revenue = over.sellRevenueUSD ?? 1000;
   const cost = over.buyCostBasisUSD ?? 980;
-  const applied = remittances.filter(r => !r.unapplied).reduce((s, r) => s + r.amountUSD, 0);
+  const applied = remittances.filter((r) => !r.unapplied).reduce((s, r) => s + r.amountUSD, 0);
   const reinvested = over.reinvestedUSD ?? 0;
   return {
     symbol: 'AAPL',
@@ -68,7 +85,16 @@ describe('computeRemittanceBreakdown', () => {
 
   it('never produces NaN for zero gain or zero revenue', () => {
     const r = remit('r1', 's1', 0, '2026-03-10', 35);
-    const g = gain({ sellTradeId: 's1', sellDate: '2026-02-01', sellRevenueUSD: 0, buyCostBasisUSD: 0, gainPercent: 0 }, [r]);
+    const g = gain(
+      {
+        sellTradeId: 's1',
+        sellDate: '2026-02-01',
+        sellRevenueUSD: 0,
+        buyCostBasisUSD: 0,
+        gainPercent: 0,
+      },
+      [r],
+    );
     const b = computeRemittanceBreakdown(g, r, 1, 1);
     expect(b.outcome).toBe('breakeven');
     expect(b.taxableShareRatio).toBe(0);
@@ -99,7 +125,7 @@ describe('computeYearRemittanceBreakdowns', () => {
     const g = gain({ sellTradeId: 's1', sellDate: '2026-02-01' }, [r1, r2, r3]);
     const list = computeYearRemittanceBreakdowns([g], 2026);
     expect(list).toHaveLength(2);
-    const byId = Object.fromEntries(list.map(b => [b.remittanceId, b]));
+    const byId = Object.fromEntries(list.map((b) => [b.remittanceId, b]));
     expect(byId['r1'].trancheIndex).toBe(1);
     expect(byId['r2'].trancheIndex).toBe(2);
     expect(byId['r1'].trancheCount).toBe(3);
@@ -108,11 +134,13 @@ describe('computeYearRemittanceBreakdowns', () => {
 
 describe('computeTaxYearJourney', () => {
   it('conserves proceeds across years (stage 1 === stage 2)', () => {
-    const g2026 = gain({ sellTradeId: 'a', sellDate: '2026-02-01', sellRevenueUSD: 1000, reinvestedUSD: 100 }, [
-      remit('r1', 'a', 300, '2026-03-01', 35),
-      remit('r2', 'a', 200, '2027-01-05', 35),
+    const g2026 = gain(
+      { sellTradeId: 'a', sellDate: '2026-02-01', sellRevenueUSD: 1000, reinvestedUSD: 100 },
+      [remit('r1', 'a', 300, '2026-03-01', 35), remit('r2', 'a', 200, '2027-01-05', 35)],
+    );
+    const g2025 = gain({ sellTradeId: 'b', sellDate: '2025-11-01', sellRevenueUSD: 800 }, [
+      remit('r3', 'b', 150, '2026-04-01', 34),
     ]);
-    const g2025 = gain({ sellTradeId: 'b', sellDate: '2025-11-01', sellRevenueUSD: 800 }, [remit('r3', 'b', 150, '2026-04-01', 34)]);
     const j = computeTaxYearJourney([g2026, g2025], 2026);
     expect(j.saleYearRevenueUSD).toBe(1000);
     expect(j.fromPriorYearSalesUSD).toBe(150);
@@ -127,8 +155,18 @@ describe('computeTaxYearJourney', () => {
   });
 
   it('splits sale revenue into profitable and loss sales', () => {
-    const w = gain({ sellTradeId: 'w', sellDate: '2026-01-10', sellRevenueUSD: 1000, buyCostBasisUSD: 900 });
-    const l = gain({ sellTradeId: 'l', sellDate: '2026-01-11', sellRevenueUSD: 500, buyCostBasisUSD: 600 });
+    const w = gain({
+      sellTradeId: 'w',
+      sellDate: '2026-01-10',
+      sellRevenueUSD: 1000,
+      buyCostBasisUSD: 900,
+    });
+    const l = gain({
+      sellTradeId: 'l',
+      sellDate: '2026-01-11',
+      sellRevenueUSD: 500,
+      buyCostBasisUSD: 600,
+    });
     const j = computeTaxYearJourney([w, l], 2026);
     expect(j.saleYearProfitableRevenueUSD).toBe(1000);
     expect(j.saleYearLossRevenueUSD).toBe(500);
@@ -149,8 +187,14 @@ describe('computeTaxYearJourney', () => {
   });
 
   it('computes the tax result stage and excludes losses', () => {
-    const w = gain({ sellTradeId: 'w', sellDate: '2026-01-10', sellRevenueUSD: 1000, buyCostBasisUSD: 900 }, [remit('r1', 'w', 500, '2026-02-01', 35)]);
-    const l = gain({ sellTradeId: 'l', sellDate: '2026-01-11', sellRevenueUSD: 500, buyCostBasisUSD: 600 }, [remit('r2', 'l', 100, '2026-02-02', 35)]);
+    const w = gain(
+      { sellTradeId: 'w', sellDate: '2026-01-10', sellRevenueUSD: 1000, buyCostBasisUSD: 900 },
+      [remit('r1', 'w', 500, '2026-02-01', 35)],
+    );
+    const l = gain(
+      { sellTradeId: 'l', sellDate: '2026-01-11', sellRevenueUSD: 500, buyCostBasisUSD: 600 },
+      [remit('r2', 'l', 100, '2026-02-02', 35)],
+    );
     const j = computeTaxYearJourney([w, l], 2026);
     expect(j.totalRemittedTHB).toBeCloseTo(21000, 6);
     expect(j.assessableGainUSD).toBeCloseTo(50, 6);
@@ -186,7 +230,9 @@ describe('computeTaxYearJourney', () => {
   });
 
   it('marks months with cross-year sales and loss remittances', () => {
-    const g = gain({ sellTradeId: 'a', sellDate: '2025-12-10', buyCostBasisUSD: 1100 }, [remit('r1', 'a', 100, '2026-01-03', 35)]);
+    const g = gain({ sellTradeId: 'a', sellDate: '2025-12-10', buyCostBasisUSD: 1100 }, [
+      remit('r1', 'a', 100, '2026-01-03', 35),
+    ]);
     const j = computeTaxYearJourney([g], 2026);
     expect(j.months[0].hasCrossYearSale).toBe(true);
     expect(j.months[0].hasLossRemittance).toBe(true);
@@ -211,7 +257,17 @@ describe('simulateOffshoreGainTHB', () => {
 describe('taxJourney edge cases and conservation guards', () => {
   it('clamps taxFreePrincipalTHB >= 0 when gainPercent > 1', () => {
     const r = remit('r_gt1', 's_gt1', 100, '2026-03-10', 35);
-    const g = gain({ sellTradeId: 's_gt1', sellDate: '2026-02-01', sellRevenueUSD: 100, buyCostBasisUSD: -49, gainUSD: 149, gainPercent: 1.49 }, [r]);
+    const g = gain(
+      {
+        sellTradeId: 's_gt1',
+        sellDate: '2026-02-01',
+        sellRevenueUSD: 100,
+        buyCostBasisUSD: -49,
+        gainUSD: 149,
+        gainPercent: 1.49,
+      },
+      [r],
+    );
     const b = computeRemittanceBreakdown(g, r, 1, 1);
     expect(b.taxableGainUSD).toBe(100);
     expect(b.taxFreePrincipalUSD).toBe(0);
@@ -265,7 +321,9 @@ describe('taxJourney edge cases and conservation guards', () => {
       reinvestedUSD: Number.NaN,
     });
     const r = remit('r_re', 's_bad_re', 100, '2026-04-02', 35);
-    expect(computeRemittanceBreakdown({ ...badReinvested, remittances: [r] }, r, 1, 1).reinvestedUSD).toBe(0);
+    expect(
+      computeRemittanceBreakdown({ ...badReinvested, remittances: [r] }, r, 1, 1).reinvestedUSD,
+    ).toBe(0);
     const j = computeTaxYearJourney([badReinvested, nanReinvested], 2026);
     expect(j.cohortReinvestedUSD).toBe(0);
     expect(Number.isFinite(j.fateTotalUSD)).toBe(true);
@@ -273,7 +331,17 @@ describe('taxJourney edge cases and conservation guards', () => {
 
   it('keeps Stage 3 assessableGainTHB consistent even when a remittance has an out-of-range month string', () => {
     const r = remit('r_bad_m', 's_m', 500, '2026-13-01', 35);
-    const g = gain({ sellTradeId: 's_m', sellDate: '2026-01-10', sellRevenueUSD: 1000, buyCostBasisUSD: 980, gainUSD: 20, gainPercent: 0.02 }, [r]);
+    const g = gain(
+      {
+        sellTradeId: 's_m',
+        sellDate: '2026-01-10',
+        sellRevenueUSD: 1000,
+        buyCostBasisUSD: 980,
+        gainUSD: 20,
+        gainPercent: 0.02,
+      },
+      [r],
+    );
     const j = computeTaxYearJourney([g], 2026);
     expect(j.assessableGainUSD).toBeCloseTo(10, 6);
     expect(j.assessableGainTHB).toBeCloseTo(350, 6);

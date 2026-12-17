@@ -62,7 +62,9 @@ const editTrade: TradeTransaction = {
 };
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('en'); });
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
 });
 
 describe('TradeForm trade type toggle', () => {
@@ -75,9 +77,9 @@ describe('TradeForm trade type toggle', () => {
   });
 
   it('clears every field except the date when the type changes', () => {
-      renderForm({ remainingLots: [aaplLot] });
+    renderForm({ remainingLots: [aaplLot] });
     fillBuyFields();
-      fireEvent.change(document.querySelector('#trade-commission')!, { target: { value: '1.5' } });
+    fireEvent.change(document.querySelector('#trade-commission')!, { target: { value: '1.5' } });
 
     fireEvent.click(sellButton());
 
@@ -93,7 +95,9 @@ describe('TradeForm trade type toggle', () => {
   it('clears the slip gross amount when the type changes', () => {
     renderForm({ remainingLots: [aaplLot] });
     fillBuyFields();
-    fireEvent.change(document.querySelector('#trade-gross-amount')!, { target: { value: '1855.5' } });
+    fireEvent.change(document.querySelector('#trade-gross-amount')!, {
+      target: { value: '1855.5' },
+    });
 
     fireEvent.click(sellButton());
 
@@ -142,8 +146,12 @@ describe('TradeForm trade type toggle', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
 
-    await waitFor(() => { expect(onSubmit).toHaveBeenCalledTimes(1); });
-    expect(onValidate).toHaveBeenCalledWith(expect.objectContaining({ type: 'BUY', symbol: 'AAPL', quantity: 10 }));
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    expect(onValidate).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'BUY', symbol: 'AAPL', quantity: 10 }),
+    );
   });
 
   it('blocks a BUY trade when the validator reports a conflict', async () => {
@@ -160,66 +168,72 @@ describe('TradeForm trade type toggle', () => {
   });
 });
 
-    describe('TradeForm slip gross amount', () => {
-      const grossInput = () => document.querySelector('#trade-gross-amount') as HTMLInputElement;
+describe('TradeForm slip gross amount', () => {
+  const grossInput = () => document.querySelector('#trade-gross-amount') as HTMLInputElement;
 
-      it('stores no slip gross amount when the field is left empty', async () => {
-        const onSubmit = jest.fn();
-        renderForm({ onSubmit });
-        fillBuyFields();
+  it('stores no slip gross amount when the field is left empty', async () => {
+    const onSubmit = jest.fn();
+    renderForm({ onSubmit });
+    fillBuyFields();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
 
-        await waitFor(() => { expect(onSubmit).toHaveBeenCalledTimes(1); });
-        const saved = onSubmit.mock.calls[0][0] as TradeTransaction;
-        expect('grossAmountUSD' in saved).toBe(false);
-      });
-
-      it('keeps the slip gross amount that was entered', async () => {
-        const onSubmit = jest.fn();
-        renderForm({ onSubmit });
-        fillBuyFields();
-        fireEvent.change(grossInput(), { target: { value: '1855.50' } });
-
-        fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
-
-        await waitFor(() => { expect(onSubmit).toHaveBeenCalledTimes(1); });
-        expect((onSubmit.mock.calls[0][0] as TradeTransaction).grossAmountUSD).toBe(1855.5);
-      });
-
-      it('warns when the slip gross amount is outside the round-off tolerance', async () => {
-        const onSubmit = jest.fn();
-        renderForm({ onSubmit });
-        fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-01-30' } });
-        fireEvent.change(screen.getByLabelText('Symbol'), { target: { value: 'ALLW' } });
-        fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '173' } });
-        fireEvent.change(screen.getByLabelText('Unit Price (USD)'), { target: { value: '29.15' } });
-        fireEvent.change(grossInput(), { target: { value: '5103.50' } });
-
-        expect(document.querySelector('.warning-msg')).toHaveTextContent('5103.50');
-        expect(document.querySelector('.warning-msg')).toHaveTextContent('5042.95');
-
-        fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
-
-        await waitFor(() => { expect(onSubmit).toHaveBeenCalledTimes(1); });
-        expect((onSubmit.mock.calls[0][0] as TradeTransaction).grossAmountUSD).toBe(5103.5);
-      });
-
-      it('does not warn when the difference is within the round-off tolerance', () => {
-        renderForm();
-        fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '224' } });
-        fireEvent.change(screen.getByLabelText('Unit Price (USD)'), { target: { value: '29.67' } });
-        fireEvent.change(grossInput(), { target: { value: '6647.13' } });
-
-        expect(document.querySelector('.warning-msg')).toBeNull();
-      });
-
-      it('prefills the slip gross amount in edit mode', () => {
-        renderForm({ trade: { ...editTrade, grossAmountUSD: 500.25 } });
-
-        expect(grossInput().value).toBe('500.25');
-      });
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
     });
+    const saved = onSubmit.mock.calls[0][0] as TradeTransaction;
+    expect('grossAmountUSD' in saved).toBe(false);
+  });
+
+  it('keeps the slip gross amount that was entered', async () => {
+    const onSubmit = jest.fn();
+    renderForm({ onSubmit });
+    fillBuyFields();
+    fireEvent.change(grossInput(), { target: { value: '1855.50' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    expect((onSubmit.mock.calls[0][0] as TradeTransaction).grossAmountUSD).toBe(1855.5);
+  });
+
+  it('warns when the slip gross amount is outside the round-off tolerance', async () => {
+    const onSubmit = jest.fn();
+    renderForm({ onSubmit });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-01-30' } });
+    fireEvent.change(screen.getByLabelText('Symbol'), { target: { value: 'ALLW' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '173' } });
+    fireEvent.change(screen.getByLabelText('Unit Price (USD)'), { target: { value: '29.15' } });
+    fireEvent.change(grossInput(), { target: { value: '5103.50' } });
+
+    expect(document.querySelector('.warning-msg')).toHaveTextContent('5103.50');
+    expect(document.querySelector('.warning-msg')).toHaveTextContent('5042.95');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+    expect((onSubmit.mock.calls[0][0] as TradeTransaction).grossAmountUSD).toBe(5103.5);
+  });
+
+  it('does not warn when the difference is within the round-off tolerance', () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '224' } });
+    fireEvent.change(screen.getByLabelText('Unit Price (USD)'), { target: { value: '29.67' } });
+    fireEvent.change(grossInput(), { target: { value: '6647.13' } });
+
+    expect(document.querySelector('.warning-msg')).toBeNull();
+  });
+
+  it('prefills the slip gross amount in edit mode', () => {
+    renderForm({ trade: { ...editTrade, grossAmountUSD: 500.25 } });
+
+    expect(grossInput().value).toBe('500.25');
+  });
+});
 
 describe('TradeForm progressive disclosure, live summary & keyboard ergonomics', () => {
   it('groups secondary fee/slip/notes inputs inside a collapsible section with net fees badge', () => {
@@ -274,7 +288,9 @@ describe('TradeForm progressive disclosure, live summary & keyboard ergonomics',
     fireEvent.click(sellButton());
     expect(container.querySelector('#trade-provider')).toBeNull();
 
-    fireEvent.change(container.querySelector('#trade-symbol')!, { target: { value: 'sell|AAPL|Dime' } });
+    fireEvent.change(container.querySelector('#trade-symbol')!, {
+      target: { value: 'sell|AAPL|Dime' },
+    });
     const pill = container.querySelector('.provider-inline-pill');
     expect(pill).not.toBeNull();
     expect(pill!.textContent).toContain('Dime');
@@ -313,7 +329,9 @@ describe('TradeForm cross-layer parity (Task 6.3)', () => {
     const { container } = renderForm({ remainingLots: [aaplLot, msftLot], onSubmit });
 
     fireEvent.click(sellButton());
-    fireEvent.change(container.querySelector('#trade-symbol')!, { target: { value: 'sell|AAPL|Dime' } });
+    fireEvent.change(container.querySelector('#trade-symbol')!, {
+      target: { value: 'sell|AAPL|Dime' },
+    });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '50' } });
     fireEvent.change(screen.getByLabelText('Unit Price (USD)'), { target: { value: '200' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
@@ -323,9 +341,13 @@ describe('TradeForm cross-layer parity (Task 6.3)', () => {
     expect(container.querySelector('.error-msg')).not.toBeNull();
 
     // Switch symbol to MSFT (100 shares available) -> stale quantity error must clear and submit succeeds
-    fireEvent.change(container.querySelector('#trade-symbol')!, { target: { value: 'sell|MSFT|Dime' } });
+    fireEvent.change(container.querySelector('#trade-symbol')!, {
+      target: { value: 'sell|MSFT|Dime' },
+    });
     await act(async () => {});
-    expect(container.querySelector('#trade-quantity')?.classList.contains('input-error')).toBe(false);
+    expect(container.querySelector('#trade-quantity')?.classList.contains('input-error')).toBe(
+      false,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Trade' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -345,13 +367,17 @@ describe('TradeForm cross-layer parity (Task 6.3)', () => {
   });
 
   it('uses localized Thai error messages for schema, rebate cap, and insufficient lots (no hardcoded English)', async () => {
-    await act(async () => { await i18next.changeLanguage('th'); });
+    await act(async () => {
+      await i18next.changeLanguage('th');
+    });
     const { container } = renderForm({ remainingLots: [aaplLot] });
 
     // Empty BUY submit -> localized Thai error messages
     fireEvent.submit(container.querySelector('form')!);
     await act(async () => {});
-    const emptyMsgs = Array.from(container.querySelectorAll('.error-msg')).map(el => el.textContent ?? '').join(' ');
+    const emptyMsgs = Array.from(container.querySelectorAll('.error-msg'))
+      .map((el) => el.textContent ?? '')
+      .join(' ');
     expect(emptyMsgs.length).toBeGreaterThan(0);
     expect(emptyMsgs).not.toMatch(/Invalid date|Symbol is required|Must be positive/i);
 
@@ -362,7 +388,9 @@ describe('TradeForm cross-layer parity (Task 6.3)', () => {
     fireEvent.change(container.querySelector('#trade-rebate')!, { target: { value: '10' } });
     fireEvent.submit(container.querySelector('form')!);
     await act(async () => {});
-    const rebateMsgs = Array.from(container.querySelectorAll('.error-msg')).map(el => el.textContent ?? '').join(' ');
+    const rebateMsgs = Array.from(container.querySelectorAll('.error-msg'))
+      .map((el) => el.textContent ?? '')
+      .join(' ');
     expect(rebateMsgs).not.toMatch(/Rebate cannot exceed/i);
   });
 });

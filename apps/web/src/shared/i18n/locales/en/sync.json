@@ -1,0 +1,10 @@
+{
+  "statusSynced": "Synced",
+  "statusSyncing": "Syncing...",
+  "statusPending": "Pending sync",
+  "statusError": "Sync failed",
+  "retry": "Retry Sync",
+  "discard": "Discard Changes",
+  "conflictTitle": "Sync Conflict",
+  "errorDialogTitle": "Synchronization Error"
+}

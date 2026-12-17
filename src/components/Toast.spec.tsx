@@ -30,10 +30,14 @@ describe('Toast roles, dismissal & pause-on-hover/focus timer', () => {
     const onDismiss = jest.fn();
     render(<Toast notice={{ message: 'Auto close', variant: 'info' }} onDismiss={onDismiss} />);
 
-    act(() => { jest.advanceTimersByTime(4999); });
+    act(() => {
+      jest.advanceTimersByTime(4999);
+    });
     expect(onDismiss).not.toHaveBeenCalled();
 
-    act(() => { jest.advanceTimersByTime(1); });
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
@@ -42,17 +46,25 @@ describe('Toast roles, dismissal & pause-on-hover/focus timer', () => {
     render(<Toast notice={{ message: 'Hover pause', variant: 'warning' }} onDismiss={onDismiss} />);
     const banner = screen.getByRole('alert');
 
-    act(() => { jest.advanceTimersByTime(2000); });
+    act(() => {
+      jest.advanceTimersByTime(2000);
+    });
     fireEvent.mouseEnter(banner);
 
-    act(() => { jest.advanceTimersByTime(6000); });
+    act(() => {
+      jest.advanceTimersByTime(6000);
+    });
     expect(onDismiss).not.toHaveBeenCalled();
 
     fireEvent.mouseLeave(banner);
-    act(() => { jest.advanceTimersByTime(2999); });
+    act(() => {
+      jest.advanceTimersByTime(2999);
+    });
     expect(onDismiss).not.toHaveBeenCalled();
 
-    act(() => { jest.advanceTimersByTime(1); });
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
@@ -62,14 +74,20 @@ describe('Toast roles, dismissal & pause-on-hover/focus timer', () => {
     const banner = screen.getByRole('alert');
     const closeBtn = screen.getByRole('button');
 
-    act(() => { jest.advanceTimersByTime(1000); });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
     fireEvent.focus(closeBtn);
 
-    act(() => { jest.advanceTimersByTime(6000); });
+    act(() => {
+      jest.advanceTimersByTime(6000);
+    });
     expect(onDismiss).not.toHaveBeenCalled();
 
     fireEvent.blur(banner);
-    act(() => { jest.advanceTimersByTime(4000); });
+    act(() => {
+      jest.advanceTimersByTime(4000);
+    });
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

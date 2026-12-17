@@ -28,16 +28,12 @@ describe('ConfirmDialog', () => {
   it('renders via BaseDialog as role="alertdialog" without inline fixed width and calls onCancel on Escape', () => {
     const onCancel = jest.fn();
     const { container } = render(
-      <ConfirmDialog
-        message="Delete item?"
-        onConfirm={jest.fn()}
-        onCancel={onCancel}
-      />,
+      <ConfirmDialog message="Delete item?" onConfirm={jest.fn()} onCancel={onCancel} />,
     );
 
     const dialog = screen.getByRole('alertdialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    const surface = container.querySelector('.trade-form-modal') as HTMLElement;
+    const surface = container.querySelector('.dialog-surface') as HTMLElement;
     expect(surface).not.toBeNull();
     expect(surface.style.width).toBe('');
 

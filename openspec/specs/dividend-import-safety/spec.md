@@ -1,6 +1,7 @@
 # dividend-import-safety Specification
 
 ## Purpose
+
 What replacing the dividend list may do to the remittance history stored inside each dividend record, so an import can never silently erase money the user already recorded as returned to Thailand.
 
 ## Requirements

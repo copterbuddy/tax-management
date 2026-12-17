@@ -1,10 +1,7 @@
 import '@testing-library/jest-dom';
 import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import i18next from '../i18n/index';
-import {
-  ChangePasswordDialog,
-  type ChangePasswordDialogProps,
-} from './ChangePasswordDialog';
+import { ChangePasswordDialog, type ChangePasswordDialogProps } from './ChangePasswordDialog';
 
 function renderDialog(overrides: Partial<ChangePasswordDialogProps> = {}) {
   const props: ChangePasswordDialogProps = {
@@ -82,7 +79,7 @@ describe('ChangePasswordDialog', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(container.querySelector('.trade-form-overlay')!);
+    fireEvent.click(container.querySelector('.dialog-overlay')!);
     expect(onCancel).toHaveBeenCalledTimes(3);
 
     // While loading, Escape and overlay clicks are ignored and submit is disabled
@@ -102,8 +99,7 @@ describe('ChangePasswordDialog', () => {
     expect(container.querySelector('button[type="submit"]')).toBeDisabled();
 
     fireEvent.keyDown(window, { key: 'Escape' });
-    fireEvent.click(container.querySelector('.trade-form-overlay')!);
+    fireEvent.click(container.querySelector('.dialog-overlay')!);
     expect(onCancel).not.toHaveBeenCalled();
   });
 });
-

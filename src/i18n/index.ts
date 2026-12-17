@@ -27,8 +27,20 @@ export const FALLBACK_LANG: SupportedLang = 'th';
 // ─── Resources ─────────────────────────────────────────────────────────────
 
 const resources = {
-  th: { common: thCommon, trade: thTrade, remittance: thRemittance, dividend: thDividend, auth: thAuth },
-  en: { common: enCommon, trade: enTrade, remittance: enRemittance, dividend: enDividend, auth: enAuth },
+  th: {
+    common: thCommon,
+    trade: thTrade,
+    remittance: thRemittance,
+    dividend: thDividend,
+    auth: thAuth,
+  },
+  en: {
+    common: enCommon,
+    trade: enTrade,
+    remittance: enRemittance,
+    dividend: enDividend,
+    auth: enAuth,
+  },
 } as const;
 
 // ─── Language Detection ────────────────────────────────────────────────────
@@ -56,7 +68,7 @@ i18next.use(initReactI18next).init({
   interpolation: {
     escapeValue: false, // React already escapes
   },
-  returnNull: false,    // Return key name instead of null on missing key
+  returnNull: false, // Return key name instead of null on missing key
 });
 
 if (typeof document !== 'undefined') {
@@ -81,7 +93,8 @@ export function persistLanguage(lang: SupportedLang): void {
 
 export function formatApiError(
   error: { code?: string; message?: string } | null | undefined,
-  t: (key: string) => string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  t: (key: any) => string,
 ): string {
   switch (error?.code) {
     case 'UNAUTHORIZED':

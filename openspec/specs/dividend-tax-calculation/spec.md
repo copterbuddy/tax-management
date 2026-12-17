@@ -1,6 +1,7 @@
 # dividend-tax-calculation Specification
 
 ## Purpose
+
 Defines how foreign dividend income is converted into the taxable Thai-baht figure and the
 withholding-tax credit a taxpayer may claim, so the numbers a user copies into their annual
 tax return are correct and demonstrably so.
@@ -44,7 +45,7 @@ The system SHALL convert a remittance's dividend income at the exchange rate in 
 
 ### Requirement: Withholding-tax credit is proportional to the fraction remitted
 
-The system SHALL compute the foreign withholding-tax credit for a remittance as the withheld USD amount multiplied by the clamped ratio `min(1, remittedUSD / netUSD)`, multiplied by the exchange rate in effect on the remittance date, and SHALL cap cumulative attributed WHT USD across a dividend's remittances at `whtAmountUSD`. A remittance that covers the entire net amount (including within half-cent rounding tolerance) SHALL yield at most the full withheld amount converted at the remittance-date rate, and non-finite inputs or mismatched `dividendId` values SHALL be rejected.
+The system SHALL sort `record.remittances` deterministically by `(remitDate, id)` before applying cumulative WHT credit capping, compute WHT credit via `min(1, remittedUSD / netUSD) * whtAmountUSD * remitFxRate` capped cumulatively at `whtAmountUSD`, validate `whtAmountUSD` and `netAmountUSD` consistency within tolerance, and reject invalid inputs or mismatched `dividendId` values using structured error codes inside `@tax/domain`.
 
 #### Scenario: Partial remittance takes a proportional slice
 
@@ -77,6 +78,16 @@ The system SHALL compute the foreign withholding-tax credit for a remittance as 
 
 - **WHEN** `applyDividendRemittance` is called with a remittance whose `dividendId` differs from `record.id`
 - **THEN** it throws a validation error rather than mutating the dividend
+
+#### Scenario: Out-of-order dividend remittances produce deterministic capped WHT credit
+
+- **WHEN** a dividend has multiple remittances passed in reverse chronological order approaching the `whtAmountUSD` ceiling
+- **THEN** `dividendEngine` sorts remittances by `(remitDate, id)` before applying cumulative WHT caps so client and GAS backend produce identical per-remittance credits
+
+#### Scenario: Dividend arithmetic inconsistency returns structured error code
+
+- **WHEN** a dividend record has `whtAmountUSD` or `netAmountUSD` inconsistent with `grossAmountUSD * whtRate / 100` / `grossAmountUSD - whtAmountUSD`, or fails cumulative remittance validation
+- **THEN** `@tax/domain` rejects it with a structured error code (zero hardcoded Thai prose inside the pure engine)
 
 ### Requirement: A remittance may not exceed the unremitted balance
 

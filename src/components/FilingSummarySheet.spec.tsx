@@ -14,12 +14,23 @@ const figures: FilingFigures = {
 };
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('th'); });
+  await act(async () => {
+    await i18next.changeLanguage('th');
+  });
 });
 
 describe('FilingSummarySheet', () => {
   it('reports the year and the figures a return asks for', () => {
-    render(<FilingSummarySheet figures={figures} issues={[]} onExport={() => {}} onClose={() => {}} onLock={() => {}} onUnlock={() => {}} />);
+    render(
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onExport={() => {}}
+        onClose={() => {}}
+        onLock={() => {}}
+        onUnlock={() => {}}
+      />,
+    );
 
     expect(screen.getByRole('heading', { name: /2569|2026/ })).toBeInTheDocument();
     expect(screen.getByText('฿15.94')).toBeInTheDocument();
@@ -29,7 +40,16 @@ describe('FilingSummarySheet', () => {
   });
 
   it('says the year is ready when nothing blocks it', () => {
-    render(<FilingSummarySheet figures={figures} issues={[]} onExport={() => {}} onClose={() => {}} onLock={() => {}} onUnlock={() => {}} />);
+    render(
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onExport={() => {}}
+        onClose={() => {}}
+        onLock={() => {}}
+        onUnlock={() => {}}
+      />,
+    );
     expect(screen.getByText(/พร้อมยื่น/)).toBeInTheDocument();
   });
 
@@ -50,7 +70,9 @@ describe('FilingSummarySheet', () => {
   });
 
   it('translates the issues into English', async () => {
-    await act(async () => { await i18next.changeLanguage('en'); });
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
     render(
       <FilingSummarySheet
         figures={figures}
@@ -67,7 +89,14 @@ describe('FilingSummarySheet', () => {
 
   it('separates withholding tax credit below total assessable income', () => {
     const { container } = render(
-      <FilingSummarySheet figures={figures} issues={[]} onExport={() => {}} onClose={() => {}} onLock={() => {}} onUnlock={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onExport={() => {}}
+        onClose={() => {}}
+        onLock={() => {}}
+        onUnlock={() => {}}
+      />,
     );
 
     const assessableSection = container.querySelector('.filing-figures')!;
@@ -82,8 +111,14 @@ describe('FilingSummarySheet', () => {
     const onExport = jest.fn();
     const onClose = jest.fn();
     const { container } = render(
-      <FilingSummarySheet figures={figures} issues={[]} onExport={onExport} onClose={onClose}
-        onLock={() => {}} onUnlock={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onExport={onExport}
+        onClose={onClose}
+        onLock={() => {}}
+        onUnlock={() => {}}
+      />,
     );
 
     const footerButtons = container.querySelectorAll('.form-actions button');
@@ -104,16 +139,29 @@ describe('FilingSummarySheet — year lock', () => {
 
   it('offers to lock when the year is not locked', () => {
     render(
-      <FilingSummarySheet figures={figures} issues={[]} onLock={() => {}} onUnlock={() => {}}
-        onExport={() => {}} onClose={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onLock={() => {}}
+        onUnlock={() => {}}
+        onExport={() => {}}
+        onClose={() => {}}
+      />,
     );
     expect(screen.getByRole('button', { name: /ล็อกปีนี้/ })).toBeInTheDocument();
   });
 
   it('reports the lock date and that the figures still match', () => {
     render(
-      <FilingSummarySheet figures={figures} issues={[]} locked={locked} onLock={() => {}} onUnlock={() => {}}
-        onExport={() => {}} onClose={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        locked={locked}
+        onLock={() => {}}
+        onUnlock={() => {}}
+        onExport={() => {}}
+        onClose={() => {}}
+      />,
     );
     expect(screen.getByText(/2027-03-01/)).toBeInTheDocument();
     expect(screen.getByText(/ยังตรงกับที่ยื่นไว้/)).toBeInTheDocument();
@@ -122,8 +170,15 @@ describe('FilingSummarySheet — year lock', () => {
   it('names the field that moved since filing', () => {
     const moved = { ...figures, capitalGainTHB: 11000, totalAssessableTHB: 11015.94 };
     render(
-      <FilingSummarySheet figures={moved} issues={[]} locked={locked} onLock={() => {}} onUnlock={() => {}}
-        onExport={() => {}} onClose={() => {}} />,
+      <FilingSummarySheet
+        figures={moved}
+        issues={[]}
+        locked={locked}
+        onLock={() => {}}
+        onUnlock={() => {}}
+        onExport={() => {}}
+        onClose={() => {}}
+      />,
     );
     expect(document.querySelector('.filing-lock-warn')?.textContent).toMatch(/กำไรจากเงินลงทุน/);
     expect(screen.queryByText(/ยังตรงกับที่ยื่นไว้/)).toBeNull();
@@ -132,8 +187,15 @@ describe('FilingSummarySheet — year lock', () => {
   it('unlocks through the button', () => {
     const onUnlock = jest.fn();
     render(
-      <FilingSummarySheet figures={figures} issues={[]} locked={locked} onLock={() => {}} onUnlock={onUnlock}
-        onExport={() => {}} onClose={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        locked={locked}
+        onLock={() => {}}
+        onUnlock={onUnlock}
+        onExport={() => {}}
+        onClose={() => {}}
+      />,
     );
     fireEvent.click(screen.getByRole('button', { name: /ปลดล็อก/ }));
     expect(onUnlock).toHaveBeenCalledTimes(1);
@@ -142,12 +204,18 @@ describe('FilingSummarySheet — year lock', () => {
   it('dismisses on Escape key and backdrop click', () => {
     const onClose = jest.fn();
     const { container } = render(
-      <FilingSummarySheet figures={figures} issues={[]} onLock={() => {}} onUnlock={() => {}}
-        onExport={() => {}} onClose={onClose} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onLock={() => {}}
+        onUnlock={() => {}}
+        onExport={() => {}}
+        onClose={onClose}
+      />,
     );
-    expect(container.querySelector('.trade-form-modal .trade-form')).not.toBeNull();
+    expect(container.querySelector('.dialog-surface .trade-form')).not.toBeNull();
     fireEvent.keyDown(window, { key: 'Escape' });
-    fireEvent.click(container.querySelector('.trade-form-overlay')!);
+    fireEvent.click(container.querySelector('.dialog-overlay')!);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
@@ -156,8 +224,14 @@ describe('FilingSummarySheet — year lock', () => {
     Object.assign(navigator, { clipboard: { writeText } });
 
     render(
-      <FilingSummarySheet figures={figures} issues={[]} onLock={() => {}} onUnlock={() => {}}
-        onExport={() => {}} onClose={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onLock={() => {}}
+        onUnlock={() => {}}
+        onExport={() => {}}
+        onClose={() => {}}
+      />,
     );
 
     const copyBtn = screen.getByRole('button', { name: /คัดลอกตัวเลข/ });
@@ -173,8 +247,14 @@ describe('FilingSummarySheet — year lock', () => {
     Object.assign(navigator, { clipboard: { writeText } });
 
     render(
-      <FilingSummarySheet figures={figures} issues={[]} onLock={() => {}} onUnlock={() => {}}
-        onExport={() => {}} onClose={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        onLock={() => {}}
+        onUnlock={() => {}}
+        onExport={() => {}}
+        onClose={() => {}}
+      />,
     );
 
     fireEvent.click(screen.getByRole('button', { name: /คัดลอกตัวเลข/ }));
@@ -191,8 +271,15 @@ describe('FilingSummarySheet — year lock', () => {
       figures: { ...figures, capitalGainTHB: Number.NaN },
     };
     render(
-      <FilingSummarySheet figures={figures} issues={[]} locked={corruptLocked} onLock={() => {}} onUnlock={() => {}}
-        onExport={() => {}} onClose={() => {}} />,
+      <FilingSummarySheet
+        figures={figures}
+        issues={[]}
+        locked={corruptLocked}
+        onLock={() => {}}
+        onUnlock={() => {}}
+        onExport={() => {}}
+        onClose={() => {}}
+      />,
     );
 
     expect(document.querySelector('.filing-lock-warn')?.textContent).toMatch(/กำไรจากเงินลงทุน/);

@@ -21,7 +21,9 @@ const row: OutstandingProceedsRow = {
 function renderDialog(overrides: Partial<OutstandingProceedsRow> = {}) {
   const onSubmit = jest.fn();
   const onCancel = jest.fn();
-  render(<MarkReinvestedDialog row={{ ...row, ...overrides }} onSubmit={onSubmit} onCancel={onCancel} />);
+  render(
+    <MarkReinvestedDialog row={{ ...row, ...overrides }} onSubmit={onSubmit} onCancel={onCancel} />,
+  );
   return { onSubmit, onCancel };
 }
 
@@ -31,7 +33,9 @@ function submit(amount: string) {
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('en'); });
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
 });
 
 // ─── Prefill and submission ─────────────────────────────────────────────────
@@ -71,13 +75,15 @@ describe('MarkReinvestedDialog', () => {
     submit('200');
 
     const error = await screen.findByText(/Amount cannot exceed/i);
-        expect(error.textContent).toContain('146.43');
+    expect(error.textContent).toContain('146.43');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('accepts its own prefilled amount when the balance carries float noise', async () => {
     const { onSubmit } = renderDialog({ availableBalanceUSD: 0.30000000000000004 });
-    expect(Number((screen.getByLabelText(/Reinvested amount/i) as HTMLInputElement).value)).toBe(0.3);
+    expect(Number((screen.getByLabelText(/Reinvested amount/i) as HTMLInputElement).value)).toBe(
+      0.3,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /record reinvested amount/i }));
 
@@ -134,7 +140,9 @@ describe('MarkReinvestedDialog', () => {
       availableBalanceUSD: 600,
     });
     fireEvent.click(screen.getByRole('button', { name: /record reinvested amount/i }));
-    await waitFor(() => expect(submitFull).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 1000 }));
+    await waitFor(() =>
+      expect(submitFull).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 1000 }),
+    );
   });
 
   it('accumulates custom partial reinvestment amount (400 + 300 = 700)', async () => {
@@ -145,7 +153,9 @@ describe('MarkReinvestedDialog', () => {
       availableBalanceUSD: 600,
     });
     submit('300');
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 700 }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 700 }),
+    );
   });
 
   it('still emits 0 when clearing even when prior reinvestedUSD > 0', async () => {
@@ -156,6 +166,8 @@ describe('MarkReinvestedDialog', () => {
       availableBalanceUSD: 600,
     });
     submit('0');
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 0 }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({ sellTradeId: 'sell_allw', amountUSD: 0 }),
+    );
   });
 });

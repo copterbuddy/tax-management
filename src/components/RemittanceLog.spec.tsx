@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { act } from 'react';
 import i18next from '../i18n/index';
 import { RemittanceLog } from './RemittanceLog';
@@ -23,7 +23,14 @@ const gain: RealizedGainResult = {
   taxableGainTHB: 960,
   remittances: [
     { id: 'r1', sellTradeId: 'sell_allw', amountUSD: 75, remitDate: '2026-03-09', fxRateTHB: 32 },
-    { id: 'r2', sellTradeId: 'sell_allw', amountUSD: 180, remitDate: '2026-04-09', fxRateTHB: 32, unapplied: true },
+    {
+      id: 'r2',
+      sellTradeId: 'sell_allw',
+      amountUSD: 180,
+      remitDate: '2026-04-09',
+      fxRateTHB: 32,
+      unapplied: true,
+    },
   ],
 };
 
@@ -44,13 +51,15 @@ function renderLog(
       onDeleteRemittance={onDeleteRemittance}
       onSetDocRef={onSetDocRef}
       pendingEntityKeys={pendingEntityKeys}
-    />
+    />,
   );
   return { onEditRemittance, onDeleteRemittance, onSetDocRef, ...view };
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('en'); });
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
 });
 
 // ─── Flagged records ────────────────────────────────────────────────────────
@@ -70,7 +79,9 @@ describe('RemittanceLog — unapplied remittances', () => {
     const table = container.querySelector('.remit-log-table') as HTMLElement;
 
     // Applied: 75 USD -> 2400 THB; taxable 75 x 0.4 x 32 = 960 THB.
-    const footer = within(table).getByText(/^Total/).closest('tr') as HTMLTableRowElement;
+    const footer = within(table)
+      .getByText(/^Total/)
+      .closest('tr') as HTMLTableRowElement;
     expect(footer).toHaveTextContent('$75.00');
     expect(footer).toHaveTextContent('฿2,400.00');
     expect(footer).toHaveTextContent('฿960.00');
@@ -97,15 +108,21 @@ describe('RemittanceLog — unapplied remittances', () => {
     });
 
     fireEvent.click(deleteButtons[0]);
-    expect(onDeleteRemittance).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2', amountUSD: 180 }));
+    expect(onDeleteRemittance).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'r2', amountUSD: 180 }),
+    );
   });
 
   it('counts every record again once the flag is gone', () => {
-    const { container } = renderLog({ remittances: gain.remittances.map(r => ({ ...r, unapplied: undefined })) });
+    const { container } = renderLog({
+      remittances: gain.remittances.map((r) => ({ ...r, unapplied: undefined })),
+    });
     const table = container.querySelector('.remit-log-table') as HTMLElement;
 
     expect(within(table).queryByText('Not counted')).not.toBeInTheDocument();
-    const footer = within(table).getByText(/^Total/).closest('tr') as HTMLTableRowElement;
+    const footer = within(table)
+      .getByText(/^Total/)
+      .closest('tr') as HTMLTableRowElement;
     expect(footer).toHaveTextContent('$255.00');
   });
 });
@@ -113,27 +130,38 @@ describe('RemittanceLog — unapplied remittances', () => {
 // ─── Evidence link ──────────────────────────────────────────────────────────
 
 describe('RemittanceLog — evidence link', () => {
-  it('opens the dialog from the paperclip and saves the link', () => {
+  it('opens the dialog from the paperclip and saves the link', async () => {
     const { onSetDocRef, onEditRemittance, container } = renderLog();
     const table = container.querySelector('.remit-log-table') as HTMLElement;
 
     const paperclips = table.querySelectorAll('.doc-link');
     expect(paperclips.length).toBe(2);
-    const row = [...table.querySelectorAll('tbody tr')].find(tr => tr.textContent?.includes('2026-03-09'))!;
+    const row = [...table.querySelectorAll('tbody tr')].find((tr) =>
+      tr.textContent?.includes('2026-03-09'),
+    )!;
     fireEvent.click(row.querySelector('.doc-link') as HTMLElement);
 
     const input = document.querySelector('#doc-ref-url') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'https://example.com/slip.pdf' } });
     fireEvent.click(document.querySelector('.doc-dialog .btn-primary') as HTMLElement);
 
-    expect(onSetDocRef).toHaveBeenCalledWith('sell_allw', 'r1', 'https://example.com/slip.pdf');
+    await waitFor(() =>
+      expect(onSetDocRef).toHaveBeenCalledWith('sell_allw', 'r1', 'https://example.com/slip.pdf'),
+    );
     expect(onEditRemittance).not.toHaveBeenCalled();
   });
 
   it('marks rows that already carry a document', () => {
     const { container } = renderLog({
       remittances: [
-        { id: 'r1', sellTradeId: 'sell_allw', amountUSD: 75, remitDate: '2026-03-09', fxRateTHB: 32, docRef: 'https://example.com/a.pdf' },
+        {
+          id: 'r1',
+          sellTradeId: 'sell_allw',
+          amountUSD: 75,
+          remitDate: '2026-03-09',
+          fxRateTHB: 32,
+          docRef: 'https://example.com/a.pdf',
+        },
       ],
     });
     const table = container.querySelector('.remit-log-table') as HTMLElement;
@@ -150,7 +178,14 @@ describe('RemittanceLog — mobile cards, sorting & toolbar filters', () => {
     symbol: 'MSFT',
     provider: 'Liberator',
     remittances: [
-      { id: 'r3', sellTradeId: 'sell_msft', amountUSD: 200, remitDate: '2026-05-01', fxRateTHB: 35, notes: 'wire transfer' },
+      {
+        id: 'r3',
+        sellTradeId: 'sell_msft',
+        amountUSD: 200,
+        remitDate: '2026-05-01',
+        fxRateTHB: 35,
+        notes: 'wire transfer',
+      },
     ],
   };
 
@@ -175,14 +210,18 @@ describe('RemittanceLog — mobile cards, sorting & toolbar filters', () => {
   it('disables doc, edit, and delete buttons with syncing pill on both table rows and mobile cards when pending', () => {
     const { container } = renderLog({}, 2026, ['remit:r1']);
     const table = container.querySelector('.remit-log-table') as HTMLElement;
-    const appliedRow = [...table.querySelectorAll('tbody tr')].find(tr => tr.textContent?.includes('2026-03-09')) as HTMLElement;
+    const appliedRow = [...table.querySelectorAll('tbody tr')].find((tr) =>
+      tr.textContent?.includes('2026-03-09'),
+    ) as HTMLElement;
     expect(appliedRow.querySelector('.row-sync-pill')).not.toBeNull();
     expect(appliedRow.querySelector('.doc-link')).toBeDisabled();
     expect(appliedRow.querySelector('.btn-edit')).toBeDisabled();
     expect(appliedRow.querySelector('.btn-delete')).toBeDisabled();
 
     const mobileCards = container.querySelectorAll('.trade-cards .trade-card');
-    const appliedCard = [...mobileCards].find(c => c.textContent?.includes('2026-03-09')) as HTMLElement;
+    const appliedCard = [...mobileCards].find((c) =>
+      c.textContent?.includes('2026-03-09'),
+    ) as HTMLElement;
     expect(appliedCard).toBeDefined();
     expect(appliedCard.querySelector('.row-sync-pill')).not.toBeNull();
     expect(appliedCard.querySelector('.doc-link')).toBeDisabled();
@@ -301,7 +340,9 @@ function renderGains(gains: RealizedGainResult[], selectedYear = 2026) {
 
 const profitGain: RealizedGainResult = {
   ...gain,
-  remittances: [{ id: 'p1', sellTradeId: 'sell_allw', amountUSD: 100, remitDate: '2026-03-09', fxRateTHB: 30 }],
+  remittances: [
+    { id: 'p1', sellTradeId: 'sell_allw', amountUSD: 100, remitDate: '2026-03-09', fxRateTHB: 30 },
+  ],
   totalRemittedUSD: 100,
   remainingProceedsUSD: 0,
 };
@@ -313,7 +354,9 @@ const lossGain: RealizedGainResult = {
   buyCostBasisUSD: 120,
   gainUSD: -20,
   gainPercent: -0.2,
-  remittances: [{ id: 'l1', sellTradeId: 'sell_loss', amountUSD: 50, remitDate: '2026-03-10', fxRateTHB: 30 }],
+  remittances: [
+    { id: 'l1', sellTradeId: 'sell_loss', amountUSD: 50, remitDate: '2026-03-10', fxRateTHB: 30 },
+  ],
   totalRemittedUSD: 50,
   remainingProceedsUSD: 50,
 };
@@ -329,8 +372,12 @@ describe('RemittanceLog — §40(4)(g) loss clamp', () => {
   it('does not let a loss reduce the footer and mobile assessable totals', () => {
     const { container } = renderGains([profitGain, lossGain]);
     // profit: 100 * 0.4 * 30 = 1200; loss clamps to 0 → 1,200.00
-    expect(container.querySelector('.remit-log-table tfoot .gain-cell')!.textContent).toBe('฿1,200.00');
-    expect(container.querySelector('.remit-cards-summary-metrics .gain-positive')!.textContent).toBe('฿1,200.00');
+    expect(container.querySelector('.remit-log-table tfoot .gain-cell')!.textContent).toBe(
+      '฿1,200.00',
+    );
+    expect(
+      container.querySelector('.remit-cards-summary-metrics .gain-positive')!.textContent,
+    ).toBe('฿1,200.00');
   });
 });
 
@@ -346,7 +393,15 @@ describe('RemittanceLog — TaxSplitBar, sold-year chip and FIFO trace', () => {
       ...profitGain,
       sellTradeId: 'sell_old',
       sellDate: '2025-12-20',
-      remittances: [{ id: 'c1', sellTradeId: 'sell_old', amountUSD: 10, remitDate: '2026-01-05', fxRateTHB: 30 }],
+      remittances: [
+        {
+          id: 'c1',
+          sellTradeId: 'sell_old',
+          amountUSD: 10,
+          remitDate: '2026-01-05',
+          fxRateTHB: 30,
+        },
+      ],
     };
     const { container } = renderGains([profitGain, cross]);
     const chips = container.querySelectorAll('.remit-log-table tbody .sold-year-chip');
@@ -356,12 +411,16 @@ describe('RemittanceLog — TaxSplitBar, sold-year chip and FIFO trace', () => {
 
   it('toggles the 4-step FIFO-to-THB trace from the desktop row button', () => {
     const { container } = renderGains([profitGain]);
-    const btn = container.querySelector('.remit-log-table .remit-trace-toggle') as HTMLButtonElement;
+    const btn = container.querySelector(
+      '.remit-log-table .remit-trace-toggle',
+    ) as HTMLButtonElement;
     expect(btn.getAttribute('aria-expanded')).toBe('false');
     expect(container.querySelector('.remit-log-table .remit-trace-pane')).toBeNull();
     fireEvent.click(btn);
     expect(btn.getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelectorAll('.remit-log-table .remit-trace-pane .remit-trace-step')).toHaveLength(4);
+    expect(
+      container.querySelectorAll('.remit-log-table .remit-trace-pane .remit-trace-step'),
+    ).toHaveLength(4);
     fireEvent.click(btn);
     expect(container.querySelector('.remit-log-table .remit-trace-pane')).toBeNull();
   });
@@ -371,7 +430,9 @@ describe('RemittanceLog — TaxSplitBar, sold-year chip and FIFO trace', () => {
     const btn = container.querySelector('.trade-cards .remit-trace-toggle') as HTMLButtonElement;
     fireEvent.click(btn);
     expect(btn.getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelectorAll('.trade-cards .remit-trace-pane .remit-trace-step')).toHaveLength(4);
+    expect(
+      container.querySelectorAll('.trade-cards .remit-trace-pane .remit-trace-step'),
+    ).toHaveLength(4);
   });
 });
 
@@ -382,8 +443,22 @@ describe('RemittanceLog — MonthlyRemittanceChart & month filter', () => {
     ...gain,
     sellTradeId: 'sell_two',
     remittances: [
-      { id: 'm3', sellTradeId: 'sell_two', amountUSD: 100, remitDate: '2026-03-09', fxRateTHB: 30, notes: 'March wire' },
-      { id: 'm5', sellTradeId: 'sell_two', amountUSD: 50, remitDate: '2026-05-15', fxRateTHB: 30, notes: 'May wire' },
+      {
+        id: 'm3',
+        sellTradeId: 'sell_two',
+        amountUSD: 100,
+        remitDate: '2026-03-09',
+        fxRateTHB: 30,
+        notes: 'March wire',
+      },
+      {
+        id: 'm5',
+        sellTradeId: 'sell_two',
+        amountUSD: 50,
+        remitDate: '2026-05-15',
+        fxRateTHB: 30,
+        notes: 'May wire',
+      },
     ],
     totalRemittedUSD: 150,
     remainingProceedsUSD: 0,
@@ -396,8 +471,20 @@ describe('RemittanceLog — MonthlyRemittanceChart & month filter', () => {
       sellTradeId: 'sell_2025',
       sellDate: '2025-01-10',
       remittances: [
-        { id: 'y25a', sellTradeId: 'sell_2025', amountUSD: 40, remitDate: '2025-03-01', fxRateTHB: 32 },
-        { id: 'y25b', sellTradeId: 'sell_2025', amountUSD: 60, remitDate: '2025-07-01', fxRateTHB: 32 },
+        {
+          id: 'y25a',
+          sellTradeId: 'sell_2025',
+          amountUSD: 40,
+          remitDate: '2025-03-01',
+          fxRateTHB: 32,
+        },
+        {
+          id: 'y25b',
+          sellTradeId: 'sell_2025',
+          amountUSD: 60,
+          remitDate: '2025-07-01',
+          fxRateTHB: 32,
+        },
       ],
     },
   ];
@@ -419,12 +506,16 @@ describe('RemittanceLog — MonthlyRemittanceChart & month filter', () => {
       />,
     );
 
-    const chartDetails = container.querySelector('details.monthly-remit-chart') as HTMLDetailsElement;
+    const chartDetails = container.querySelector(
+      'details.monthly-remit-chart',
+    ) as HTMLDetailsElement;
     expect(chartDetails).not.toBeNull();
     expect(chartDetails.hasAttribute('open')).toBe(false);
 
     fireEvent.click(chartDetails.querySelector('summary')!);
-    fireEvent.click(chartDetails.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement);
+    fireEvent.click(
+      chartDetails.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement,
+    );
 
     // Filtered to March only ($100.00 remitted, ฿1,200.00 assessable)
     expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(1);
@@ -438,7 +529,9 @@ describe('RemittanceLog — MonthlyRemittanceChart & month filter', () => {
     expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(2);
 
     // Re-filter then switch selectedYear -> month filter resets
-    fireEvent.click(chartDetails.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement);
+    fireEvent.click(
+      chartDetails.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement,
+    );
     expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(1);
 
     rerender(
@@ -459,7 +552,13 @@ describe('RemittanceLog number formatting (Task 8.1)', () => {
   it('renders 4-decimal FX rates (32.0355) without 2-decimal truncation in desktop table and mobile cards', () => {
     const { container } = renderLog({
       remittances: [
-        { id: 'r_fx4', sellTradeId: 'sell_allw', amountUSD: 75, remitDate: '2026-03-09', fxRateTHB: 32.0355 },
+        {
+          id: 'r_fx4',
+          sellTradeId: 'sell_allw',
+          amountUSD: 75,
+          remitDate: '2026-03-09',
+          fxRateTHB: 32.0355,
+        },
       ],
     });
     expect(container.querySelector('.remit-log-table tbody')!.textContent).toContain('@ 32.0355');

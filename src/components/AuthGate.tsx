@@ -60,9 +60,7 @@ export function AuthGate({ children, forceGasRuntime }: AuthGateProps) {
 
     resetScroll();
     const frame =
-      typeof requestAnimationFrame === 'function'
-        ? requestAnimationFrame(resetScroll)
-        : null;
+      typeof requestAnimationFrame === 'function' ? requestAnimationFrame(resetScroll) : null;
 
     return () => {
       if (frame !== null && typeof cancelAnimationFrame === 'function') {

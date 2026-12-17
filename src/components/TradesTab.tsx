@@ -6,6 +6,7 @@
 // Presentational: all data and handlers arrive as props from Dashboard.
 
 import { useCallback } from 'react';
+import { formatAmount } from '../utils/format';
 import { useTranslation } from 'react-i18next';
 import type {
   TradeTransaction,
@@ -14,13 +15,19 @@ import type {
   OutstandingProceedsRow,
   LedgerError,
 } from '../types/trade';
-import { formatGainIndicator } from '../engine/fifoEngine';
-import { formatUsd } from '../utils/format';
+import { formatGainIndicator, formatUsd } from '../utils/format';
 import { computeTaxYearJourney, type TaxYearJourneySummary } from '../engine/taxJourney';
 import { KpiCard } from './KpiCard';
 import { ProceedsJourneyCard } from './ProceedsJourneyCard';
 import { TradeTable } from './TradeTable';
-import { IconBuilding, IconChevronDown, IconGlobe, IconLandmark, IconTrendingUp, IconWallet } from './Icons';
+import {
+  IconBuilding,
+  IconChevronDown,
+  IconGlobe,
+  IconLandmark,
+  IconTrendingUp,
+  IconWallet,
+} from './Icons';
 
 /** Each refusal code owns exactly one message key — no branching in the JSX. */
 const LEDGER_ERROR_KEYS = {
@@ -42,6 +49,7 @@ interface TradesTabProps {
   pendingEntityKeys?: string[];
   /** Precomputed by Dashboard; falls back to `computeTaxYearJourney` when omitted. */
   journey?: TaxYearJourneySummary;
+  blockedBuyIds?: ReadonlySet<string>;
 }
 
 export function TradesTab({
@@ -58,13 +66,11 @@ export function TradesTab({
   onDismissLedgerError,
   pendingEntityKeys = [],
   journey,
+  blockedBuyIds,
 }: TradesTabProps) {
   const { t } = useTranslation();
 
-  // Number formatter respecting locale
-  const fmtUSD = useCallback((n: number) =>
-    n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-  []);
+  const fmtUSD = useCallback((n: number) => formatAmount(n), []);
 
   const remitCount = summary?.totalRemittanceCount ?? 0;
   const outstandingRows = summary?.outstandingRows ?? [];
@@ -78,9 +84,11 @@ export function TradesTab({
           title={t('common:kpiEstTax')}
           value={summary ? formatGainIndicator(summary.taxableGainTHB) : '฿0.00'}
           subValue={summary ? `≈ $${fmtUSD(summary.taxableGainUSD)} USD` : undefined}
-          subValue2={remitCount > 0
-            ? `${t('common:kpiRemitFrom')} ${remitCount} ${remitCount === 1 ? t('common:kpiRemitCountSingular') : t('common:kpiRemitCountPlural')}`
-            : undefined}
+          subValue2={
+            remitCount > 0
+              ? `${t('common:kpiRemitFrom')} ${remitCount} ${remitCount === 1 ? t('common:kpiRemitCountSingular') : t('common:kpiRemitCountPlural')}`
+              : undefined
+          }
           variant={summary && summary.taxableGainTHB > 0 ? 'highlight' : 'neutral'}
           icon={<IconWallet size={18} />}
           tooltip={t('common:tooltipEstTax')}
@@ -96,10 +104,18 @@ export function TradesTab({
         <KpiCard
           title={t('common:kpiNetGain')}
           value={summary ? formatUsd(summary.netGainUSD) : '$0.00'}
-          subValue={summary?.netGainUSD !== 0 && summary
-            ? `${summary.totalBuyCount} ${t('common:buys')} / ${summary.totalSellCount} ${t('common:sells')}`
-            : undefined}
-          variant={summary && summary.netGainUSD > 0 ? 'positive' : summary && summary.netGainUSD < 0 ? 'negative' : 'neutral'}
+          subValue={
+            summary?.netGainUSD !== 0 && summary
+              ? `${summary.totalBuyCount} ${t('common:buys')} / ${summary.totalSellCount} ${t('common:sells')}`
+              : undefined
+          }
+          variant={
+            summary && summary.netGainUSD > 0
+              ? 'positive'
+              : summary && summary.netGainUSD < 0
+                ? 'negative'
+                : 'neutral'
+          }
           icon={<IconTrendingUp size={18} />}
           tooltip={t('common:tooltipNetGain')}
         />
@@ -117,14 +133,14 @@ export function TradesTab({
       <ProceedsJourneyCard journey={resolvedJourney} />
 
       {/* A refused ledger write — inline and dismissible, never a blocking alert */}
-            {ledgerError && (
-              <div className="ledger-error" role="alert">
-                <span>{t(LEDGER_ERROR_KEYS[ledgerError.code])}</span>
-                <button type="button" className="btn btn-secondary" onClick={onDismissLedgerError}>
-                  {t('common:dismiss')}
-                </button>
-              </div>
-            )}
+      {ledgerError && (
+        <div className="ledger-error" role="alert">
+          <span>{t(LEDGER_ERROR_KEYS[ledgerError.code])}</span>
+          <button type="button" className="btn btn-secondary" onClick={onDismissLedgerError}>
+            {t('common:dismiss')}
+          </button>
+        </div>
+      )}
 
       {/* Outstanding proceeds — the gains behind the "not yet returned" figure */}
       {outstandingRows.length > 0 && (
@@ -135,12 +151,13 @@ export function TradesTab({
               <h3>{t('common:outstandingTitle', { year: selectedYear })}</h3>
             </span>
             <span className="outstanding-count-badge">
-              {outstandingRows.length} · ${fmtUSD(outstandingRows.reduce((s, r) => s + r.availableBalanceUSD, 0))}
+              {outstandingRows.length} · $
+              {fmtUSD(outstandingRows.reduce((s, r) => s + r.availableBalanceUSD, 0))}
             </span>
           </summary>
           <p className="outstanding-hint">{t('common:outstandingHint')}</p>
           <ul className="outstanding-list">
-            {outstandingRows.map(row => (
+            {outstandingRows.map((row) => (
               <li key={row.sellTradeId} className="outstanding-row">
                 <span className="outstanding-identity">
                   <strong>{row.symbol}</strong> · {row.provider} · {row.sellDate}
@@ -176,14 +193,17 @@ export function TradesTab({
           <summary className="provider-breakdown-summary">
             <span className="outstanding-summary-left">
               <IconChevronDown size={16} className="chevron-icon" />
-              <span>{t('common:providerBreakdownTitle', { count: summary.providerBreakdown.length })}</span>
+              <span>
+                {t('common:providerBreakdownTitle', { count: summary.providerBreakdown.length })}
+              </span>
             </span>
           </summary>
           <div className="kpi-grid kpi-provider-row">
-            {summary.providerBreakdown.map(pb => {
-              const pctText = summary.taxableGainTHB > 0
-                ? ` (${((pb.taxableGainTHB / summary.taxableGainTHB) * 100).toFixed(0)}%)`
-                : '';
+            {summary.providerBreakdown.map((pb) => {
+              const pctText =
+                summary.taxableGainTHB > 0
+                  ? ` (${((pb.taxableGainTHB / summary.taxableGainTHB) * 100).toFixed(0)}%)`
+                  : '';
               return (
                 <KpiCard
                   key={pb.provider}
@@ -191,10 +211,18 @@ export function TradesTab({
                   icon={<IconBuilding size={16} />}
                   value={formatGainIndicator(pb.taxableGainTHB)}
                   subValue={`$${fmtUSD(pb.totalRemittedUSD)} ${t('common:providerRemittedSuffix')}${pctText}`}
-                  subValue2={pb.sellCount > 0
-                    ? `${pb.sellCount} ${t('common:sellsCount')} · ${t('common:providerGainLabel')}: {formatUsd(pb.gainInRemittancesUSD, { showPlus: true })}`
-                    : t('common:noData')}
-                  variant={pb.taxableGainTHB > 0 ? 'positive' : pb.taxableGainTHB < 0 ? 'negative' : 'neutral'}
+                  subValue2={
+                    pb.sellCount > 0
+                      ? `${pb.sellCount} ${t('common:sellsCount')} · ${t('common:providerGainLabel')}: ${formatUsd(pb.gainInRemittancesUSD, { showPlus: true })}`
+                      : t('common:noData')
+                  }
+                  variant={
+                    pb.taxableGainTHB > 0
+                      ? 'positive'
+                      : pb.taxableGainTHB < 0
+                        ? 'negative'
+                        : 'neutral'
+                  }
                 />
               );
             })}
@@ -210,6 +238,7 @@ export function TradesTab({
         onDelete={onDelete}
         onAddNew={onAddNew}
         pendingEntityKeys={pendingEntityKeys}
+        blockedBuyIds={blockedBuyIds}
       />
     </div>
   );

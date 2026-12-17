@@ -27,7 +27,9 @@ test.describe('Real-browser calculation parity, guards & reload persistence (Tas
     await seedCleanLedger(page);
   });
 
-  test('fractional US dividend ($10.15, 15% WHT) "Remit All" with 4-decimal FX 32.0355 & DividendForm edit recalc persist across reload', async ({ page }, testInfo) => {
+  test('fractional US dividend ($10.15, 15% WHT) "Remit All" with 4-decimal FX 32.0355 & DividendForm edit recalc persist across reload', async ({
+    page,
+  }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/#dividends');
 
@@ -42,7 +44,11 @@ test.describe('Real-browser calculation parity, guards & reload persistence (Tas
     await page.locator('#div-gross').fill('100');
     await page.locator('button[type="submit"]').click();
 
-    await expect(isMobile ? page.locator('.trade-cards .trade-card', { hasText: 'NVDA' }) : page.locator('.trade-table tbody tr.trade-row', { hasText: 'NVDA' })).toContainText('$85.00');
+    await expect(
+      isMobile
+        ? page.locator('.trade-cards .trade-card', { hasText: 'NVDA' })
+        : page.locator('.trade-table tbody tr.trade-row', { hasText: 'NVDA' }),
+    ).toContainText('$85.00');
 
     // Add US fractional dividend: $10.15 gross, 15% WHT -> $8.6275 net
     await page.getByRole('button', { name: /Record Dividend/i }).click();
@@ -91,7 +97,9 @@ test.describe('Real-browser calculation parity, guards & reload persistence (Tas
     }
   });
 
-  test('accumulates repeated partial reinvestments, enforces BUY/SELL delete guards, preserves docRef on RemitForm edit, and verifies cross-view numeric parity + CSV', async ({ page }, testInfo) => {
+  test('accumulates repeated partial reinvestments, enforces BUY/SELL delete guards, preserves docRef on RemitForm edit, and verifies cross-view numeric parity + CSV', async ({
+    page,
+  }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/');
 
@@ -113,12 +121,18 @@ test.describe('Real-browser calculation parity, guards & reload persistence (Tas
     // 2. Repeated partial reinvestment accumulation: +50 then +30 => $80.00 reinvested, $117.89 remaining
     const outstanding = page.locator('details.outstanding-proceeds');
     await outstanding.locator('summary').click();
-    await outstanding.getByRole('button', { name: /Reinvest/i }).first().click();
+    await outstanding
+      .getByRole('button', { name: /Reinvest/i })
+      .first()
+      .click();
     await page.locator('#mark-reinvested-amount').fill('50');
     await page.locator('[role="dialog"] button[type="submit"]').click();
     await expect(outstanding).toContainText('$147.89');
 
-    await outstanding.getByRole('button', { name: /Reinvest/i }).first().click();
+    await outstanding
+      .getByRole('button', { name: /Reinvest/i })
+      .first()
+      .click();
     await page.locator('#mark-reinvested-amount').fill('30');
     await page.locator('[role="dialog"] button[type="submit"]').click();
     await expect(outstanding).toContainText('$117.89');
@@ -149,7 +163,9 @@ test.describe('Real-browser calculation parity, guards & reload persistence (Tas
     // Reload and verify docRef & edited remittance amount survived + capture RemittanceLog total
     await page.reload();
     await page.locator('.tab-btn').nth(2).click();
-    const logAfterReload = isMobile ? page.locator('.trade-cards') : page.locator('.remit-log-table');
+    const logAfterReload = isMobile
+      ? page.locator('.trade-cards')
+      : page.locator('.remit-log-table');
     await expect(logAfterReload).toContainText('$310.00');
     await expect(logAfterReload.locator('.doc-link.has-doc').first()).toBeVisible();
 

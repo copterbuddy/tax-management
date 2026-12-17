@@ -16,30 +16,64 @@ const storage: Record<string, string> = {};
 Object.defineProperty(globalThis, 'localStorage', {
   value: {
     getItem: (k: string) => storage[k] ?? null,
-    setItem: (k: string, v: string) => { storage[k] = v; },
-    removeItem: (k: string) => { delete storage[k]; },
-    clear: () => { Object.keys(storage).forEach(k => delete storage[k]); },
+    setItem: (k: string, v: string) => {
+      storage[k] = v;
+    },
+    removeItem: (k: string) => {
+      delete storage[k];
+    },
+    clear: () => {
+      Object.keys(storage).forEach((k) => delete storage[k]);
+    },
   },
 });
 
 const BUY: TradeTransaction = {
-  id: 'b1', date: '2026-01-02', symbol: 'AAPL', type: 'BUY', provider: 'Dime',
-  quantity: 10, priceUSD: 150, commissionUSD: 0, exchangeFeeUSD: 0,
-  tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0,
+  id: 'b1',
+  date: '2026-01-02',
+  symbol: 'AAPL',
+  type: 'BUY',
+  provider: 'Dime',
+  quantity: 10,
+  priceUSD: 150,
+  commissionUSD: 0,
+  exchangeFeeUSD: 0,
+  tafFeeUSD: 0,
+  commissionRebateUSD: 0,
+  vatUSD: 0,
 };
 
 const SELL: TradeTransaction = {
-  id: 's1', date: '2026-02-13', symbol: 'AAPL', type: 'SELL', provider: 'Dime',
-  quantity: 5, priceUSD: 200, commissionUSD: 0, exchangeFeeUSD: 0,
-  tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0,
+  id: 's1',
+  date: '2026-02-13',
+  symbol: 'AAPL',
+  type: 'SELL',
+  provider: 'Dime',
+  quantity: 5,
+  priceUSD: 200,
+  commissionUSD: 0,
+  exchangeFeeUSD: 0,
+  tafFeeUSD: 0,
+  commissionRebateUSD: 0,
+  vatUSD: 0,
 };
 
 function gain(note?: string): RealizedGainResult {
   const base: RealizedGainResult = {
-    sellTradeId: 's1', sellDate: '2026-02-13', symbol: 'AAPL', provider: 'Dime',
-    sellQuantity: 5, sellRevenueUSD: 1000, buyCostBasisUSD: 750, gainUSD: 250,
-    gainPercent: 0.25, matchedLots: [], totalRemittedUSD: 0,
-    remainingProceedsUSD: 1000, remittances: [], taxableGainTHB: 0,
+    sellTradeId: 's1',
+    sellDate: '2026-02-13',
+    symbol: 'AAPL',
+    provider: 'Dime',
+    sellQuantity: 5,
+    sellRevenueUSD: 1000,
+    buyCostBasisUSD: 750,
+    gainUSD: 250,
+    gainPercent: 0.25,
+    matchedLots: [],
+    totalRemittedUSD: 0,
+    remainingProceedsUSD: 1000,
+    remittances: [],
+    taxableGainTHB: 0,
   };
   return note === undefined ? base : { ...base, note };
 }
@@ -72,7 +106,15 @@ describe('gain notes', () => {
 
   it('keeps the note when a remittance is added and deleted', () => {
     const { store, slice } = storeWith('note B');
-    store.dispatch(slice.addRemittance({ id: 'r1', sellTradeId: 's1', amountUSD: 100, remitDate: '2026-03-09', fxRateTHB: 32 }));
+    store.dispatch(
+      slice.addRemittance({
+        id: 'r1',
+        sellTradeId: 's1',
+        amountUSD: 100,
+        remitDate: '2026-03-09',
+        fxRateTHB: 32,
+      }),
+    );
     expect(noteOf(store)).toBe('note B');
     store.dispatch(slice.deleteRemittance({ id: 'r1', sellTradeId: 's1' }));
     expect(noteOf(store)).toBe('note B');
@@ -87,7 +129,9 @@ describe('gain notes', () => {
   it('drops the note with its sale', () => {
     const { store, slice } = storeWith('note D');
     store.dispatch(slice.deleteTrade('s1'));
-    expect(store.getState().trade.gains.find((g: RealizedGainResult) => g.sellTradeId === 's1')).toBeUndefined();
+    expect(
+      store.getState().trade.gains.find((g: RealizedGainResult) => g.sellTradeId === 's1'),
+    ).toBeUndefined();
   });
 
   it('changes no tax figure', () => {

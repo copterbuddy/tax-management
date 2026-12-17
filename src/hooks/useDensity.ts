@@ -27,7 +27,7 @@ export function useDensity(): [DisplayDensity, () => void] {
   }, [density]);
 
   const toggleDensity = useCallback(() => {
-    setDensity(prev => (prev === 'comfortable' ? 'compact' : 'comfortable'));
+    setDensity((prev) => (prev === 'comfortable' ? 'compact' : 'comfortable'));
   }, []);
 
   return [density, toggleDensity];

@@ -17,7 +17,7 @@ All client-to-backend calls SHALL route through a single global entry point acce
 
 ### Requirement: Central Google Sheet stores normalized source records across 8 tabs with text-safe formatting
 
-The backend SHALL persist source records in one private Google Spreadsheet referenced via build-time injected `GAS_SHEET_ID` (with no fallback to `ScriptProperties`) across 8 tabs (`users`, `sessions`, `trades`, `remittances`, `sale_metadata`, `dividends`, `dividend_remits`, `year_locks`) without storing derived FIFO outputs. Date (`YYYY-MM-DD`), ID, and ALL user-controlled text columns (`trades.notes`, `remittances.notes`, `remittances.doc_ref`, `sale_metadata.note`, `dividends.notes`, `dividend_remits.notes`, `dividend_remits.doc_ref`) SHALL use Plain Text (`@`) formatting AND escape/unescape leading formula triggers (`=`, `+`, `-`, `@`) so cross-tenant spreadsheet formula injection and leading-zero/date auto-coercion are prevented. Sheet readers SHALL validate header alignment against schema definitions, skip blank rows, handle frozen-row `deleteRowIndices` safely when `maxRows === 2` (never throwing `Cannot delete all non-frozen rows`), surface an explicit error on corrupt `year_locks.figures_json` rather than returning `฿0`, and redact raw unexpected `err.message` details on `INTERNAL_ERROR`.
+The backend SHALL persist normalized source records across the 8 Google Sheet tabs via build-time `GAS_SHEET_ID` using domain-scoped services and per-entity mappers, Plain Text (`@`) formatting, and formula escaping. `SheetStore.readAllRows()` SHALL attach physical 1-based `rowNumber` before blank filtering so writes/deletes never shift onto wrong rows, `deserializeUserRow` SHALL fail closed (`DISABLED`), and `router.ts` SHALL log redacted unexpected exceptions.
 
 #### Scenario: Spreadsheet initialization creates all 8 tabs idempotently
 
@@ -37,12 +37,22 @@ The backend SHALL persist source records in one private Google Spreadsheet refer
 #### Scenario: Corrupt year_locks figures_json fails explicitly and INTERNAL_ERROR hides internals
 
 - **WHEN** `year_locks.figures_json` contains invalid JSON or an unexpected `SpreadsheetApp` exception occurs
-- **THEN** decoding surfaces a clear error instead of returning `฿0.00`, and `router.ts` returns a sanitized `INTERNAL_ERROR` message without leaking spreadsheet IDs
+- **THEN** decoding surfaces a clear error instead of returning `฿0.00`, and `router.ts` logs the redacted error context via `console.error` while returning a sanitized `INTERNAL_ERROR` message
 
 #### Scenario: Missing injected Sheet ID fails fast without ScriptProperties fallback
 
 - **WHEN** `GasSheetStore` is instantiated without an explicit test `spreadsheetId` and build-time `__GAS_SHEET_ID__` is empty
 - **THEN** opening the spreadsheet throws `ApiError('INTERNAL_ERROR')` even if `SHEET_ID` exists in `ScriptProperties`
+
+#### Scenario: Interior blank rows never shift updates or deletes onto another user's row
+
+- **WHEN** a sheet tab contains an interior blank row above a target record (simulated in `InMemorySheetStore` and `GasSheetStore`) and `updateRowAt` or `deleteRowNumbers` executes
+- **THEN** the backend targets the record's exact physical `rowNumber` and never mutates or deletes an adjacent user's row
+
+#### Scenario: Unknown user status deserializes as DISABLED
+
+- **WHEN** `users.status` contains an empty or unrecognized string
+- **THEN** `deserializeUserRow` maps the account to `DISABLED` instead of defaulting open to `ACTIVE`
 
 ### Requirement: Bootstrap loads all source ledger records for the authenticated user in one request
 
@@ -55,7 +65,7 @@ The backend SHALL provide `bootstrap.loadAll` to return all `trades`, `remittanc
 
 ### Requirement: Trades, capital-gain remittances, and sale metadata support user-scoped CRUD and safe bulk import
 
-The backend SHALL provide `trades.create`, `trades.update`, `trades.delete`, `trades.importBulk`, `trades.clearAll`, `remittances.create`, `remittances.update`, `remittances.delete`, `remittances.setDocRef`, and `saleMeta.upsert`. Every write SHALL validate finite positive FX rates (`fx > 0`), calendar dates, `commissionRebateUSD <= totalFees`, BUY `tafFeeUSD === 0`, URL bounds, ownership of parent `sellTradeId` records, and server-side remaining proceeds / reinvested caps (`<= sellRevenueUSD - remitted + MONEY_TOLERANCE_USD`). `trades.delete` SHALL reject deleting a `SELL` trade that has linked remittances or deleting a `BUY` trade that would break user FIFO lot coverage; `trades.update` changing `SELL -> BUY` SHALL reject if remittances exist or clean orphaned `sale_metadata`; `trades.importBulk` SHALL preserve surviving sale remittances and metadata while dropping omitted sales; `remittances.update` SHALL preserve existing `docRef` when omitted; and `saleMeta.upsert` SHALL handle omitted vs cleared `note`/`reinvestedUSD` cleanly without leaving empty rows.
+The backend SHALL provide trades, remittances, and `saleMeta` endpoints validated through `@tax/contracts` with shared `+ FLOAT_EPS` tolerance parity, `docRef` preservation, and ownership checks. `trades.update` SHALL verify full-set FIFO lot coverage and ensure recorded remittances + `reinvestedUSD` do not exceed updated sale proceeds before persisting changes.
 
 #### Scenario: Deleting a sell trade removes its dependent remittances and metadata
 
@@ -73,14 +83,19 @@ The backend SHALL provide `trades.create`, `trades.update`, `trades.delete`, `tr
 - **WHEN** an authenticated user calls `trades.importBulk` with a trade list that retains an existing sell trade ID and omits a removed sell trade ID
 - **THEN** the user's trades are replaced with the incoming list, remittances and sale metadata for the retained sell trade are preserved, and remittances for the omitted sell trade are removed
 
+#### Scenario: Reducing BUY or SELL trade quantities in trades.update blocks FIFO breakage or remittance overflow
+
+- **WHEN** an authenticated user calls `trades.update` reducing a `BUY` quantity below downstream `SELL` demand or reducing a `SELL` proceeds below recorded remittances + `reinvestedUSD`
+- **THEN** the backend rejects the update with `VALIDATION_ERROR` and leaves existing sheet rows untouched
+
 ### Requirement: Dividends, dividend remittances, and filing year locks support user-scoped CRUD and merge-safe import
 
-The backend SHALL provide `dividends.create`, `dividends.update`, `dividends.delete`, `dividends.importBulk`, `dividends.clearAll`, `dividendRemits.create`, `dividendRemits.delete`, `dividendRemits.setDocRef`, `yearLocks.lock`, and `yearLocks.unlock`. Dividend writes SHALL enforce `0 <= whtRate < 100` (`netAmountUSD > 0`), finite positive FX (`> 0`), consistent reference THB snapshots, unique `remit.id` values across all dividends, and cumulative remaining-balance caps (`totalRemittedUSD + amountUSD <= netAmountUSD + MONEY_TOLERANCE_USD`) with capped WHT proportions (`<= 1.0`). Deleting a dividend SHALL cascade-delete its `dividend_remits` rows (or stay blocked once remitted per UI/store), `dividends.importBulk` SHALL merge existing remittances cleanly while preserving existing `docRef` when omitted and recomputing WHT credit on parent changes, and `yearLocks.lock` SHALL assert `figures.year === year`.
+The backend SHALL provide dividends, `dividendRemits`, and advisory `yearLocks` endpoints validated via `@tax/contracts` with `+ FLOAT_EPS` parity. `dividends.importBulk` SHALL build and pre-validate all merged `dividends` and `dividend_remits` rows in memory BEFORE mutating either sheet tab so validation errors never cause torn partial writes.
 
 #### Scenario: Server rejects over-remittance, duplicate remit.id across dividends, and whtRate 100
 
-- **WHEN** concurrent or stale clients attempt to remit past `netAmountUSD + 0.005`, submit `whtRate: 100`, or reuse a `remit.id` across two dividends
-- **THEN** the backend rejects the invalid write with `VALIDATION_ERROR`/`CONFLICT` rather than enabling 200% WHT credit claims or orphaned un-deletable rows
+- **WHEN** concurrent or stale clients attempt to remit past `netAmountUSD + MONEY_TOLERANCE_USD + FLOAT_EPS`, submit `whtRate: 100`, or reuse a `remit.id` across two dividends
+- **THEN** the backend rejects the invalid write with `VALIDATION_ERROR`/`CONFLICT` rather than enabling over-claims
 
 #### Scenario: Bulk dividend import merges previously recorded remittances
 
@@ -91,6 +106,11 @@ The backend SHALL provide `dividends.create`, `dividends.update`, `dividends.del
 
 - **WHEN** User A calls `trades.clearAll` or `dividends.clearAll`
 - **THEN** only rows with `user_id === User A` are deleted and all rows belonging to User B remain intact
+
+#### Scenario: Invalid merged remittance during dividends.importBulk leaves both sheets untouched
+
+- **WHEN** `dividends.importBulk` encounters a cumulative over-remittance or duplicate `remit.id` after merging existing `dividend_remits`
+- **THEN** pre-validation throws `VALIDATION_ERROR`/`CONFLICT` before writing either `dividends` or `dividend_remits` sheets (zero torn writes)
 
 ### Requirement: Concurrent write operations are serialized with script-level locking
 

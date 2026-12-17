@@ -1,5 +1,11 @@
-import { buildFilingCsv, buildFilingFigures, changedFilingFields, findFilingIssues } from './filingSummary';
-import type { DividendRecord, DividendSummary, RealizedGainResult, TaxSummary } from '../types/trade';
+import { buildFilingFigures, changedFilingFields, findFilingIssues } from './filingSummary';
+import { buildFilingCsv } from '../utils/filingCsv';
+import type {
+  DividendRecord,
+  DividendSummary,
+  RealizedGainResult,
+  TaxSummary,
+} from '../types/trade';
 
 const gainSummary = {
   taxYear: 2026,
@@ -36,20 +42,39 @@ const dividendSummary = {
 } as unknown as DividendSummary;
 
 const labels = {
-  year: 'ปีภาษี', item: 'รายการ', amount: 'จำนวน (บาท)',
-  dividendGross: 'เงินปันผล (ยอดเต็ม)', dividendCredit: 'เครดิตภาษีหัก ณ ที่จ่าย',
-  capitalGain: 'กำไรจากเงินลงทุนที่โอนเข้า', total: 'รวมเงินได้ที่ต้องยื่น',
+  year: 'ปีภาษี',
+  item: 'รายการ',
+  amount: 'จำนวน (บาท)',
+  dividendGross: 'เงินปันผล (ยอดเต็ม)',
+  dividendCredit: 'เครดิตภาษีหัก ณ ที่จ่าย',
+  capitalGain: 'กำไรจากเงินลงทุนที่โอนเข้า',
+  total: 'รวมเงินได้ที่ต้องยื่น',
 };
 
-function gainWith(remittances: Array<{ remitDate: string; unapplied?: boolean }>): RealizedGainResult {
+function gainWith(
+  remittances: Array<{ remitDate: string; unapplied?: boolean }>,
+): RealizedGainResult {
   return {
-    sellTradeId: 's1', sellDate: '2026-02-13', symbol: 'ALLW', provider: 'Dime',
-    sellQuantity: 7, sellRevenueUSD: 204.75, buyCostBasisUSD: 199.64, gainUSD: 5.11,
-    gainPercent: 0.025, matchedLots: [], totalRemittedUSD: 58.32, remainingProceedsUSD: 0,
+    sellTradeId: 's1',
+    sellDate: '2026-02-13',
+    symbol: 'ALLW',
+    provider: 'Dime',
+    sellQuantity: 7,
+    sellRevenueUSD: 204.75,
+    buyCostBasisUSD: 199.64,
+    gainUSD: 5.11,
+    gainPercent: 0.025,
+    matchedLots: [],
+    totalRemittedUSD: 58.32,
+    remainingProceedsUSD: 0,
     taxableGainTHB: 0,
     remittances: remittances.map((r, i) => ({
-      id: `r${i}`, sellTradeId: 's1', amountUSD: 58.32, remitDate: r.remitDate,
-      fxRateTHB: 32, ...(r.unapplied === undefined ? {} : { unapplied: r.unapplied }),
+      id: `r${i}`,
+      sellTradeId: 's1',
+      amountUSD: 58.32,
+      remitDate: r.remitDate,
+      fxRateTHB: 32,
+      ...(r.unapplied === undefined ? {} : { unapplied: r.unapplied }),
     })),
   } as RealizedGainResult;
 }
@@ -112,7 +137,9 @@ function dividendWith(remitDates: string[]): DividendRecord {
 
 describe('findFilingIssues', () => {
   it('reports a year without capital-gain or dividend remittances', () => {
-    expect(findFilingIssues([gainWith([])], 2026, [dividendWith([])])).toEqual([{ code: 'noData', count: 0 }]);
+    expect(findFilingIssues([gainWith([])], 2026, [dividendWith([])])).toEqual([
+      { code: 'noData', count: 0 },
+    ]);
   });
 
   it('reports a dividend-only year as ready without false noData warning', () => {
@@ -126,12 +153,14 @@ describe('findFilingIssues', () => {
   });
 
   it('counts unresolved remittances in the year', () => {
-    const gains = [gainWith([
-      { remitDate: '2026-03-09', unapplied: true },
-      { remitDate: '2026-04-07', unapplied: true },
-      { remitDate: '2026-05-19' },
-      { remitDate: '2025-12-01', unapplied: true },
-    ])];
+    const gains = [
+      gainWith([
+        { remitDate: '2026-03-09', unapplied: true },
+        { remitDate: '2026-04-07', unapplied: true },
+        { remitDate: '2026-05-19' },
+        { remitDate: '2025-12-01', unapplied: true },
+      ]),
+    ];
 
     expect(findFilingIssues(gains, 2026)).toEqual([{ code: 'unapplied', count: 2 }]);
   });
@@ -206,11 +235,15 @@ describe('changedFilingFields', () => {
   });
 
   it('flags non-finite values in current or filed snapshot as changed instead of silently matching', () => {
+    expect(changedFilingFields({ ...filed, capitalGainTHB: Number.NaN }, filed)).toContain(
+      'capitalGain',
+    );
     expect(
-      changedFilingFields({ ...filed, capitalGainTHB: Number.NaN }, filed),
-    ).toContain('capitalGain');
-    expect(
-      changedFilingFields(filed, { ...filed, dividendGrossTHB: Number.NaN, totalAssessableTHB: Number.POSITIVE_INFINITY }),
+      changedFilingFields(filed, {
+        ...filed,
+        dividendGrossTHB: Number.NaN,
+        totalAssessableTHB: Number.POSITIVE_INFINITY,
+      }),
     ).toEqual(expect.arrayContaining(['dividendGross', 'totalAssessable']));
   });
 });

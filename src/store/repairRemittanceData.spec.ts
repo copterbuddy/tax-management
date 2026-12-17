@@ -44,7 +44,7 @@ describe('repairRemittanceData', () => {
     // After repair: fixed
     expect(store.getState().dividend.records[0].remittances[0].reportableIncomeTHB).toBe(15500);
     expect(store.getState().dividend.records[0].remittances[0].reportableIncomeTHB).toBe(
-      store.getState().dividend.records[0].remittances[0].remitTHB
+      store.getState().dividend.records[0].remittances[0].remitTHB,
     );
   });
 

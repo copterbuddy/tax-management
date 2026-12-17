@@ -28,12 +28,7 @@ interface DividendRemitFormProps {
 
 const EMPTY_NUMERIC = '' as unknown as number;
 
-export function DividendRemitForm({
-  open,
-  onClose,
-  onRemit,
-  dividend,
-}: DividendRemitFormProps) {
+export function DividendRemitForm({ open, onClose, onRemit, dividend }: DividendRemitFormProps) {
   const { t } = useTranslation();
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const submittedRef = useRef(false);
@@ -46,9 +41,9 @@ export function DividendRemitForm({
         remitDate: z
           .string()
           .min(1, { message: t('dividend:remitDateRequired') })
-          .refine(val => isValidCalendarDate(val), { message: t('dividend:remitDateRequired') })
-          .refine(val => val <= today, { message: t('dividend:remitDateFutureError') })
-          .refine(val => val >= dividend.date, {
+          .refine((val) => isValidCalendarDate(val), { message: t('dividend:remitDateRequired') })
+          .refine((val) => val <= today, { message: t('dividend:remitDateFutureError') })
+          .refine((val) => val >= dividend.date, {
             message: t('dividend:remitDateBeforeDividend', { date: dividend.date }),
           }),
         remitFxRate: z
@@ -202,7 +197,9 @@ export function DividendRemitForm({
     >
       <form onSubmit={handleSubmit(onFormSubmit)} className="trade-form" noValidate>
         {rootError && (
-          <div className="form-error-banner" role="alert">{rootError}</div>
+          <div className="form-error-banner" role="alert">
+            {rootError}
+          </div>
         )}
 
         {/* Row 1: Remit Date + FX Rate */}
@@ -227,7 +224,7 @@ export function DividendRemitForm({
               step="any"
               min={0}
               {...register('remitFxRate', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
               className={`form-input${errors.remitFxRate ? ' input-error' : ''}`}
               placeholder="e.g. 35.00"
@@ -235,7 +232,11 @@ export function DividendRemitForm({
             {errors.remitFxRate && <span className="error-msg">{errors.remitFxRate.message}</span>}
             {isFxOutsideTypicalRange(watchedFxRate) && (
               <span className="form-warning" role="status">
-                {t('common:fxSoftWarning', { fx: watchedFxRate, min: VALIDATION.FX_RATE_MIN, max: VALIDATION.FX_RATE_MAX })}
+                {t('common:fxSoftWarning', {
+                  fx: watchedFxRate,
+                  min: VALIDATION.FX_RATE_MIN,
+                  max: VALIDATION.FX_RATE_MAX,
+                })}
               </span>
             )}
           </div>
@@ -252,7 +253,7 @@ export function DividendRemitForm({
               step="any"
               min={0}
               {...register('amountUSD', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
               className={`form-input${errors.amountUSD ? ' input-error' : ''}`}
               placeholder="0.00"
@@ -279,7 +280,9 @@ export function DividendRemitForm({
             <div className="remit-preview-title">{t('dividend:remitPreviewTitle')}</div>
             <div className="remit-preview-line">
               <span>{t('dividend:remitPreviewReceived')}:</span>
-              <span className="mono">${watchedAmount.toFixed(2)} × {formatFxRate(watchedFxRate)} = ฿{remitTHB.toFixed(2)}</span>
+              <span className="mono">
+                ${watchedAmount.toFixed(2)} × {formatFxRate(watchedFxRate)} = ฿{remitTHB.toFixed(2)}
+              </span>
             </div>
             <div className="remit-preview-divider" />
             <div className="remit-preview-line" style={{ fontWeight: 600 }}>
@@ -310,11 +313,7 @@ export function DividendRemitForm({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             {t('dividend:formCancel')}
           </button>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={isSubmitDisabled}
-          >
+          <button type="submit" className="btn btn-primary" disabled={isSubmitDisabled}>
             {t('dividend:remitSubmit')}
           </button>
         </div>

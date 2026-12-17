@@ -1,0 +1,10 @@
+{
+  "title": "Year-End Tax Filing Summary",
+  "yearLocked": "Filed & Locked",
+  "lockYear": "Mark Year as Filed",
+  "unlockYear": "Unlock Year",
+  "exportCsv": "Export CSV",
+  "driftWarning": "Figures changed since this year was locked",
+  "noData": "No remittances recorded for this tax year",
+  "unappliedWarning": "Some remittances exceed sale proceeds and are excluded"
+}

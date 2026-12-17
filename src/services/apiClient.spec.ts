@@ -13,11 +13,7 @@ import {
   setApiClient,
 } from './apiClient';
 import { isApiError, isApiOk, RPC_ACTIONS, type ApiClient, type ApiRequest } from './apiTypes';
-import {
-  STORAGE_KEYS,
-  STORAGE_KEYS_DIVIDEND,
-  STORAGE_KEYS_YEAR_LOCKS,
-} from '../constants';
+import { STORAGE_KEYS, STORAGE_KEYS_DIVIDEND, STORAGE_KEYS_YEAR_LOCKS } from '../constants';
 
 // Helper to install/remove mocked window.google.script.run.api
 function setGasGlobal(
@@ -300,7 +296,9 @@ describe('LocalApiClient', () => {
           sellTradeId: 's1',
           reinvestedUSD: 100,
           note: 'Reinvested in MSFT',
-          remittances: [{ id: 'r1', sellTradeId: 's1', amountUSD: 200, remitDate: '2026-03-01', fxRateTHB: 33 }],
+          remittances: [
+            { id: 'r1', sellTradeId: 's1', amountUSD: 200, remitDate: '2026-03-01', fxRateTHB: 33 },
+          ],
         },
       ]),
     );
@@ -309,7 +307,15 @@ describe('LocalApiClient', () => {
       JSON.stringify([
         {
           id: 'd1',
-          remittances: [{ id: 'dr1', dividendId: 'd1', amountUSD: 50, remitDate: '2026-04-01', remitFxRate: 34 }],
+          remittances: [
+            {
+              id: 'dr1',
+              dividendId: 'd1',
+              amountUSD: 50,
+              remitDate: '2026-04-01',
+              remitFxRate: 34,
+            },
+          ],
         },
       ]),
     );
@@ -366,7 +372,11 @@ describe('tokenStorage & GasApiClient hardening (Task 11.1)', () => {
     expect(getStoredToken()).toBe('old-local-token');
 
     const origSetItem = Storage.prototype.setItem;
-    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      k: string,
+      v: string,
+    ) {
       if (this === window.localStorage) {
         throw new DOMException('QuotaExceededError');
       }

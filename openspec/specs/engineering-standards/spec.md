@@ -2,50 +2,55 @@
 
 ## Purpose
 
-Captures the implemented architectural boundaries, component and state conventions, responsive UI rules, and verification gates established for the project (`README.md`, `.specify/memory/constitution.md`, `package.json`).
+Captures the implemented architectural boundaries, component and state conventions, responsive UI rules, and verification gates established for the project (`package.json`, `.dependency-cruiser.cjs`, `openspec/config.yaml`).
 
 ## Requirements
 
 ### Requirement: Calculation engines remain pure and framework-agnostic
 
-Modules under `src/engine/` (`fifoEngine.ts`, `dividendEngine.ts`, `filingSummary.ts`) SHALL contain pure functions with no imports from React, Redux, or browser DOM/storage APIs, so every assessable-income and filing-summary calculation can be unit-tested in isolation.
+Modules under `packages/domain` (`@tax/domain`) SHALL contain pure calculation functions with zero imports from React, Redux, `i18next`, Zod, CSV serializers, or browser DOM/storage/GAS APIs, enforced by `dependency-cruiser`. Domain validators SHALL return structured error codes rather than hardcoded Thai or English prose, and presentation/CSV/dropdown helpers SHALL reside outside `@tax/domain`.
 
 #### Scenario: Engine modules import only domain types, constants, and sibling engines
 
-- **WHEN** imports of modules under `src/engine/` are inspected
-- **THEN** none import `react`, `react-redux`, `@reduxjs/toolkit`, or access `localStorage` or `window`
+- **WHEN** imports inside `packages/domain` are inspected via `npm run check:arch`
+- **THEN** none import `react`, `react-redux`, `@reduxjs/toolkit`, `i18next`, `zod`, or access `localStorage` or `window`, validators emit structured error codes, and `formatGainIndicator`/`buildFilingCsv`/`showMonthlyChart`/`getAvailableSymbols` live in the web layer
 
 ### Requirement: Redux state and localStorage I/O stay separated from presentational components
 
-Shared domain state SHALL reside in Redux Toolkit slices under `src/store/`, with `Dashboard.tsx` acting as the container connecting Redux state and dispatchers to presentational components that accept data and callbacks via props. Reading and writing `localStorage` for domain records SHALL occur in store slices rather than inside presentational form or table components.
+`apps/web/src/` SHALL follow Feature-Sliced Architecture (`app/`, `shared/`, `features/*`) using `@/*` aliases and public feature barrels. Thin `AppShell` and self-contained feature pages (`TradesPage`, `DividendsPage`, `RemittancesPage`, `FilingTrigger`) SHALL connect Redux state without a monolithic `Dashboard.tsx`, while `localStorage` I/O executes in Redux `createListenerMiddleware` via `shared/lib/storage.ts`.
 
 #### Scenario: Child tab and table components receive state via props
 
-- **WHEN** `TradesTab`, `DividendTab`, `RemittanceLog`, `TradeTable`, or `FilingSummarySheet` renders
-- **THEN** it consumes domain data and action callbacks passed from `Dashboard.tsx`
+- **WHEN** `TradeTable`, `DividendTab`, `RemittanceLog`, or `FilingSummarySheet` renders inside its owning feature page (`TradesPage`, `DividendsPage`, `RemittancesPage`, `FilingTrigger`)
+- **THEN** it consumes domain data and action callbacks passed from its owning feature page container without a shared `Dashboard.tsx` God Container
+
+#### Scenario: Feature pages stay isolated and pure slice reducers perform zero storage I/O
+
+- **WHEN** a squad modifies `features/dividends` or dispatches a local-mode slice reducer
+- **THEN** `localStorage` writes occur exclusively in persistence listener middleware, `shared/ui/` and `shared/lib/format.ts` host shared primitives/formatters, and `npm run check:arch` confirms zero cross-feature deep imports or `components -> services` leakage
 
 ### Requirement: User inputs and stored data use Zod schema validation and i18n copy
 
-Forms for trade and capital-gain remittance entry SHALL validate inputs via `react-hook-form` + `zodResolver`, persisted domain arrays SHALL validate via Zod schemas in `src/validation/schemas.ts`, and every user-facing UI label SHALL resolve through `react-i18next` translation keys that exist in both Thai (`th`) and English (`en`) locale bundles without falling back to raw key names.
+All user-input forms (including `DocRefDialog`) SHALL validate via `react-hook-form` + `zodResolver` aligned with `@tax/contracts`/`@tax/domain`, persisted arrays SHALL validate via per-record Zod schemas, and user-facing copy SHALL resolve through typed `react-i18next` (`CustomTypeOptions`) feature-colocated locale bundles with equal `en`/`th` key sets and zero Thai leaks in `en/*.json`.
 
 #### Scenario: Forms and persistence validate against Zod schemas
 
-- **WHEN** a user submits `TradeForm` or `RemitForm`, or the store loads persisted arrays from `localStorage`
-- **THEN** values are checked by Zod schemas before entering application state
+- **WHEN** a user submits `TradeForm`, `RemitForm`, `DividendForm`, `DividendRemitForm`, `MarkReinvestedDialog`, `DocRefDialog`, or auth forms, or the store loads persisted arrays from `localStorage`
+- **THEN** values are validated through `react-hook-form` + `zodResolver` (or per-record Zod load parsers) before entering application state
 
 #### Scenario: Every translation key referenced in source exists in both locales
 
-- **WHEN** the i18n integrity test runs against `src/`
-- **THEN** every `t('<namespace>:<key>')` reference resolves to a defined string in both `src/i18n/locales/th/<namespace>.json` and `src/i18n/locales/en/<namespace>.json`
+- **WHEN** the i18n integrity test runs against `apps/web/src/`
+- **THEN** every `t('<namespace>:<key>')` reference resolves to a defined string across `common`, `trade`, `dividend`, `remittance`, `auth`, `filing`, and `sync`, `en` and `th` key sets match 100%, and zero Thai characters appear in any `en/*.json` namespace
 
 ### Requirement: Responsive tables pair desktop and mobile layouts cleanly
 
-Tabular trade and dividend views SHALL adapt across desktop and mobile viewports using paired desktop table and mobile card markup controlled within responsive `@media` rules in `src/index.css`. Interactive features available on desktop rows—including expandable dividend remittance history and expandable trade fee breakdown and notes—SHALL have functional parity in the paired mobile card layout.
+`apps/web/src/shared/styles/` SHALL define CSS `@layer` order, tokens, base styles, and compact density rules while primitives and features use colocated `*.module.css` without `src/index.css`/`App.css` monoliths or `.trade-*` coupling in `BaseDialog`/non-Trade tabs. Tabular views SHALL share a responsive `DataTable` kit with desktop/mobile functional parity, verified via Playwright computed-style assertions.
 
 #### Scenario: Narrow viewports switch trade and dividend lists to card layout
 
 - **WHEN** the viewport narrows below the mobile breakpoint (`max-width: 639px` / `767px`)
-- **THEN** mobile card layouts are shown in place of desktop table columns
+- **THEN** mobile card layouts from the shared `DataTable` kit render cleanly in place of desktop table columns with zero `.trade-*` class dependency on `BaseDialog` or non-Trade features
 
 #### Scenario: Mobile trade cards expand to show fee breakdown and notes
 
@@ -54,14 +59,14 @@ Tabular trade and dividend views SHALL adapt across desktop and mobile viewports
 
 ### Requirement: Automated Jest tests and lint checks gate changes
 
-Every pure engine module, Redux slice, validation schema, GAS backend module (including `GasSheetStore` and all protected routes), and key UI component SHALL carry co-located `*.spec.ts` or `*.spec.tsx` Jest unit tests executed via `npm test`, with `jest.config.ts` `collectCoverageFrom` covering `src/engine/`, `src/store/`, `src/validation/`, `src/components/`, and `gas-backend/src/`. Automated tests SHALL include Frontend-to-GAS contract integration tests wiring `GasApiClient` to `createApiRouter`, real store load/migration tests (not synthetic mock-variable copies), non-tautological calculation assertions, consistent `data_test/` fixtures, localized validation strings with zero hardcoded English form errors, dual-layout desktop/mobile parity tests, `npm run lint` (`oxlint`), TypeScript checking across all `tsconfig` targets, and real-browser Playwright checks (`npm run test:e2e`).
+Jest SHALL split into `projects` (`web` jsdom; `domain`/`contracts`/`gas-backend` node) with `tsconfig.test.json` strictly checking all specs and `e2e/` (removing `strict: false`, `noImplicitAny: false`, unused `jest-fetch-mock`, and `--experimental-vm-modules`), enforced `coverageThreshold` (`>= 95%` domain/backend, `>= 80%` global), deterministic `test-utils/` builders, isolated store tests, `format:check`, `oxlint --deny-warnings`, `check:arch`, and Playwright E2E.
 
 #### Scenario: Unit tests and linter verify engine and UI behavior
 
-- **WHEN** `npm test`, `npm run test:coverage`, and `npm run lint` run against the codebase
-- **THEN** coverage tracks `src/components/` and `gas-backend/src/` alongside engines/stores/schemas, Frontend-to-GAS contract tests pass against `createApiRouter`, `GasSheetStore` tests verify Sheets coercion/locking/row-deletion contracts, and `oxlint` passes cleanly
+- **WHEN** `npm run verify` runs (`format:check`, `lint`, `typecheck`, `check:arch`, `test:coverage`, `build`)
+- **THEN** coverage meets `coverageThreshold` across all packages and apps, `ts-jest` and `tsconfig.test.json` run strict typechecking on all specs, Frontend-to-GAS contract tests and `GasSheetStore` tests pass, and `oxlint --deny-warnings` passes cleanly
 
 #### Scenario: Real-browser smoke suite verifies desktop and mobile responsiveness
 
 - **WHEN** `npm run test:e2e` runs against the built web app
-- **THEN** Playwright verifies both responsive layout smoke checks (`1280x800`, `768x1024`, `390x844`) and end-to-end calculation, form, reload-persistence, and delete-guard journeys without relying on live GAS backend services
+- **THEN** Playwright verifies computed styles, responsive layout smoke checks (`1280x800`, `768x1024`, `390x844`), calculation/form/reload/delete-guard journeys, and mocked-GAS auth/sync/year-lock/import journeys

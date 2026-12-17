@@ -1,6 +1,7 @@
 # dashboard-tab-layout Specification
 
 ## Purpose
+
 Defines how the dashboard is divided into tabs: where the tab navigation sits, which summary numbers
 each tab shows, which year control each tab exposes and how it is labelled, and what a tab tells the
 user when it has no rows for the selected period.

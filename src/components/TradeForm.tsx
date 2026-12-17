@@ -16,18 +16,17 @@ import { IconChevronDown, IconChevronRight } from './Icons';
 type TradeFormT = (key: string, opts?: Record<string, unknown>) => string;
 
 function createTradeFormSchema(t: TradeFormT, min: string, max: string) {
-  const nonNeg = z.number({ message: t('trade:formAmountNonNegative') }).min(0, t('trade:formAmountNonNegative'));
+  const nonNeg = z
+    .number({ message: t('trade:formAmountNonNegative') })
+    .min(0, t('trade:formAmountNonNegative'));
   return z.object({
     date: z
       .string()
-      .refine(v => isValidCalendarDate(v), { message: t('trade:formDateInvalid') })
-      .refine(v => !isValidCalendarDate(v) || (v >= min && v <= max), {
+      .refine((v) => isValidCalendarDate(v), { message: t('trade:formDateInvalid') })
+      .refine((v) => !isValidCalendarDate(v) || (v >= min && v <= max), {
         message: t('trade:formDateOutOfRange'),
       }),
-    symbol: z
-      .string()
-      .min(1, t('trade:formSymbolRequired'))
-      .max(VALIDATION.SYMBOL_MAX_LENGTH),
+    symbol: z.string().min(1, t('trade:formSymbolRequired')).max(VALIDATION.SYMBOL_MAX_LENGTH),
     type: z.enum(['BUY', 'SELL']),
     provider: z.enum(PROVIDER_OPTIONS as [string, ...string[]]),
     quantity: z
@@ -70,7 +69,13 @@ function generateId(): string {
 
 // ─── Component ─────────────────────────────────────────────────────────────
 
-export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots = [] }: TradeFormProps) {
+export function TradeForm({
+  trade,
+  onSubmit,
+  onCancel,
+  onValidate,
+  remainingLots = [],
+}: TradeFormProps) {
   const { t } = useTranslation();
   const [draftId] = useState(() => generateId());
   const submittedRef = useRef(false);
@@ -86,7 +91,8 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   }, [trade, today]);
 
   const tradeFormSchema = useMemo(
-    () => createTradeFormSchema(t as unknown as TradeFormT, dateConstraints.min, dateConstraints.max),
+    () =>
+      createTradeFormSchema(t as unknown as TradeFormT, dateConstraints.min, dateConstraints.max),
     [t, dateConstraints],
   );
 
@@ -113,8 +119,15 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       grossAmountUSD: trade?.grossAmountUSD,
       commissionUSD: trade && trade.commissionUSD > 0 ? trade.commissionUSD : EMPTY_NUMERIC,
       exchangeFeeUSD: trade && trade.exchangeFeeUSD > 0 ? trade.exchangeFeeUSD : EMPTY_NUMERIC,
-      tafFeeUSD: trade ? (trade.tafFeeUSD > 0 ? trade.tafFeeUSD : (trade.type === 'SELL' ? EMPTY_NUMERIC : 0)) : 0,
-      commissionRebateUSD: trade && trade.commissionRebateUSD > 0 ? trade.commissionRebateUSD : EMPTY_NUMERIC,
+      tafFeeUSD: trade
+        ? trade.tafFeeUSD > 0
+          ? trade.tafFeeUSD
+          : trade.type === 'SELL'
+            ? EMPTY_NUMERIC
+            : 0
+        : 0,
+      commissionRebateUSD:
+        trade && trade.commissionRebateUSD > 0 ? trade.commissionRebateUSD : EMPTY_NUMERIC,
       vatUSD: trade && trade.vatUSD > 0 ? trade.vatUSD : EMPTY_NUMERIC,
       notes: trade?.notes ?? '',
     },
@@ -141,8 +154,15 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       grossAmountUSD: trade?.grossAmountUSD,
       commissionUSD: trade && trade.commissionUSD > 0 ? trade.commissionUSD : EMPTY_NUMERIC,
       exchangeFeeUSD: trade && trade.exchangeFeeUSD > 0 ? trade.exchangeFeeUSD : EMPTY_NUMERIC,
-      tafFeeUSD: trade ? (trade.tafFeeUSD > 0 ? trade.tafFeeUSD : (trade.type === 'SELL' ? EMPTY_NUMERIC : 0)) : 0,
-      commissionRebateUSD: trade && trade.commissionRebateUSD > 0 ? trade.commissionRebateUSD : EMPTY_NUMERIC,
+      tafFeeUSD: trade
+        ? trade.tafFeeUSD > 0
+          ? trade.tafFeeUSD
+          : trade.type === 'SELL'
+            ? EMPTY_NUMERIC
+            : 0
+        : 0,
+      commissionRebateUSD:
+        trade && trade.commissionRebateUSD > 0 ? trade.commissionRebateUSD : EMPTY_NUMERIC,
       vatUSD: trade && trade.vatUSD > 0 ? trade.vatUSD : EMPTY_NUMERIC,
       notes: trade?.notes ?? '',
     });
@@ -173,7 +193,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
       }
     }
     return Array.from(map.values())
-      .filter(o => o.totalRemaining > 0)
+      .filter((o) => o.totalRemaining > 0)
       .sort((a, b) => a.symbol.localeCompare(b.symbol) || a.provider.localeCompare(b.provider));
   }, [remainingLots]);
 
@@ -181,7 +201,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
     const options = [...sellableOptions];
     if (trade && trade.type === 'SELL') {
       const exists = options.some(
-        o => o.symbol === trade.symbol && o.provider === trade.provider
+        (o) => o.symbol === trade.symbol && o.provider === trade.provider,
       );
       if (!exists) {
         options.unshift({
@@ -209,15 +229,14 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   const watchedRebateUSD = watch('commissionRebateUSD');
 
   const hasInitialSecondaryData = Boolean(
-    trade && (
-      trade.grossAmountUSD !== undefined ||
+    trade &&
+    (trade.grossAmountUSD !== undefined ||
       (trade.commissionUSD ?? 0) > 0 ||
       (trade.vatUSD ?? 0) > 0 ||
       (trade.exchangeFeeUSD ?? 0) > 0 ||
       (trade.tafFeeUSD ?? 0) > 0 ||
       (trade.commissionRebateUSD ?? 0) > 0 ||
-      Boolean(trade.notes)
-    ),
+      Boolean(trade.notes)),
   );
   const [secondaryOpen, setSecondaryOpen] = useState(hasInitialSecondaryData);
 
@@ -239,13 +258,14 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
   const liveSummary = useMemo(() => {
     const qty = Number(watchedQuantity) || 0;
     const price = Number(watchedPriceUSD) || 0;
-    const gross = watchedGrossAmountUSD !== undefined && Number.isFinite(Number(watchedGrossAmountUSD))
-      ? Number(watchedGrossAmountUSD)
-      : qty * price;
+    const gross =
+      watchedGrossAmountUSD !== undefined && Number.isFinite(Number(watchedGrossAmountUSD))
+        ? Number(watchedGrossAmountUSD)
+        : qty * price;
     const comm = Number(watchedCommissionUSD) || 0;
     const vat = Number(watchedVatUSD) || 0;
     const exch = Number(watchedExchangeFeeUSD) || 0;
-    const taf = watchedType === 'SELL' ? (Number(watchedTafFeeUSD) || 0) : 0;
+    const taf = watchedType === 'SELL' ? Number(watchedTafFeeUSD) || 0 : 0;
     const rebate = Number(watchedRebateUSD) || 0;
     const netFees = comm + vat + exch + taf - rebate;
     const netTotal = watchedType === 'BUY' ? gross + netFees : gross - netFees;
@@ -320,7 +340,8 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
     };
 
     // Validate rebate does not exceed total fees (including VAT)
-    const totalFees = tradeData.commissionUSD + tradeData.exchangeFeeUSD + tradeData.tafFeeUSD + tradeData.vatUSD;
+    const totalFees =
+      tradeData.commissionUSD + tradeData.exchangeFeeUSD + tradeData.tafFeeUSD + tradeData.vatUSD;
     if (tradeData.commissionRebateUSD > totalFees + FLOAT_EPS) {
       setError('commissionRebateUSD', {
         message: t('trade:rebateExceedsFees', { total: totalFees.toFixed(2) }),
@@ -360,27 +381,29 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
 
   const getAvailableQty = (sym: string, prov: string): number | null => {
     if (!sym) return null;
-    const lots = remainingLots.filter(
-      l => l.symbol === sym.toUpperCase() && l.provider === prov
-    );
-    const baseQty = lots.length > 0
-      ? lots.reduce((sum, l) => sum + l.remainingQuantity, 0)
-      : 0;
+    const lots = remainingLots.filter((l) => l.symbol === sym.toUpperCase() && l.provider === prov);
+    const baseQty = lots.length > 0 ? lots.reduce((sum, l) => sum + l.remainingQuantity, 0) : 0;
     // R4: เมื่อ edit SELL — คืน lots ที่ trade นี้กำลังกินอยู่
-    if (trade && trade.type === 'SELL' && trade.symbol === sym.toUpperCase() && trade.provider === prov) {
+    if (
+      trade &&
+      trade.type === 'SELL' &&
+      trade.symbol === sym.toUpperCase() &&
+      trade.provider === prov
+    ) {
       return baseQty + trade.quantity;
     }
     return baseQty;
   };
 
-  const currentAvailableQty = watchedType === 'SELL'
-    ? getAvailableQty(watchedSymbol, watchedProvider)
-    : null;
+  const currentAvailableQty =
+    watchedType === 'SELL' ? getAvailableQty(watchedSymbol, watchedProvider) : null;
 
-  const hasQuantityError = !!errors.quantity || (watchedType === 'SELL' && currentAvailableQty !== null && currentAvailableQty === 0);
+  const hasQuantityError =
+    !!errors.quantity ||
+    (watchedType === 'SELL' && currentAvailableQty !== null && currentAvailableQty === 0);
 
   const grossAmountRegistration = register('grossAmountUSD', {
-    setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+    setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
   });
   const grossAmountInputProps = {
     ...grossAmountRegistration,
@@ -427,9 +450,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                 name="symbol"
                 control={control}
                 render={({ field }) => {
-                  const selectValue = field.value
-                    ? `sell|${field.value}|${watchedProvider}`
-                    : '';
+                  const selectValue = field.value ? `sell|${field.value}|${watchedProvider}` : '';
 
                   if (allSellableOptions.length === 0) {
                     return (
@@ -441,7 +462,9 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                         >
                           <option>{t('trade:sellSymbolEmpty')}</option>
                         </select>
-                        {errors.symbol && <span className="error-msg">{errors.symbol.message}</span>}
+                        {errors.symbol && (
+                          <span className="error-msg">{errors.symbol.message}</span>
+                        )}
                       </>
                     );
                   }
@@ -466,18 +489,20 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                           <option value="" disabled>
                             {t('trade:sellSelectSymbol')}
                           </option>
-                          {allSellableOptions.map(opt => {
+                          {allSellableOptions.map((opt) => {
                             const optValue = `sell|${opt.symbol}|${opt.provider}`;
                             if (opt.totalRemaining === 0) {
                               return (
                                 <option key={optValue} value={optValue}>
-                                  {opt.symbol} @ {opt.provider} — 0 {t('trade:sharesAvailable')} ({t('trade:sharesSoldOut')})
+                                  {opt.symbol} @ {opt.provider} — 0 {t('trade:sharesAvailable')} (
+                                  {t('trade:sharesSoldOut')})
                                 </option>
                               );
                             }
                             return (
                               <option key={optValue} value={optValue}>
-                                {opt.symbol} @ {opt.provider} — {opt.totalRemaining} {t('trade:sharesAvailable')}
+                                {opt.symbol} @ {opt.provider} — {opt.totalRemaining}{' '}
+                                {t('trade:sharesAvailable')}
                               </option>
                             );
                           })}
@@ -490,11 +515,16 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                       {!watchedSymbol && (
                         <span className="hint-text">ⓘ {t('trade:sellSelectFirst')}</span>
                       )}
-                      {watchedSymbol && currentAvailableQty !== null && currentAvailableQty === 0 && (
-                        <span className="error-msg">
-                          {t('trade:noLotsAvailable', { symbol: watchedSymbol, provider: watchedProvider })}
-                        </span>
-                      )}
+                      {watchedSymbol &&
+                        currentAvailableQty !== null &&
+                        currentAvailableQty === 0 && (
+                          <span className="error-msg">
+                            {t('trade:noLotsAvailable', {
+                              symbol: watchedSymbol,
+                              provider: watchedProvider,
+                            })}
+                          </span>
+                        )}
                       {errors.provider && (
                         <span className="error-msg">{errors.provider.message}</span>
                       )}
@@ -526,20 +556,23 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                 control={control}
                 render={({ field }) => (
                   <select id="trade-provider" {...field}>
-                    {PROVIDER_OPTIONS.map(p => {
-                      const label = p === 'Dime' ? t('trade:providerDime') :
-                                    p === 'Liberator' ? t('trade:providerLiberator') :
-                                    t('trade:providerFinansiaSyrus');
+                    {PROVIDER_OPTIONS.map((p) => {
+                      const label =
+                        p === 'Dime'
+                          ? t('trade:providerDime')
+                          : p === 'Liberator'
+                            ? t('trade:providerLiberator')
+                            : t('trade:providerFinansiaSyrus');
                       return (
-                        <option key={p} value={p}>{label}</option>
+                        <option key={p} value={p}>
+                          {label}
+                        </option>
                       );
                     })}
                   </select>
                 )}
               />
-              {errors.provider && (
-                <span className="error-msg">{errors.provider.message}</span>
-              )}
+              {errors.provider && <span className="error-msg">{errors.provider.message}</span>}
             </div>
           </div>
         )}
@@ -555,7 +588,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
               min="0"
               placeholder="e.g. 10"
               {...register('quantity', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
               className={errors.quantity ? 'input-error' : ''}
             />
@@ -571,7 +604,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
               min="0"
               placeholder="e.g. 185.50"
               {...register('priceUSD', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
               className={errors.priceUSD ? 'input-error' : ''}
             />
@@ -582,7 +615,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
         <details
           className="form-collapsible"
           open={isSecondaryExpanded}
-          onToggle={e => setSecondaryOpen((e.currentTarget as HTMLDetailsElement).open)}
+          onToggle={(e) => setSecondaryOpen((e.currentTarget as HTMLDetailsElement).open)}
         >
           <summary className="form-collapsible-summary">
             <span className="form-collapsible-title">
@@ -637,11 +670,13 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                   min="0"
                   placeholder="e.g. 1.50"
                   {...register('commissionUSD', {
-                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                    setValueAs: (v) => (v === '' || v == null ? 0 : Number(v)),
                   })}
                   className={errors.commissionUSD ? 'input-error' : ''}
                 />
-                {errors.commissionUSD && <span className="error-msg">{errors.commissionUSD.message}</span>}
+                {errors.commissionUSD && (
+                  <span className="error-msg">{errors.commissionUSD.message}</span>
+                )}
               </div>
               <div className="form-group">
                 <label htmlFor="trade-vat">{t('trade:formVat')}</label>
@@ -653,7 +688,7 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                   min="0"
                   placeholder="e.g. 0.11"
                   {...register('vatUSD', {
-                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                    setValueAs: (v) => (v === '' || v == null ? 0 : Number(v)),
                   })}
                   className={errors.vatUSD ? 'input-error' : ''}
                 />
@@ -669,11 +704,13 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                   min="0"
                   placeholder="e.g. 0.25"
                   {...register('exchangeFeeUSD', {
-                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                    setValueAs: (v) => (v === '' || v == null ? 0 : Number(v)),
                   })}
                   className={errors.exchangeFeeUSD ? 'input-error' : ''}
                 />
-                {errors.exchangeFeeUSD && <span className="error-msg">{errors.exchangeFeeUSD.message}</span>}
+                {errors.exchangeFeeUSD && (
+                  <span className="error-msg">{errors.exchangeFeeUSD.message}</span>
+                )}
               </div>
               {watchedType === 'SELL' && (
                 <div className="form-group">
@@ -686,11 +723,13 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                     min="0"
                     placeholder="e.g. 0.10"
                     {...register('tafFeeUSD', {
-                      setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                      setValueAs: (v) => (v === '' || v == null ? 0 : Number(v)),
                     })}
                     className={errors.tafFeeUSD ? 'input-error' : ''}
                   />
-                  {errors.tafFeeUSD && <span className="error-msg">{errors.tafFeeUSD.message}</span>}
+                  {errors.tafFeeUSD && (
+                    <span className="error-msg">{errors.tafFeeUSD.message}</span>
+                  )}
                 </div>
               )}
             </div>
@@ -706,11 +745,13 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
                   min="0"
                   placeholder="e.g. 0.50"
                   {...register('commissionRebateUSD', {
-                    setValueAs: v => (v === '' || v == null ? 0 : Number(v)),
+                    setValueAs: (v) => (v === '' || v == null ? 0 : Number(v)),
                   })}
                   className={errors.commissionRebateUSD ? 'input-error' : ''}
                 />
-                {errors.commissionRebateUSD && <span className="error-msg">{errors.commissionRebateUSD.message}</span>}
+                {errors.commissionRebateUSD && (
+                  <span className="error-msg">{errors.commissionRebateUSD.message}</span>
+                )}
               </div>
             </div>
 
@@ -738,16 +779,16 @@ export function TradeForm({ trade, onSubmit, onCancel, onValidate, remainingLots
             </div>
             <div className="trade-live-summary-item is-total">
               <span className="trade-live-summary-label">
-                {watchedType === 'BUY' ? t('trade:formSummaryBuyNet') : t('trade:formSummarySellNet')}
+                {watchedType === 'BUY'
+                  ? t('trade:formSummaryBuyNet')
+                  : t('trade:formSummarySellNet')}
               </span>
               <span className="trade-live-summary-value">${liveSummary.netTotal.toFixed(2)}</span>
             </div>
           </div>
         )}
 
-        {errors.root && (
-          <div className="validation-error">{errors.root.message}</div>
-        )}
+        {errors.root && <div className="validation-error">{errors.root.message}</div>}
 
         <div className="form-actions">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>

@@ -31,17 +31,13 @@ export function ChangePasswordDialog({
     () =>
       z
         .object({
-          currentPassword: z
-            .string()
-            .min(1, { message: t('auth:currentPasswordRequired') }),
+          currentPassword: z.string().min(1, { message: t('auth:currentPasswordRequired') }),
           newPassword: z
             .string()
             .min(MIN_PASSWORD_LENGTH, { message: t('auth:passwordMinLength') }),
-          confirmNewPassword: z
-            .string()
-            .min(1, { message: t('auth:confirmPasswordRequired') }),
+          confirmNewPassword: z.string().min(1, { message: t('auth:confirmPasswordRequired') }),
         })
-        .refine(data => data.newPassword === data.confirmNewPassword, {
+        .refine((data) => data.newPassword === data.confirmNewPassword, {
           message: t('auth:passwordMismatch'),
           path: ['confirmNewPassword'],
         }),
@@ -117,9 +113,7 @@ export function ChangePasswordDialog({
             className={errors.newPassword ? 'input-error' : ''}
             {...register('newPassword')}
           />
-          {errors.newPassword && (
-            <span className="error-msg">{errors.newPassword.message}</span>
-          )}
+          {errors.newPassword && <span className="error-msg">{errors.newPassword.message}</span>}
         </div>
 
         <div className="form-group">
@@ -139,12 +133,7 @@ export function ChangePasswordDialog({
         </div>
 
         <div className="form-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={onCancel}
-            disabled={loading}
-          >
+          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={loading}>
             {t('common:cancel')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={loading}>
@@ -155,4 +144,3 @@ export function ChangePasswordDialog({
     </BaseDialog>
   );
 }
-

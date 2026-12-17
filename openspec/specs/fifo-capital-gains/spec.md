@@ -34,7 +34,7 @@ Defines core trade ledger validation, provider-isolated FIFO cost-basis matching
 
 ### Requirement: FIFO lots are isolated by symbol and provider in chronological order
 
-`computeAllRealizedGains` SHALL sort trades chronologically by `date` (lexicographic `YYYY-MM-DD` comparison) with a deterministic `BUY`-before-`SELL` tie-breaker on identical dates, maintain separate FIFO queues keyed by trimmed uppercase `symbol|provider`, and derive provider breakdowns from `PROVIDER_OPTIONS`. A `SELL` trade SHALL consume lots only from the matching `symbol|provider` queue, never across providers, SHALL compute unit buy cost as `calculateBuyCostUSD(buy) / buy.quantity`, and SHALL apply a shared fractional-share epsilon (`QTY_EPSILON`) so IEEE 754 representation drift neither leaves phantom dust lots nor fails exact fractional sells.
+`computeAllRealizedGains` SHALL sort trades deterministically by `(date, type === 'BUY' ? -1 : 1, id)`, maintain separate FIFO queues keyed by trimmed uppercase `symbol|provider`, derive provider breakdowns from `PROVIDER_OPTIONS`, and apply `QTY_EPSILON` to avoid float dust. UI views (`TradeTable` and `TradesTab`) SHALL read memoized realized gains without render-time recalculation and render formatted USD currency cleanly.
 
 #### Scenario: Same symbol at different providers uses separate lot queues
 
@@ -55,6 +55,16 @@ Defines core trade ledger validation, provider-isolated FIFO cost-basis matching
 
 - **WHEN** trades are `BUY 0.3, SELL 0.1, SELL 0.2`, or `BUY 0.7, BUY 0.1, SELL 0.8`, or `BUY 0.1, BUY 0.1, BUY 0.6, SELL 0.8`, or `BUY 0.1, BUY 0.2, SELL 0.3`
 - **THEN** `validateSellLots` and `computeAllRealizedGains` agree, all sells succeed without `Insufficient lots`, and zero dust lots remain in `remainingLots`
+
+#### Scenario: Same-day BUY trades consume in deterministic id order regardless of array order
+
+- **WHEN** two `BUY` trades on the same date for the same `symbol|provider` have different costs and are passed in reversed input array orders before a partial `SELL`
+- **THEN** `computeAllRealizedGains` produces identical `buyCostBasisUSD` and `gainUSD` ordered deterministically by `(date, type, id)`
+
+#### Scenario: TradeTable reads memoized gains and TradesTab renders formatted provider USD totals
+
+- **WHEN** `TradesTab` and `TradeTable` render multiple BUY/SELL rows and provider breakdowns
+- **THEN** `TradeTable` does not invoke `computeAllRealizedGains` during render and `TradesTab` renders formatted USD values without literal `{formatUsd(...)}` text
 
 ### Requirement: Selling more shares than available in the provider queue is rejected
 

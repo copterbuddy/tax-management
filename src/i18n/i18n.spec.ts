@@ -5,7 +5,8 @@ import i18next from './index';
 const SRC_ROOT = path.resolve(__dirname, '..');
 const LOCALES_ROOT = path.resolve(__dirname, 'locales');
 const LANGS = ['th', 'en'] as const;
-const DECORATIVE_EMOJIS = /[\u{1F4CA}\u{2795}\u{270F}\u{1F4B0}\u{1F3E6}\u{1F4A1}\u{1F4BE}\u{1F9FE}\u{1F441}\u{26A0}\u{2705}\u{25B6}\u{25BC}\u{274C}]/u;
+const DECORATIVE_EMOJIS =
+  /[\u{1F4CA}\u{2795}\u{270F}\u{1F4B0}\u{1F3E6}\u{1F4A1}\u{1F4BE}\u{1F9FE}\u{1F441}\u{26A0}\u{2705}\u{25B6}\u{25BC}\u{274C}]/u;
 
 type LocaleMap = Record<string, Record<string, string>>;
 

@@ -90,9 +90,7 @@ export const handleUnauthorized = createAsyncThunk<void, AuthError | void>(
   async (error, { dispatch }) => {
     clearStoredToken();
     dispatch(
-      authSlice.actions.unauthorized(
-        error || { code: 'UNAUTHORIZED', message: 'Session expired' },
-      ),
+      authSlice.actions.unauthorized(error || { code: 'UNAUTHORIZED', message: 'Session expired' }),
     );
     resetAllLedgers(dispatch);
   },

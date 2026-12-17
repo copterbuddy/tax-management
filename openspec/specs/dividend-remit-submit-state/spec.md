@@ -1,6 +1,7 @@
 # dividend-remit-submit-state Specification
 
 ## Purpose
+
 Defines when the dividend remittance submit button is enabled or disabled, so a user with all required fields filled can always submit the remittance.
 
 ## Requirements

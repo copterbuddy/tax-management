@@ -14,12 +14,12 @@ import {
   applyReinvestedAmount,
   computeGainSummary,
   computeTaxSummary,
-  formatGainIndicator,
   notionalUSD,
   isNotionalFromFallback,
   notionalMismatchUSD,
   validateRemittance,
 } from './fifoEngine';
+import { formatGainIndicator } from '../utils/format';
 import type {
   TradeTransaction,
   FifoLot,
@@ -77,12 +77,25 @@ describe('calculateBuyCostUSD', () => {
   });
 
   it('includes exchangeFeeUSD in BUY cost', () => {
-    const trade = makeTrade({ type: 'BUY', quantity: 10, priceUSD: 150, commissionUSD: 1, exchangeFeeUSD: 0.5 });
+    const trade = makeTrade({
+      type: 'BUY',
+      quantity: 10,
+      priceUSD: 150,
+      commissionUSD: 1,
+      exchangeFeeUSD: 0.5,
+    });
     expect(calculateBuyCostUSD(trade)).toBe(150 * 10 + 1 + 0.5); // 1501.5
   });
 
   it('tafFeeUSD is NOT included in BUY cost (only for SELL)', () => {
-    const trade = makeTrade({ type: 'BUY', quantity: 10, priceUSD: 150, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 999 });
+    const trade = makeTrade({
+      type: 'BUY',
+      quantity: 10,
+      priceUSD: 150,
+      commissionUSD: 1,
+      exchangeFeeUSD: 0.5,
+      tafFeeUSD: 999,
+    });
     // tafFee is only subtracted on SELL, not added on BUY
     expect(calculateBuyCostUSD(trade)).toBe(150 * 10 + 1 + 0.5); // 1501.5
   });
@@ -102,42 +115,98 @@ describe('calculateSellRevenueUSD', () => {
   });
 
   it('subtracts exchangeFeeUSD from SELL revenue', () => {
-    const trade = makeTrade({ type: 'SELL', quantity: 10, priceUSD: 200, commissionUSD: 2, exchangeFeeUSD: 0.5 });
+    const trade = makeTrade({
+      type: 'SELL',
+      quantity: 10,
+      priceUSD: 200,
+      commissionUSD: 2,
+      exchangeFeeUSD: 0.5,
+    });
     expect(calculateSellRevenueUSD(trade)).toBe(200 * 10 - 2 - 0.5); // 1997.5
   });
 
   it('subtracts tafFeeUSD from SELL revenue', () => {
-    const trade = makeTrade({ type: 'SELL', quantity: 10, priceUSD: 200, commissionUSD: 2, exchangeFeeUSD: 0.5, tafFeeUSD: 0.15 });
+    const trade = makeTrade({
+      type: 'SELL',
+      quantity: 10,
+      priceUSD: 200,
+      commissionUSD: 2,
+      exchangeFeeUSD: 0.5,
+      tafFeeUSD: 0.15,
+    });
     expect(calculateSellRevenueUSD(trade)).toBe(200 * 10 - 2 - 0.5 - 0.15); // 1997.35
   });
 
   it('subtracts all three fees from SELL revenue', () => {
-    const trade = makeTrade({ type: 'SELL', quantity: 5, priceUSD: 100, commissionUSD: 1, exchangeFeeUSD: 0.3, tafFeeUSD: 0.08 });
+    const trade = makeTrade({
+      type: 'SELL',
+      quantity: 5,
+      priceUSD: 100,
+      commissionUSD: 1,
+      exchangeFeeUSD: 0.3,
+      tafFeeUSD: 0.08,
+    });
     expect(calculateSellRevenueUSD(trade)).toBe(100 * 5 - 1 - 0.3 - 0.08); // 498.62
   });
 
   it('subtracts commissionRebateUSD from BUY cost (reduces cost)', () => {
-    const trade = makeTrade({ type: 'BUY', quantity: 10, priceUSD: 150, commissionUSD: 1, exchangeFeeUSD: 0.5, commissionRebateUSD: 0.5 });
+    const trade = makeTrade({
+      type: 'BUY',
+      quantity: 10,
+      priceUSD: 150,
+      commissionUSD: 1,
+      exchangeFeeUSD: 0.5,
+      commissionRebateUSD: 0.5,
+    });
     expect(calculateBuyCostUSD(trade)).toBe(150 * 10 + 1 + 0.5 - 0.5); // 1501
   });
 
   it('adds commissionRebateUSD to SELL revenue (increases revenue)', () => {
-    const trade = makeTrade({ type: 'SELL', quantity: 10, priceUSD: 200, commissionUSD: 2, exchangeFeeUSD: 0.5, tafFeeUSD: 0.15, commissionRebateUSD: 1 });
+    const trade = makeTrade({
+      type: 'SELL',
+      quantity: 10,
+      priceUSD: 200,
+      commissionUSD: 2,
+      exchangeFeeUSD: 0.5,
+      tafFeeUSD: 0.15,
+      commissionRebateUSD: 1,
+    });
     expect(calculateSellRevenueUSD(trade)).toBe(200 * 10 - 2 - 0.5 - 0.15 + 1); // 1998.35
   });
 
   it('zero rebate — same as before', () => {
-    const trade = makeTrade({ type: 'BUY', quantity: 10, priceUSD: 150, commissionUSD: 1, exchangeFeeUSD: 0.5 });
+    const trade = makeTrade({
+      type: 'BUY',
+      quantity: 10,
+      priceUSD: 150,
+      commissionUSD: 1,
+      exchangeFeeUSD: 0.5,
+    });
     expect(calculateBuyCostUSD(trade)).toBe(150 * 10 + 1 + 0.5); // 1501.5
   });
 
   it('includes vatUSD in BUY cost (like commission)', () => {
-    const trade = makeTrade({ type: 'BUY', quantity: 10, priceUSD: 150, commissionUSD: 1, exchangeFeeUSD: 0.5, vatUSD: 0.07 });
+    const trade = makeTrade({
+      type: 'BUY',
+      quantity: 10,
+      priceUSD: 150,
+      commissionUSD: 1,
+      exchangeFeeUSD: 0.5,
+      vatUSD: 0.07,
+    });
     expect(calculateBuyCostUSD(trade)).toBe(150 * 10 + 1 + 0.5 + 0.07); // 1501.57
   });
 
   it('subtracts vatUSD from SELL revenue (like commission)', () => {
-    const trade = makeTrade({ type: 'SELL', quantity: 10, priceUSD: 200, commissionUSD: 2, exchangeFeeUSD: 0.5, tafFeeUSD: 0.15, vatUSD: 0.14 });
+    const trade = makeTrade({
+      type: 'SELL',
+      quantity: 10,
+      priceUSD: 200,
+      commissionUSD: 2,
+      exchangeFeeUSD: 0.5,
+      tafFeeUSD: 0.15,
+      vatUSD: 0.14,
+    });
     expect(calculateSellRevenueUSD(trade)).toBe(200 * 10 - 2 - 0.5 - 0.15 - 0.14); // 1997.21
   });
 });
@@ -166,9 +235,7 @@ describe('calculateUnitCostUSD', () => {
 describe('validateSellLots', () => {
   it('valid — sufficient lots', () => {
     const sell = makeTrade({ type: 'SELL', quantity: 5 });
-    const lots: FifoLot[] = [
-      makeLot({ remainingQuantity: 10, originalQuantity: 10 }),
-    ];
+    const lots: FifoLot[] = [makeLot({ remainingQuantity: 10, originalQuantity: 10 })];
     const result = validateSellLots(sell, lots);
     expect(result.valid).toBe(true);
     expect(result.availableQuantity).toBe(10);
@@ -177,14 +244,12 @@ describe('validateSellLots', () => {
 
   it('invalid — insufficient lots', () => {
     const sell = makeTrade({ type: 'SELL', quantity: 15 });
-    const lots: FifoLot[] = [
-      makeLot({ remainingQuantity: 10, originalQuantity: 10 }),
-    ];
+    const lots: FifoLot[] = [makeLot({ remainingQuantity: 10, originalQuantity: 10 })];
     const result = validateSellLots(sell, lots);
     expect(result.valid).toBe(false);
     expect(result.availableQuantity).toBe(10);
     expect(result.requestedQuantity).toBe(15);
-    expect(result.message).toContain('Insufficient lots');
+    expect(result.code).toBe('insufficientLots');
   });
 
   it('invalid — no lots at all', () => {
@@ -197,9 +262,7 @@ describe('validateSellLots', () => {
 
   it('valid — exact quantity match', () => {
     const sell = makeTrade({ type: 'SELL', quantity: 10 });
-    const lots: FifoLot[] = [
-      makeLot({ remainingQuantity: 10, originalQuantity: 10 }),
-    ];
+    const lots: FifoLot[] = [makeLot({ remainingQuantity: 10, originalQuantity: 10 })];
     const result = validateSellLots(sell, lots);
     expect(result.valid).toBe(true);
   });
@@ -213,9 +276,7 @@ describe('processSellTrade', () => {
     // Matched 5 @ unitCost $150.1 → cost = 5 * 150.1 = $750.5
     // Gain = $998 - $750.5 = $247.5
     const sell = makeTrade({ type: 'SELL', quantity: 5, priceUSD: 200, commissionUSD: 2 });
-    const lots: FifoLot[] = [
-      makeLot({ tradeId: 'b1', remainingQuantity: 10, unitCostUSD: 150.1 }),
-    ];
+    const lots: FifoLot[] = [makeLot({ tradeId: 'b1', remainingQuantity: 10, unitCostUSD: 150.1 })];
 
     const { result, updatedLots } = processSellTrade(sell, lots);
 
@@ -252,11 +313,9 @@ describe('processSellTrade', () => {
 
   it('throws when not enough lots', () => {
     const sell = makeTrade({ type: 'SELL', quantity: 20 });
-    const lots: FifoLot[] = [
-      makeLot({ remainingQuantity: 10 }),
-    ];
+    const lots: FifoLot[] = [makeLot({ remainingQuantity: 10 })];
 
-    expect(() => processSellTrade(sell, lots)).toThrow('Insufficient lots');
+    expect(() => processSellTrade(sell, lots)).toThrow('INSUFFICIENT_LOTS');
   });
 
   it('gainPercent computed correctly', () => {
@@ -264,9 +323,7 @@ describe('processSellTrade', () => {
     // SELL: 10 × $200 - $2 = $1998
     // Gain: $1998 - $1501 = $497, gainPercent: 497/1998
     const sell = makeTrade({ type: 'SELL', quantity: 10, priceUSD: 200, commissionUSD: 2 });
-    const lots: FifoLot[] = [
-      makeLot({ remainingQuantity: 10, unitCostUSD: 150.1 }),
-    ];
+    const lots: FifoLot[] = [makeLot({ remainingQuantity: 10, unitCostUSD: 150.1 })];
 
     const { result } = processSellTrade(sell, lots);
     expect(result.gainPercent).toBeCloseTo(result.gainUSD / result.sellRevenueUSD);
@@ -278,9 +335,36 @@ describe('processSellTrade', () => {
 describe('computeAllRealizedGains', () => {
   it('FIFO matches same symbol + same provider only', () => {
     const trades: TradeTransaction[] = [
-      makeTrade({ id: 'b1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 }),
-      makeTrade({ id: 'b2', date: '2026-01-02', symbol: 'AAPL', type: 'BUY', provider: 'Liberator', quantity: 10, priceUSD: 160, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-10', symbol: 'AAPL', type: 'SELL', provider: 'Dime', quantity: 5, priceUSD: 200, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 150,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b2',
+        date: '2026-01-02',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Liberator',
+        quantity: 10,
+        priceUSD: 160,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-10',
+        symbol: 'AAPL',
+        type: 'SELL',
+        provider: 'Dime',
+        quantity: 5,
+        priceUSD: 200,
+        commissionUSD: 0,
+      }),
     ];
 
     const { gains } = computeAllRealizedGains(trades);
@@ -293,19 +377,73 @@ describe('computeAllRealizedGains', () => {
 
   it('cross-provider SELL throws', () => {
     const trades: TradeTransaction[] = [
-      makeTrade({ id: 'b1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-10', symbol: 'AAPL', type: 'SELL', provider: 'Liberator', quantity: 5, priceUSD: 200, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 150,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-10',
+        symbol: 'AAPL',
+        type: 'SELL',
+        provider: 'Liberator',
+        quantity: 5,
+        priceUSD: 200,
+        commissionUSD: 0,
+      }),
     ];
 
-    expect(() => computeAllRealizedGains(trades)).toThrow('Insufficient lots');
+    expect(() => computeAllRealizedGains(trades)).toThrow('INSUFFICIENT_LOTS');
   });
 
   it('multi-provider — separate pools', () => {
     const trades: TradeTransaction[] = [
-      makeTrade({ id: 'b1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 }),
-      makeTrade({ id: 'b2', date: '2026-01-02', symbol: 'AAPL', type: 'BUY', provider: 'Liberator', quantity: 20, priceUSD: 160, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-10', symbol: 'AAPL', type: 'SELL', provider: 'Dime', quantity: 8, priceUSD: 200, commissionUSD: 0 }),
-      makeTrade({ id: 's2', date: '2026-01-11', symbol: 'AAPL', type: 'SELL', provider: 'Liberator', quantity: 5, priceUSD: 200, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 150,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b2',
+        date: '2026-01-02',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Liberator',
+        quantity: 20,
+        priceUSD: 160,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-10',
+        symbol: 'AAPL',
+        type: 'SELL',
+        provider: 'Dime',
+        quantity: 8,
+        priceUSD: 200,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's2',
+        date: '2026-01-11',
+        symbol: 'AAPL',
+        type: 'SELL',
+        provider: 'Liberator',
+        quantity: 5,
+        priceUSD: 200,
+        commissionUSD: 0,
+      }),
     ];
 
     const { gains, remainingLots } = computeAllRealizedGains(trades);
@@ -323,9 +461,36 @@ describe('computeAllRealizedGains', () => {
 
   it('trades sorted by date — FIFO order respected', () => {
     const trades: TradeTransaction[] = [
-      makeTrade({ id: 'b2', date: '2026-02-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 'b1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-03-01', symbol: 'AAPL', type: 'SELL', provider: 'Dime', quantity: 10, priceUSD: 200, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b2',
+        date: '2026-02-01',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 150,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-03-01',
+        symbol: 'AAPL',
+        type: 'SELL',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 200,
+        commissionUSD: 0,
+      }),
     ];
 
     const { gains } = computeAllRealizedGains(trades);
@@ -337,8 +502,26 @@ describe('computeAllRealizedGains', () => {
 
   it('loss trade — negative gainUSD', () => {
     const trades: TradeTransaction[] = [
-      makeTrade({ id: 'b1', date: '2026-01-01', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 200, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-10', symbol: 'AAPL', type: 'SELL', provider: 'Dime', quantity: 10, priceUSD: 150, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 200,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-10',
+        symbol: 'AAPL',
+        type: 'SELL',
+        provider: 'Dime',
+        quantity: 10,
+        priceUSD: 150,
+        commissionUSD: 0,
+      }),
     ];
 
     const { gains } = computeAllRealizedGains(trades);
@@ -421,36 +604,86 @@ describe('applyRemittance', () => {
 
   it('throws on zero amount', () => {
     const gainResult = {
-      sellTradeId: 's1', sellDate: '2026-01-10', symbol: 'AAPL', provider: 'Dime' as const,
-      sellQuantity: 10, sellRevenueUSD: 2000, buyCostBasisUSD: 1500, gainUSD: 500,
-      gainPercent: 0.25, matchedLots: [], totalRemittedUSD: 0, remainingProceedsUSD: 2000,
-      remittances: [], taxableGainTHB: 0,
+      sellTradeId: 's1',
+      sellDate: '2026-01-10',
+      symbol: 'AAPL',
+      provider: 'Dime' as const,
+      sellQuantity: 10,
+      sellRevenueUSD: 2000,
+      buyCostBasisUSD: 1500,
+      gainUSD: 500,
+      gainPercent: 0.25,
+      matchedLots: [],
+      totalRemittedUSD: 0,
+      remainingProceedsUSD: 2000,
+      remittances: [],
+      taxableGainTHB: 0,
     };
-    const remittance = { id: 'r1', sellTradeId: 's1', amountUSD: 0, remitDate: '2026-02-01', fxRateTHB: 36 };
+    const remittance = {
+      id: 'r1',
+      sellTradeId: 's1',
+      amountUSD: 0,
+      remitDate: '2026-02-01',
+      fxRateTHB: 36,
+    };
 
-    expect(() => applyRemittance(gainResult, remittance)).toThrow('must be positive');
+    expect(() => applyRemittance(gainResult, remittance)).toThrow('INVALID_REMITTANCE:nonPositive');
   });
 
   it('throws when remittance exceeds remaining proceeds', () => {
     const gainResult = {
-      sellTradeId: 's1', sellDate: '2026-01-10', symbol: 'AAPL', provider: 'Dime' as const,
-      sellQuantity: 10, sellRevenueUSD: 2000, buyCostBasisUSD: 1500, gainUSD: 500,
-      gainPercent: 0.25, matchedLots: [], totalRemittedUSD: 1500, remainingProceedsUSD: 500,
-      remittances: [], taxableGainTHB: 0,
+      sellTradeId: 's1',
+      sellDate: '2026-01-10',
+      symbol: 'AAPL',
+      provider: 'Dime' as const,
+      sellQuantity: 10,
+      sellRevenueUSD: 2000,
+      buyCostBasisUSD: 1500,
+      gainUSD: 500,
+      gainPercent: 0.25,
+      matchedLots: [],
+      totalRemittedUSD: 1500,
+      remainingProceedsUSD: 500,
+      remittances: [],
+      taxableGainTHB: 0,
     };
-    const remittance = { id: 'r1', sellTradeId: 's1', amountUSD: 1000, remitDate: '2026-02-01', fxRateTHB: 36 };
+    const remittance = {
+      id: 'r1',
+      sellTradeId: 's1',
+      amountUSD: 1000,
+      remitDate: '2026-02-01',
+      fxRateTHB: 36,
+    };
 
-    expect(() => applyRemittance(gainResult, remittance)).toThrow('exceeds remaining proceeds');
+    expect(() => applyRemittance(gainResult, remittance)).toThrow(
+      'INVALID_REMITTANCE:exceedsProceeds',
+    );
   });
 
   it('accepts the exact remaining proceeds as the last remittance', () => {
     const gainResult = {
-      sellTradeId: 's1', sellDate: '2026-01-10', symbol: 'AAPL', provider: 'Dime' as const,
-      sellQuantity: 10, sellRevenueUSD: 2000, buyCostBasisUSD: 1500, gainUSD: 500,
-      gainPercent: 0.25, matchedLots: [], totalRemittedUSD: 1500, remainingProceedsUSD: 500,
-      remittances: [], taxableGainTHB: 0,
+      sellTradeId: 's1',
+      sellDate: '2026-01-10',
+      symbol: 'AAPL',
+      provider: 'Dime' as const,
+      sellQuantity: 10,
+      sellRevenueUSD: 2000,
+      buyCostBasisUSD: 1500,
+      gainUSD: 500,
+      gainPercent: 0.25,
+      matchedLots: [],
+      totalRemittedUSD: 1500,
+      remainingProceedsUSD: 500,
+      remittances: [],
+      taxableGainTHB: 0,
     };
-    const remittance = { id: 'r1', sellTradeId: 's1', amountUSD: 500, remitDate: '2026-02-01', fxRateTHB: 36 };
+    const remittance = {
+      id: 'r1',
+      sellTradeId: 's1',
+      amountUSD: 500,
+      remitDate: '2026-02-01',
+      fxRateTHB: 36,
+    };
 
     expect(validateRemittance(gainResult, remittance)).toEqual({ valid: true });
     expect(applyRemittance(gainResult, remittance).remainingProceedsUSD).toBe(0);
@@ -458,12 +691,28 @@ describe('applyRemittance', () => {
 
   it('loss trade — taxableGainTHB stays 0', () => {
     const gainResult = {
-      sellTradeId: 's1', sellDate: '2026-01-10', symbol: 'AAPL', provider: 'Dime' as const,
-      sellQuantity: 10, sellRevenueUSD: 1000, buyCostBasisUSD: 1500, gainUSD: -500,
-      gainPercent: -0.5, matchedLots: [], totalRemittedUSD: 0, remainingProceedsUSD: 1000,
-      remittances: [], taxableGainTHB: 0,
+      sellTradeId: 's1',
+      sellDate: '2026-01-10',
+      symbol: 'AAPL',
+      provider: 'Dime' as const,
+      sellQuantity: 10,
+      sellRevenueUSD: 1000,
+      buyCostBasisUSD: 1500,
+      gainUSD: -500,
+      gainPercent: -0.5,
+      matchedLots: [],
+      totalRemittedUSD: 0,
+      remainingProceedsUSD: 1000,
+      remittances: [],
+      taxableGainTHB: 0,
     };
-    const remittance = { id: 'r1', sellTradeId: 's1', amountUSD: 500, remitDate: '2026-02-01', fxRateTHB: 36 };
+    const remittance = {
+      id: 'r1',
+      sellTradeId: 's1',
+      amountUSD: 500,
+      remitDate: '2026-02-01',
+      fxRateTHB: 36,
+    };
 
     const result = applyRemittance(gainResult, remittance);
 
@@ -478,14 +727,28 @@ describe('applyRemittance', () => {
 describe('validateRemittance', () => {
   /** Sale with 2,000 of proceeds, 1,500 remitted, so 500 still available. */
   const gainWithRoom = (): RealizedGainResult => ({
-    sellTradeId: 's1', sellDate: '2026-01-10', symbol: 'AAPL', provider: 'Dime' as const,
-    sellQuantity: 10, sellRevenueUSD: 2000, buyCostBasisUSD: 1500, gainUSD: 500,
-    gainPercent: 0.25, matchedLots: [], totalRemittedUSD: 1500, remainingProceedsUSD: 500,
-    remittances: [], taxableGainTHB: 0,
+    sellTradeId: 's1',
+    sellDate: '2026-01-10',
+    symbol: 'AAPL',
+    provider: 'Dime' as const,
+    sellQuantity: 10,
+    sellRevenueUSD: 2000,
+    buyCostBasisUSD: 1500,
+    gainUSD: 500,
+    gainPercent: 0.25,
+    matchedLots: [],
+    totalRemittedUSD: 1500,
+    remainingProceedsUSD: 500,
+    remittances: [],
+    taxableGainTHB: 0,
   });
 
   const remittanceOf = (amountUSD: number, sellTradeId = 's1'): RemittanceRecord => ({
-    id: `r-${amountUSD}`, sellTradeId, amountUSD, remitDate: '2026-02-01', fxRateTHB: 36,
+    id: `r-${amountUSD}`,
+    sellTradeId,
+    amountUSD,
+    remitDate: '2026-02-01',
+    fxRateTHB: 36,
   });
 
   it('rejects zero and negative amounts', () => {
@@ -501,14 +764,15 @@ describe('validateRemittance', () => {
     const result = validateRemittance(gainWithRoom(), remittanceOf(500.006));
 
     expect(result.valid).toBe(false);
-    expect(result.message).toContain('500.00');
+    expect(result.code).toBe('exceedsProceeds');
+    expect(result.availableUSD).toBeCloseTo(500, 2);
   });
 
   it('rejects a remittance recorded against another sale', () => {
     const result = validateRemittance(gainWithRoom(), remittanceOf(100, 's2'));
 
     expect(result.valid).toBe(false);
-    expect(result.message).toContain('does not match');
+    expect(result.code).toBe('saleMismatch');
   });
 
   it('agrees with applyRemittance for the same input', () => {
@@ -522,7 +786,7 @@ describe('validateRemittance', () => {
       if (verdict.valid) {
         expect(() => applyRemittance(gain, remittance)).not.toThrow();
       } else {
-        expect(() => applyRemittance(gain, remittance)).toThrow(verdict.message);
+        expect(() => applyRemittance(gain, remittance)).toThrow(verdict.code);
       }
     }
   });
@@ -569,11 +833,17 @@ describe('isNotionalFromFallback', () => {
   });
 
   it('is false when the gross amount is 0', () => {
-    expect(isNotionalFromFallback(makeTrade({ quantity: 10, priceUSD: 150, grossAmountUSD: 0 }))).toBe(false);
+    expect(
+      isNotionalFromFallback(makeTrade({ quantity: 10, priceUSD: 150, grossAmountUSD: 0 })),
+    ).toBe(false);
   });
 
   it('is false when the gross amount is recorded', () => {
-    expect(isNotionalFromFallback(makeTrade({ quantity: 224, priceUSD: 29.67, grossAmountUSD: 6647.13 }))).toBe(false);
+    expect(
+      isNotionalFromFallback(
+        makeTrade({ quantity: 224, priceUSD: 29.67, grossAmountUSD: 6647.13 }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -589,7 +859,7 @@ describe('notionalMismatchUSD', () => {
   });
 
   it('reports a material gap, naming both figures', () => {
-    const trade = makeTrade({ quantity: 173, priceUSD: 29.15, grossAmountUSD: 5103.50 });
+    const trade = makeTrade({ quantity: 173, priceUSD: 29.15, grossAmountUSD: 5103.5 });
     const mismatch = notionalMismatchUSD(trade);
     expect(mismatch).not.toBeNull();
     expect(mismatch!.gross).toBe(5103.5);
@@ -604,15 +874,34 @@ describe('notionalMismatchUSD', () => {
 
 describe('slip gross amount reaching the tax figure', () => {
   const grossSell = makeTrade({
-    id: 'sell224', date: '2026-05-18', type: 'SELL', quantity: 224, priceUSD: 29.67, grossAmountUSD: 6647.13,
-    commissionUSD: 9.97, exchangeFeeUSD: 0.14, tafFeeUSD: 0.05, vatUSD: 0.7,
+    id: 'sell224',
+    date: '2026-05-18',
+    type: 'SELL',
+    quantity: 224,
+    priceUSD: 29.67,
+    grossAmountUSD: 6647.13,
+    commissionUSD: 9.97,
+    exchangeFeeUSD: 0.14,
+    tafFeeUSD: 0.05,
+    vatUSD: 0.7,
   });
   const legacySell = makeTrade({
-    id: 'sell224', date: '2026-05-18', type: 'SELL', quantity: 224, priceUSD: 29.67,
-    commissionUSD: 9.97, exchangeFeeUSD: 0.14, tafFeeUSD: 0.05, vatUSD: 0.7,
+    id: 'sell224',
+    date: '2026-05-18',
+    type: 'SELL',
+    quantity: 224,
+    priceUSD: 29.67,
+    commissionUSD: 9.97,
+    exchangeFeeUSD: 0.14,
+    tafFeeUSD: 0.05,
+    vatUSD: 0.7,
   });
   const remittance = {
-    id: 'r224', sellTradeId: 'sell224', amountUSD: 6636.27, remitDate: '2026-07-29', fxRateTHB: 32.68,
+    id: 'r224',
+    sellTradeId: 'sell224',
+    amountUSD: 6636.27,
+    remitDate: '2026-07-29',
+    fxRateTHB: 32.68,
   };
 
   function sellIntoLot(sell: TradeTransaction) {
@@ -634,14 +923,29 @@ describe('slip gross amount reaching the tax figure', () => {
   it('revenue falls short of the remittance without the gross amount', () => {
     const result = sellIntoLot(legacySell);
     expect(result.sellRevenueUSD).toBeCloseTo(6635.22, 2);
-    expect(() => applyRemittance(result, remittance)).toThrow(/exceeds remaining proceeds/);
+    expect(() => applyRemittance(result, remittance)).toThrow('INVALID_REMITTANCE:exceedsProceeds');
   });
 
   it('costs lots by their slip gross amount', () => {
     const lots = [
-      makeLot({ tradeId: 'b323', unitCostUSD: 9211.96 / 323, originalQuantity: 323, remainingQuantity: 8 }),
-      makeLot({ tradeId: 'b173', unitCostUSD: 5042.93 / 173, originalQuantity: 173, remainingQuantity: 173 }),
-      makeLot({ tradeId: 'b43', unitCostUSD: 1230.22 / 43, originalQuantity: 43, remainingQuantity: 43 }),
+      makeLot({
+        tradeId: 'b323',
+        unitCostUSD: 9211.96 / 323,
+        originalQuantity: 323,
+        remainingQuantity: 8,
+      }),
+      makeLot({
+        tradeId: 'b173',
+        unitCostUSD: 5042.93 / 173,
+        originalQuantity: 173,
+        remainingQuantity: 173,
+      }),
+      makeLot({
+        tradeId: 'b43',
+        unitCostUSD: 1230.22 / 43,
+        originalQuantity: 43,
+        remainingQuantity: 43,
+      }),
     ];
     const result = processSellTrade(grossSell, lots).result;
     expect(result.buyCostBasisUSD).toBeCloseTo(6501.31, 2);
@@ -681,7 +985,7 @@ function makeRemittance(
   sellTradeId: string,
   amountUSD: number,
   remitDate = '2026-06-01',
-  fxRateTHB = 32
+  fxRateTHB = 32,
 ): RemittanceRecord {
   return {
     id: `remit_${Math.random().toString(36).slice(2)}`,
@@ -715,10 +1019,7 @@ describe('applyRemittance with reinvested proceeds', () => {
 
   it('refuses a remittance that would reach into the reinvested portion', () => {
     expect(() => applyRemittance(allw(), makeRemittance(sellId, 58.33))).toThrow(
-      /exceeds remaining proceeds/
-    );
-    expect(() => applyRemittance(allw(), makeRemittance(sellId, 58.33))).toThrow(
-      /Available: \$58\.32/
+      'INVALID_REMITTANCE:exceedsProceeds',
     );
   });
 
@@ -728,7 +1029,7 @@ describe('applyRemittance with reinvested proceeds', () => {
     expect(result.totalRemittedUSD).toBeCloseTo(2000, 2);
     expect(result.remainingProceedsUSD).toBeCloseTo(0, 2);
     expect(() => applyRemittance(gain, makeRemittance(sellId, 500.02))).toThrow(
-      /exceeds remaining proceeds/
+      'INVALID_REMITTANCE:exceedsProceeds',
     );
   });
 });
@@ -755,14 +1056,12 @@ describe('applyReinvestedAmount', () => {
   });
 
   it('refuses an amount above what remittances left behind', () => {
-    expect(() => applyReinvestedAmount(base(), 800.01)).toThrow(
-      /exceeds remaining proceeds. Available: \$800\.00/
-    );
+    expect(() => applyReinvestedAmount(base(), 800.01)).toThrow('REINVESTED_EXCEEDS_BALANCE');
   });
 
   it('refuses negative and non-finite amounts', () => {
-    expect(() => applyReinvestedAmount(base(), -1)).toThrow(/cannot be negative/);
-    expect(() => applyReinvestedAmount(base(), Number.NaN)).toThrow(/finite/);
+    expect(() => applyReinvestedAmount(base(), -1)).toThrow('REINVESTED_NEGATIVE');
+    expect(() => applyReinvestedAmount(base(), Number.NaN)).toThrow('REINVESTED_NOT_FINITE');
   });
 });
 
@@ -803,11 +1102,15 @@ describe('computeGainSummary', () => {
   });
 
   it('clamps one over-recorded gain instead of letting it offset another', () => {
-    const overRecorded = makeGain({ sellTradeId: 'sell_over', sellRevenueUSD: 100, totalRemittedUSD: 150 });
+    const overRecorded = makeGain({
+      sellTradeId: 'sell_over',
+      sellRevenueUSD: 100,
+      totalRemittedUSD: 150,
+    });
     const clean = makeGain({ sellTradeId: 'sell_clean', sellRevenueUSD: 100 });
     const summary = computeGainSummary([overRecorded, clean]);
     expect(summary.unremittedUSD).toBeCloseTo(100, 2);
-    expect(summary.rows.map(r => r.sellTradeId)).toEqual(['sell_clean']);
+    expect(summary.rows.map((r) => r.sellTradeId)).toEqual(['sell_clean']);
   });
 
   it('orders outstanding rows by sale date then symbol', () => {
@@ -816,7 +1119,7 @@ describe('computeGainSummary', () => {
       makeGain({ sellTradeId: 'a', sellDate: '2026-02-13', symbol: 'ALLW' }),
       makeGain({ sellTradeId: 'c', sellDate: '2026-04-06', symbol: 'ALLW' }),
     ]);
-    expect(summary.rows.map(r => r.sellTradeId)).toEqual(['a', 'c', 'b']);
+    expect(summary.rows.map((r) => r.sellTradeId)).toEqual(['a', 'c', 'b']);
   });
 
   it('keeps each gain independent of remittance timing and other sales', () => {
@@ -833,21 +1136,36 @@ describe('computeGainSummary', () => {
     // sale A must not move as a result.
     const afterB = applyReinvestedAmount(
       applyRemittance(invested[1], makeRemittance('sell_b', 300)),
-      0
+      0,
     );
     const after = computeGainSummary([invested[0], afterB]);
     expect(after.totalReinvestedUSD).toBeCloseTo(400, 2);
     expect(after.unremittedUSD).toBeCloseTo(800, 2);
-    expect(after.rows.map(r => r.availableBalanceUSD)).toEqual([expect.closeTo(600, 2), expect.closeTo(200, 2)]);
+    expect(after.rows.map((r) => r.availableBalanceUSD)).toEqual([
+      expect.closeTo(600, 2),
+      expect.closeTo(200, 2),
+    ]);
   });
 });
 
 describe('computeTaxSummary', () => {
   const priorYearBuy = makeTrade({
-    id: 'buy_2025', date: '2025-11-10', type: 'BUY', symbol: 'ALLW', quantity: 1, priceUSD: 100, commissionUSD: 0,
+    id: 'buy_2025',
+    date: '2025-11-10',
+    type: 'BUY',
+    symbol: 'ALLW',
+    quantity: 1,
+    priceUSD: 100,
+    commissionUSD: 0,
   });
   const currentYearSell = makeTrade({
-    id: 'sell_2026', date: '2026-03-02', type: 'SELL', symbol: 'ALLW', quantity: 1, priceUSD: 200, commissionUSD: 0,
+    id: 'sell_2026',
+    date: '2026-03-02',
+    type: 'SELL',
+    symbol: 'ALLW',
+    quantity: 1,
+    priceUSD: 200,
+    commissionUSD: 0,
   });
 
   it('summarises a sale of shares bought in an earlier year', () => {
@@ -870,18 +1188,27 @@ describe('computeTaxSummary', () => {
     expect(summary.totalRevenueUSD).toBeCloseTo(750, 2);
     expect(summary.totalRemittedUSD).toBeCloseTo(250, 2);
     expect(summary.remittedSellCount).toBe(1);
-    expect(summary.providerBreakdown.map(p => p.provider)).toEqual(['Dime']);
+    expect(summary.providerBreakdown.map((p) => p.provider)).toEqual(['Dime']);
   });
 
   it('counts a sale with no remittance and excludes another year’s sale', () => {
-    const thisYear = makeGain({ sellTradeId: 'sell_this', sellDate: '2026-02-13', sellRevenueUSD: 204.75, totalRemittedUSD: 58.32 });
-    const otherYear = makeGain({ sellTradeId: 'sell_other', sellDate: '2025-12-01', sellRevenueUSD: 300 });
+    const thisYear = makeGain({
+      sellTradeId: 'sell_this',
+      sellDate: '2026-02-13',
+      sellRevenueUSD: 204.75,
+      totalRemittedUSD: 58.32,
+    });
+    const otherYear = makeGain({
+      sellTradeId: 'sell_other',
+      sellDate: '2025-12-01',
+      sellRevenueUSD: 300,
+    });
     const summary = computeTaxSummary([], 2026, [thisYear, otherYear]);
     expect(summary.totalSellCount).toBe(1);
     expect(summary.totalRevenueUSD).toBeCloseTo(204.75, 2);
     expect(summary.unremittedUSD).toBeCloseTo(146.43, 2);
     expect(summary.totalReinvestedUSD).toBe(0);
-    expect(summary.outstandingRows.map(r => r.sellTradeId)).toEqual(['sell_this']);
+    expect(summary.outstandingRows.map((r) => r.sellTradeId)).toEqual(['sell_this']);
   });
 
   it('counts each year’s remittances once when a sale is remitted across two years', () => {
@@ -902,7 +1229,7 @@ describe('computeTaxSummary', () => {
     expect(y2025.providerBreakdown.reduce((s, p) => s + p.totalRemittedUSD, 0)).toBeCloseTo(300, 2);
     expect(y2025.providerBreakdown.reduce((s, p) => s + p.taxableGainTHB, 0)).toBeCloseTo(960, 2);
     // The sale is still partly offshore, so it shows in the year it was sold in.
-    expect(y2025.outstandingRows.map(r => r.sellTradeId)).toEqual(['sell_split']);
+    expect(y2025.outstandingRows.map((r) => r.sellTradeId)).toEqual(['sell_split']);
 
     const y2026 = computeTaxSummary([], 2026, [gain]);
     expect(y2026.totalRemittedUSD).toBeCloseTo(200, 2);
@@ -964,7 +1291,7 @@ describe('computeTaxSummary', () => {
     const summary = computeTaxSummary([], 2026, [dime, syrus]);
     const sumRemitted = summary.providerBreakdown.reduce((s, p) => s + p.totalRemittedUSD, 0);
     const sumTaxableTHB = summary.providerBreakdown.reduce((s, p) => s + p.taxableGainTHB, 0);
-    expect(summary.providerBreakdown.map(p => p.provider)).toEqual(['Dime', 'FinansiaSyrus']);
+    expect(summary.providerBreakdown.map((p) => p.provider)).toEqual(['Dime', 'FinansiaSyrus']);
     expect(sumRemitted).toBeCloseTo(summary.totalRemittedUSD, 2);
     expect(sumTaxableTHB).toBeCloseTo(summary.taxableGainTHB, 2);
     expect(sumRemitted).toBeCloseTo(700, 2);
@@ -990,20 +1317,20 @@ describe('computeTaxSummary', () => {
     });
 
     const summary = computeTaxSummary([], 2026, [earlierSale, thisYearSale]);
-    const dimeRow = summary.providerBreakdown.find(p => p.provider === 'Dime');
+    const dimeRow = summary.providerBreakdown.find((p) => p.provider === 'Dime');
     expect(dimeRow).toBeDefined();
     expect(dimeRow?.totalRemittedUSD).toBeCloseTo(100, 2);
     expect(dimeRow?.taxableGainTHB).toBeCloseTo(600, 2);
     expect(dimeRow?.sellCount).toBe(1);
     expect(summary.providerBreakdown.reduce((s, p) => s + p.totalRemittedUSD, 0)).toBeCloseTo(
       summary.totalRemittedUSD,
-      2
+      2,
     );
     expect(summary.providerBreakdown.reduce((s, p) => s + p.taxableGainTHB, 0)).toBeCloseTo(
       summary.taxableGainTHB,
-      2
+      2,
     );
-    expect(summary.providerBreakdown.some(p => p.provider === 'Liberator')).toBe(false);
+    expect(summary.providerBreakdown.some((p) => p.provider === 'Liberator')).toBe(false);
   });
 
   it('reproduces the imported 2026 book to the cent', () => {
@@ -1014,32 +1341,48 @@ describe('computeTaxSummary', () => {
     // book-measured total is ฿10,958.2488 → ฿10,958.25.
     const book: RealizedGainResult[] = [
       makeGain({
-        sellTradeId: 'trd_allw_0213', sellDate: '2026-02-13', symbol: 'ALLW',
-        sellRevenueUSD: 204.75, gainPercent: 0.024957264957265024,
-        totalRemittedUSD: 58.32, reinvestedUSD: 146.43,
+        sellTradeId: 'trd_allw_0213',
+        sellDate: '2026-02-13',
+        symbol: 'ALLW',
+        sellRevenueUSD: 204.75,
+        gainPercent: 0.024957264957265024,
+        totalRemittedUSD: 58.32,
+        reinvestedUSD: 146.43,
         remittances: [makeRemittance('trd_allw_0213', 58.32, '2026-03-09', 32.0355)],
       }),
       makeGain({
-        sellTradeId: 'trd_allw_0406', sellDate: '2026-04-06', symbol: 'ALLW',
-        sellRevenueUSD: 7102.84, gainPercent: 0.020267949158364957,
+        sellTradeId: 'trd_allw_0406',
+        sellDate: '2026-04-06',
+        symbol: 'ALLW',
+        sellRevenueUSD: 7102.84,
+        gainPercent: 0.020267949158364957,
         totalRemittedUSD: 7102.84,
         remittances: [makeRemittance('trd_allw_0406', 7102.84, '2026-04-07', 32.53)],
       }),
       makeGain({
-        sellTradeId: 'trd_allw_0408', sellDate: '2026-04-08', symbol: 'ALLW',
-        sellRevenueUSD: 1877.25, gainPercent: 0.02768411239845532,
+        sellTradeId: 'trd_allw_0408',
+        sellDate: '2026-04-08',
+        symbol: 'ALLW',
+        sellRevenueUSD: 1877.25,
+        gainPercent: 0.02768411239845532,
         totalRemittedUSD: 1877.25,
         remittances: [makeRemittance('trd_allw_0408', 1877.25, '2026-04-09', 31.99)],
       }),
       makeGain({
-        sellTradeId: 'trd_allw_0518', sellDate: '2026-05-18', symbol: 'ALLW',
-        sellRevenueUSD: 6636.27, gainPercent: 0.020336725299000664,
+        sellTradeId: 'trd_allw_0518',
+        sellDate: '2026-05-18',
+        symbol: 'ALLW',
+        sellRevenueUSD: 6636.27,
+        gainPercent: 0.020336725299000664,
         totalRemittedUSD: 6636.27,
         remittances: [makeRemittance('trd_allw_0518', 6636.27, '2026-05-19', 32.68)],
       }),
       makeGain({
-        sellTradeId: 'trd_spgi_0526', sellDate: '2026-05-26', symbol: 'SPGI',
-        sellRevenueUSD: 207.18, gainPercent: 0.02307172506998732,
+        sellTradeId: 'trd_spgi_0526',
+        sellDate: '2026-05-26',
+        symbol: 'SPGI',
+        sellRevenueUSD: 207.18,
+        gainPercent: 0.02307172506998732,
         totalRemittedUSD: 207.18,
         remittances: [makeRemittance('trd_spgi_0526', 207.18, '2026-05-27', 32.55)],
       }),
@@ -1065,7 +1408,10 @@ describe('computeTaxSummary', () => {
 
   it('leaves a flagged remittance out of every total while the applied one still counts', () => {
     const applied = makeRemittance('trd_flag', 200, '2026-03-10', 32);
-    const flagged = { ...makeRemittance('trd_flag', 100, '2026-04-10', 32), unapplied: true as const };
+    const flagged = {
+      ...makeRemittance('trd_flag', 100, '2026-04-10', 32),
+      unapplied: true as const,
+    };
     const gain = makeGain({
       sellTradeId: 'trd_flag',
       sellRevenueUSD: 1000,
@@ -1085,11 +1431,18 @@ describe('computeTaxSummary', () => {
     expect(withFlag.providerBreakdown).toHaveLength(1);
     expect(withFlag.providerBreakdown[0].totalRemittedUSD).toBeCloseTo(200, 2);
     expect(withFlag.providerBreakdown[0].taxableGainTHB).toBeCloseTo(640, 2);
-    expect(withFlag.providerBreakdown.reduce((s, p) => s + p.totalRemittedUSD, 0))
-      .toBeCloseTo(withFlag.totalRemittedUSD, 2);
+    expect(withFlag.providerBreakdown.reduce((s, p) => s + p.totalRemittedUSD, 0)).toBeCloseTo(
+      withFlag.totalRemittedUSD,
+      2,
+    );
 
     const corrected = computeTaxSummary([], 2026, [
-      { ...gain, remittances: [applied, { ...flagged, unapplied: false }], totalRemittedUSD: 300, remainingProceedsUSD: 700 },
+      {
+        ...gain,
+        remittances: [applied, { ...flagged, unapplied: false }],
+        totalRemittedUSD: 300,
+        remainingProceedsUSD: 700,
+      },
     ]);
 
     expect(corrected.totalRemittedUSD).toBeCloseTo(300, 2);
@@ -1106,39 +1459,144 @@ describe('computeTaxSummary', () => {
 describe('FIFO float precision, tie-breakers & boundary guards', () => {
   it('handles fractional-share float drift without false Insufficient lots or dust lots', () => {
     const seq1 = [
-      makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 0.3, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-02', type: 'SELL', quantity: 0.1, priceUSD: 110, commissionUSD: 0 }),
-      makeTrade({ id: 's2', date: '2026-01-03', type: 'SELL', quantity: 0.2, priceUSD: 110, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        type: 'BUY',
+        quantity: 0.3,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-02',
+        type: 'SELL',
+        quantity: 0.1,
+        priceUSD: 110,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's2',
+        date: '2026-01-03',
+        type: 'SELL',
+        quantity: 0.2,
+        priceUSD: 110,
+        commissionUSD: 0,
+      }),
     ];
     expect(computeAllRealizedGains(seq1).remainingLots).toHaveLength(0);
 
     const seq2 = [
-      makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 0.7, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 'b2', date: '2026-01-02', type: 'BUY', quantity: 0.1, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-03', type: 'SELL', quantity: 0.8, priceUSD: 120, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        type: 'BUY',
+        quantity: 0.7,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b2',
+        date: '2026-01-02',
+        type: 'BUY',
+        quantity: 0.1,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-03',
+        type: 'SELL',
+        quantity: 0.8,
+        priceUSD: 120,
+        commissionUSD: 0,
+      }),
     ];
     expect(computeAllRealizedGains(seq2).remainingLots).toHaveLength(0);
 
     const seq3 = [
-      makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 0.1, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 'b2', date: '2026-01-02', type: 'BUY', quantity: 0.1, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 'b3', date: '2026-01-03', type: 'BUY', quantity: 0.6, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-04', type: 'SELL', quantity: 0.8, priceUSD: 120, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        type: 'BUY',
+        quantity: 0.1,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b2',
+        date: '2026-01-02',
+        type: 'BUY',
+        quantity: 0.1,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b3',
+        date: '2026-01-03',
+        type: 'BUY',
+        quantity: 0.6,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-04',
+        type: 'SELL',
+        quantity: 0.8,
+        priceUSD: 120,
+        commissionUSD: 0,
+      }),
     ];
     expect(computeAllRealizedGains(seq3).remainingLots).toHaveLength(0);
 
     const seq4 = [
-      makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 0.1, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 'b2', date: '2026-01-02', type: 'BUY', quantity: 0.2, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 's1', date: '2026-01-03', type: 'SELL', quantity: 0.3, priceUSD: 110, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b1',
+        date: '2026-01-01',
+        type: 'BUY',
+        quantity: 0.1,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b2',
+        date: '2026-01-02',
+        type: 'BUY',
+        quantity: 0.2,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's1',
+        date: '2026-01-03',
+        type: 'SELL',
+        quantity: 0.3,
+        priceUSD: 110,
+        commissionUSD: 0,
+      }),
     ];
     expect(computeAllRealizedGains(seq4).remainingLots).toHaveLength(0);
   });
 
   it('orders same-day BUY before SELL regardless of input array order', () => {
     const trades = [
-      makeTrade({ id: 's_same', date: '2026-03-10', type: 'SELL', quantity: 10, priceUSD: 120, commissionUSD: 0 }),
-      makeTrade({ id: 'b_same', date: '2026-03-10', type: 'BUY', quantity: 10, priceUSD: 100, commissionUSD: 0 }),
+      makeTrade({
+        id: 's_same',
+        date: '2026-03-10',
+        type: 'SELL',
+        quantity: 10,
+        priceUSD: 120,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 'b_same',
+        date: '2026-03-10',
+        type: 'BUY',
+        quantity: 10,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
     ];
     const res = computeAllRealizedGains(trades);
     expect(res.gains).toHaveLength(1);
@@ -1148,8 +1606,24 @@ describe('FIFO float precision, tie-breakers & boundary guards', () => {
 
   it('normalizes trimmed uppercase symbol keys when matching lots', () => {
     const trades = [
-      makeTrade({ id: 'b_ws', date: '2026-01-01', type: 'BUY', symbol: ' aapl ', quantity: 5, priceUSD: 100, commissionUSD: 0 }),
-      makeTrade({ id: 's_up', date: '2026-01-02', type: 'SELL', symbol: 'AAPL', quantity: 5, priceUSD: 110, commissionUSD: 0 }),
+      makeTrade({
+        id: 'b_ws',
+        date: '2026-01-01',
+        type: 'BUY',
+        symbol: ' aapl ',
+        quantity: 5,
+        priceUSD: 100,
+        commissionUSD: 0,
+      }),
+      makeTrade({
+        id: 's_up',
+        date: '2026-01-02',
+        type: 'SELL',
+        symbol: 'AAPL',
+        quantity: 5,
+        priceUSD: 110,
+        commissionUSD: 0,
+      }),
     ];
     const res = computeAllRealizedGains(trades);
     expect(res.gains).toHaveLength(1);
@@ -1158,7 +1632,13 @@ describe('FIFO float precision, tie-breakers & boundary guards', () => {
 
   it('accepts exact cent-rounded available proceeds at the 1-ULP cliff and clamps remaining >= 0', () => {
     const g = makeGain({ sellTradeId: 's_ulp', sellRevenueUSD: 16.805, totalRemittedUSD: 5.6 });
-    const remit: RemittanceRecord = { id: 'r_ulp', sellTradeId: 's_ulp', amountUSD: 11.21, remitDate: '2026-02-01', fxRateTHB: 35 };
+    const remit: RemittanceRecord = {
+      id: 'r_ulp',
+      sellTradeId: 's_ulp',
+      amountUSD: 11.21,
+      remitDate: '2026-02-01',
+      fxRateTHB: 35,
+    };
     expect(validateRemittance(g, remit)).toEqual({ valid: true });
     const applied = applyRemittance(g, remit);
     expect(applied.remainingProceedsUSD).toBe(0);
@@ -1166,16 +1646,43 @@ describe('FIFO float precision, tie-breakers & boundary guards', () => {
 
   it('rejects NaN and non-finite quantities or remittance amounts', () => {
     const g = makeGain({ sellTradeId: 's_nan', sellRevenueUSD: 100 });
-    expect(validateRemittance(g, { id: 'r_nan', sellTradeId: 's_nan', amountUSD: Number.NaN, remitDate: '2026-02-01', fxRateTHB: 35 }).valid).toBe(false);
-    expect(validateRemittance(g, { id: 'r_inf', sellTradeId: 's_nan', amountUSD: Number.POSITIVE_INFINITY, remitDate: '2026-02-01', fxRateTHB: 35 }).valid).toBe(false);
-    const badSell = makeTrade({ id: 's_nan_qty', type: 'SELL', quantity: Number.NaN, priceUSD: 100 });
+    expect(
+      validateRemittance(g, {
+        id: 'r_nan',
+        sellTradeId: 's_nan',
+        amountUSD: Number.NaN,
+        remitDate: '2026-02-01',
+        fxRateTHB: 35,
+      }).valid,
+    ).toBe(false);
+    expect(
+      validateRemittance(g, {
+        id: 'r_inf',
+        sellTradeId: 's_nan',
+        amountUSD: Number.POSITIVE_INFINITY,
+        remitDate: '2026-02-01',
+        fxRateTHB: 35,
+      }).valid,
+    ).toBe(false);
+    const badSell = makeTrade({
+      id: 's_nan_qty',
+      type: 'SELL',
+      quantity: Number.NaN,
+      priceUSD: 100,
+    });
     expect(validateSellLots(badSell, [makeLot({ remainingQuantity: 10 })]).valid).toBe(false);
     expect(() => processSellTrade(badSell, [makeLot({ remainingQuantity: 10 })])).toThrow();
   });
 
   it('clamps remainingProceedsUSD >= 0 after tolerance remittance', () => {
     const g = makeGain({ sellTradeId: 's_tol', sellRevenueUSD: 2000, totalRemittedUSD: 1500 });
-    const applied = applyRemittance(g, { id: 'r_tol', sellTradeId: 's_tol', amountUSD: 500.004, remitDate: '2026-02-01', fxRateTHB: 35 });
+    const applied = applyRemittance(g, {
+      id: 'r_tol',
+      sellTradeId: 's_tol',
+      amountUSD: 500.004,
+      remitDate: '2026-02-01',
+      fxRateTHB: 35,
+    });
     expect(applied.remainingProceedsUSD).toBe(0);
   });
 
@@ -1191,7 +1698,12 @@ describe('FIFO float precision, tie-breakers & boundary guards', () => {
   });
 
   it('allows applyReinvestedAmount(gain, 0) to clear reinvestedUSD on over-remitted gains', () => {
-    const overRemitted = makeGain({ sellTradeId: 's_over', sellRevenueUSD: 90, totalRemittedUSD: 100, reinvestedUSD: 10 });
+    const overRemitted = makeGain({
+      sellTradeId: 's_over',
+      sellRevenueUSD: 90,
+      totalRemittedUSD: 100,
+      reinvestedUSD: 10,
+    });
     const cleared = applyReinvestedAmount(overRemitted, 0);
     expect(cleared.reinvestedUSD ?? 0).toBe(0);
     expect(cleared.remainingProceedsUSD).toBe(0);
@@ -1200,5 +1712,44 @@ describe('FIFO float precision, tie-breakers & boundary guards', () => {
   it('does not falsely report notional mismatch at exact 0.06 tolerance boundary', () => {
     const trade = makeTrade({ quantity: 10, priceUSD: 10, grossAmountUSD: 100.06 });
     expect(notionalMismatchUSD(trade)).toBeNull();
+  });
+});
+
+describe('Same-day BUY deterministic tie-breaker (Task 4.1)', () => {
+  it('consumes same-day BUY lots in deterministic (date, type, id) order regardless of input array permutation', () => {
+    const buyCheap = makeTrade({
+      id: 'buy-a',
+      date: '2026-03-10',
+      type: 'BUY',
+      quantity: 5,
+      priceUSD: 100,
+      commissionUSD: 0,
+      vatUSD: 0,
+    });
+    const buyExpensive = makeTrade({
+      id: 'buy-b',
+      date: '2026-03-10',
+      type: 'BUY',
+      quantity: 5,
+      priceUSD: 200,
+      commissionUSD: 0,
+      vatUSD: 0,
+    });
+    const sell = makeTrade({
+      id: 'sell-1',
+      date: '2026-03-10',
+      type: 'SELL',
+      quantity: 5,
+      priceUSD: 250,
+      commissionUSD: 0,
+      vatUSD: 0,
+    });
+
+    const forward = computeAllRealizedGains([buyCheap, buyExpensive, sell]);
+    const reversed = computeAllRealizedGains([buyExpensive, buyCheap, sell]);
+
+    expect(forward.gains[0].buyCostBasisUSD).toBe(500);
+    expect(reversed.gains[0].buyCostBasisUSD).toBe(500);
+    expect(reversed.gains[0].gainUSD).toBe(forward.gains[0].gainUSD);
   });
 });

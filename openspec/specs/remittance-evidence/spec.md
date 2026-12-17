@@ -1,6 +1,7 @@
 # remittance-evidence Specification
 
 ## Purpose
+
 The pointer from a recorded remittance to the document that proves it: what can be attached, how it survives storage, how the interface exposes it, and what it refuses.
 
 ## Requirements

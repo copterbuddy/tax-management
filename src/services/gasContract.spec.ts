@@ -1,14 +1,14 @@
 import * as nodeCrypto from 'crypto';
-import { AuthService } from '../../gas-backend/src/authService';
-import { NodeCryptoProvider } from '../../gas-backend/src/crypto';
-import { LedgerService } from '../../gas-backend/src/ledgerService';
-import { createApiRouter } from '../../gas-backend/src/router';
+import { AuthService } from '../../apps/gas-backend/src/services/authService';
+import { NodeCryptoProvider } from '../../apps/gas-backend/src/test-helpers/nodeCryptoProvider';
+import { LedgerService } from '../../apps/gas-backend/src/services/ledgerService';
+import { createApiRouter } from '../../apps/gas-backend/src/router';
 import {
   InMemoryCacheProvider,
   InMemoryConfigProvider,
   InMemoryLockProvider,
   InMemorySheetStore,
-} from '../../gas-backend/src/sheetRepo';
+} from '../../apps/gas-backend/src/test-helpers/inMemorySheetStore';
 import { GasApiClient } from './apiClient';
 import { isApiError, isApiOk, type ApiRequest } from './apiTypes';
 import { clearStoredToken, setStoredToken } from './tokenStorage';
@@ -165,9 +165,15 @@ describe('Frontend GasApiClient <-> GAS createApiRouter contract parity (Task 12
     expect(isApiError(sellDelBlocked) && sellDelBlocked.error.code === 'CONFLICT').toBe(true);
 
     // 3. saleMeta.upsert set & clear leaves zero ghost rows in sheet
-    expect(isApiOk(await client.saleMetaUpsert({ sellTradeId: sell.id, reinvestedUSD: 200, note: 'reinvest' }))).toBe(true);
+    expect(
+      isApiOk(
+        await client.saleMetaUpsert({ sellTradeId: sell.id, reinvestedUSD: 200, note: 'reinvest' }),
+      ),
+    ).toBe(true);
     expect(store.readAllRows('sale_metadata')).toHaveLength(1);
-    expect(isApiOk(await client.saleMetaUpsert({ sellTradeId: sell.id, reinvestedUSD: 0, note: '' }))).toBe(true);
+    expect(
+      isApiOk(await client.saleMetaUpsert({ sellTradeId: sell.id, reinvestedUSD: 0, note: '' })),
+    ).toBe(true);
     expect(store.readAllRows('sale_metadata')).toHaveLength(0);
 
     // 4. Dividend whtRate boundaries (0 & 99.9 accepted; 100 rejected by both Zod & GAS) & importBulk docRef
@@ -203,7 +209,14 @@ describe('Frontend GasApiClient <-> GAS createApiRouter contract parity (Task 12
     expect(dividendRecordSchema.safeParse(divValid).success).toBe(true);
     expect(isApiOk(await client.dividendsCreate(divValid))).toBe(true);
 
-    const divBad100 = { ...divValid, id: 'c_div_100', whtRate: 100, whtAmountUSD: 100, netAmountUSD: 0, remittances: [] };
+    const divBad100 = {
+      ...divValid,
+      id: 'c_div_100',
+      whtRate: 100,
+      whtAmountUSD: 100,
+      netAmountUSD: 0,
+      remittances: [],
+    };
     expect(dividendRecordSchema.safeParse(divBad100).success).toBe(false);
     expect(isApiError(await client.dividendsCreate(divBad100))).toBe(true);
 
@@ -221,7 +234,7 @@ describe('Frontend GasApiClient <-> GAS createApiRouter contract parity (Task 12
     const boot = await client.bootstrapLoadAll();
     expect(isApiOk(boot)).toBe(true);
     if (isApiOk(boot)) {
-      expect(boot.data.trades.find(t => t.id === buy.id)?.symbol).toBe('AAPL');
+      expect(boot.data.trades.find((t) => t.id === buy.id)?.symbol).toBe('AAPL');
       expect(boot.data.remittances[0].docRef).toBe('https://example.com/slip-1.pdf');
       expect(boot.data.dividendRemits[0].docRef).toBe('https://example.com/div-slip.pdf');
       expect(boot.data.saleMetadata).toEqual([]);

@@ -39,20 +39,24 @@ function renderTable(trades: TradeTransaction[]) {
 
 function desktopTotals(container: HTMLElement): string[] {
   return Array.from(container.querySelectorAll('.trade-table tbody tr:not(.trade-detail-row)')).map(
-    row => row.querySelector('.col-total')!.textContent!.trim(),
+    (row) => row.querySelector('.col-total')!.textContent!.trim(),
   );
 }
 
 function mobileTotals(container: HTMLElement): string[] {
-  return Array.from(container.querySelectorAll('.trade-card')).map(card => {
+  return Array.from(container.querySelectorAll('.trade-card')).map((card) => {
     const rows = Array.from(card.querySelectorAll('.trade-card-row'));
-    const totalRow = rows.find(row => row.querySelector('.card-label')?.textContent === 'Total (USD)')!;
+    const totalRow = rows.find(
+      (row) => row.querySelector('.card-label')?.textContent === 'Total (USD)',
+    )!;
     return totalRow.querySelector('.card-value')!.textContent!.trim();
   });
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('en'); });
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
 });
 
 describe('TradeTable totals match the engine', () => {
@@ -92,14 +96,14 @@ describe('TradeTable totals match the engine', () => {
 
     // Collapsed summary rows must not duplicate Total Fees (USD)
     const collapsedFeeRow = Array.from(card.querySelectorAll('.trade-card-row')).find(
-      row => row.querySelector('.card-label')?.textContent === 'Total Fees (USD)',
+      (row) => row.querySelector('.card-label')?.textContent === 'Total Fees (USD)',
     );
     expect(collapsedFeeRow).toBeUndefined();
 
     fireEvent.click(within(card).getByRole('button', { name: /Details/i }));
     const detail = card.querySelector('.mobile-trade-detail') as HTMLElement;
     const detailFeeRow = Array.from(detail.querySelectorAll('.trade-card-row')).find(
-      row => row.querySelector('.card-label')?.textContent === 'Total Fees (USD)',
+      (row) => row.querySelector('.card-label')?.textContent === 'Total Fees (USD)',
     )!;
 
     // 9.97 + 0.14 + 0.05 + 0.70 − 0
@@ -113,7 +117,10 @@ describe('TradeTable fallback highlight', () => {
 
     const span = container.querySelector('.trade-table tbody .value-fallback')!;
     expect(span).toHaveTextContent('$6635.22');
-    expect(span).toHaveAttribute('title', 'Calculated from 224 × $29.67 — no contract-note gross amount recorded for this trade.');
+    expect(span).toHaveAttribute(
+      'title',
+      'Calculated from 224 × $29.67 — no contract-note gross amount recorded for this trade.',
+    );
     expect(container.querySelector('.trade-card .value-fallback')).toHaveTextContent('$6635.22');
   });
 
@@ -128,11 +135,15 @@ describe('TradeTable fallback highlight', () => {
   it('adds no extra focusable element for the fallback warning', () => {
     const fallbackView = renderTable([makeTrade({ id: 'no-gross' })]);
     const fallbackRow = fallbackView.container.querySelector('.trade-table tbody tr')!;
-    const fallbackFocusables = fallbackRow.querySelectorAll('button, a, input, select, textarea, [tabindex]').length;
+    const fallbackFocusables = fallbackRow.querySelectorAll(
+      'button, a, input, select, textarea, [tabindex]',
+    ).length;
 
     const slipView = renderTable([makeTrade({ id: 'with-gross', grossAmountUSD: 6647.13 })]);
     const slipRow = slipView.container.querySelector('.trade-table tbody tr')!;
-    const slipFocusables = slipRow.querySelectorAll('button, a, input, select, textarea, [tabindex]').length;
+    const slipFocusables = slipRow.querySelectorAll(
+      'button, a, input, select, textarea, [tabindex]',
+    ).length;
 
     expect(fallbackFocusables).toBe(3); // row expand button + edit + delete
     expect(fallbackFocusables).toBe(slipFocusables);
@@ -142,8 +153,18 @@ describe('TradeTable fallback highlight', () => {
 describe('TradeTable visual foundation', () => {
   it('renders 8 desktop columns without a Remitted column or progress bar across BUY, profitable SELL, and loss SELL rows', () => {
     const buy = makeTrade({ id: 'buy-1', type: 'BUY', symbol: 'AAPL', date: '2026-01-10' });
-    const sellProfit = makeTrade({ id: 'sell-profit', type: 'SELL', symbol: 'ALLW', date: '2026-05-18' });
-    const sellLoss = makeTrade({ id: 'sell-loss', type: 'SELL', symbol: 'NVDA', date: '2026-06-01' });
+    const sellProfit = makeTrade({
+      id: 'sell-profit',
+      type: 'SELL',
+      symbol: 'ALLW',
+      date: '2026-05-18',
+    });
+    const sellLoss = makeTrade({
+      id: 'sell-loss',
+      type: 'SELL',
+      symbol: 'NVDA',
+      date: '2026-06-01',
+    });
 
     const { container } = render(
       <TradeTable
@@ -163,7 +184,13 @@ describe('TradeTable visual foundation', () => {
             totalRemittedUSD: 2514.35,
             remainingProceedsUSD: 4121.92,
             remittances: [
-              { id: 'r-mock-1', sellTradeId: 'sell-profit', amountUSD: 2514.35, remitDate: '2026-06-15', fxRateTHB: 40 },
+              {
+                id: 'r-mock-1',
+                sellTradeId: 'sell-profit',
+                amountUSD: 2514.35,
+                remitDate: '2026-06-15',
+                fxRateTHB: 40,
+              },
             ],
             taxableGainTHB: 25143.5,
           },
@@ -191,7 +218,7 @@ describe('TradeTable visual foundation', () => {
       />,
     );
 
-    const headers = Array.from(container.querySelectorAll('.trade-table thead th')).map(th =>
+    const headers = Array.from(container.querySelectorAll('.trade-table thead th')).map((th) =>
       th.textContent!.replace(/[▲▼]/g, '').trim(),
     );
     expect(headers).toEqual([
@@ -217,13 +244,20 @@ describe('TradeTable visual foundation', () => {
 
   it('renders expanded detail row spanning all 8 columns', () => {
     const { container } = renderTable([makeTrade({ id: 'span-1' })]);
-    const expandBtn = container.querySelector('.trade-table tbody tr button.row-expand-btn') as HTMLButtonElement;
+    const expandBtn = container.querySelector(
+      '.trade-table tbody tr button.row-expand-btn',
+    ) as HTMLButtonElement;
     fireEvent.click(expandBtn);
     expect(container.querySelector('.trade-detail-row td')).toHaveAttribute('colSpan', '8');
   });
 
   it('omits Remitted progress row on mobile trade cards while keeping Gain and Assessable (THB)', () => {
-    const sellProfit = makeTrade({ id: 'sell-profit', type: 'SELL', symbol: 'ALLW', date: '2026-05-18' });
+    const sellProfit = makeTrade({
+      id: 'sell-profit',
+      type: 'SELL',
+      symbol: 'ALLW',
+      date: '2026-05-18',
+    });
     const { container } = render(
       <TradeTable
         trades={[sellProfit]}
@@ -242,7 +276,13 @@ describe('TradeTable visual foundation', () => {
             totalRemittedUSD: 2514.35,
             remainingProceedsUSD: 4121.92,
             remittances: [
-              { id: 'r-mock-2', sellTradeId: 'sell-profit', amountUSD: 2514.35, remitDate: '2026-06-15', fxRateTHB: 40 },
+              {
+                id: 'r-mock-2',
+                sellTradeId: 'sell-profit',
+                amountUSD: 2514.35,
+                remitDate: '2026-06-15',
+                fxRateTHB: 40,
+              },
             ],
             taxableGainTHB: 25143.5,
           },
@@ -258,7 +298,9 @@ describe('TradeTable visual foundation', () => {
     expect(card).not.toBeNull();
     expect(card.querySelector('.remit-progress')).toBeNull();
 
-    const labels = Array.from(card.querySelectorAll('.card-label')).map(el => el.textContent?.trim());
+    const labels = Array.from(card.querySelectorAll('.card-label')).map((el) =>
+      el.textContent?.trim(),
+    );
     expect(labels).toContain('Gain (USD)');
     expect(labels).toContain('Assessable (THB)');
     expect(labels).not.toContain('Remitted');
@@ -267,7 +309,9 @@ describe('TradeTable visual foundation', () => {
 
   it('renders monochrome SVG icons for edit and delete actions and omits buys/sells subtitle', () => {
     const { container } = renderTable([makeTrade({ id: 'svg-1' })]);
-    const actionSvgs = container.querySelectorAll('.trade-table .actions-cell button svg[aria-hidden="true"]');
+    const actionSvgs = container.querySelectorAll(
+      '.trade-table .actions-cell button svg[aria-hidden="true"]',
+    );
     expect(actionSvgs).toHaveLength(2);
     const countText = container.querySelector('.trade-count')!.textContent!;
     expect(countText).not.toContain('buys');
@@ -307,8 +351,20 @@ describe('TradeTable progressive disclosure, sorting, and quick filters', () => 
   });
 
   it('filters trades by search query, type pills, and select.filter-select and restores with Clear filters', () => {
-    const t1 = makeTrade({ id: 'b1', type: 'BUY', symbol: 'AAPL', provider: 'Dime', notes: 'core holding' });
-    const t2 = makeTrade({ id: 's1', type: 'SELL', symbol: 'NVDA', provider: 'Liberator', notes: 'trim' });
+    const t1 = makeTrade({
+      id: 'b1',
+      type: 'BUY',
+      symbol: 'AAPL',
+      provider: 'Dime',
+      notes: 'core holding',
+    });
+    const t2 = makeTrade({
+      id: 's1',
+      type: 'SELL',
+      symbol: 'NVDA',
+      provider: 'Liberator',
+      notes: 'trim',
+    });
     const { container } = renderTable([t1, t2]);
 
     expect(container.querySelectorAll('.trade-table tbody tr')).toHaveLength(2);
@@ -318,21 +374,47 @@ describe('TradeTable progressive disclosure, sorting, and quick filters', () => 
     expect(container.querySelector('.trade-table tbody')!.textContent).toContain('AAPL');
 
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    const providerSelect = container.querySelector('select.filter-select.provider-filter') as HTMLSelectElement;
+    const providerSelect = container.querySelector(
+      'select.filter-select.provider-filter',
+    ) as HTMLSelectElement;
     expect(providerSelect).not.toBeNull();
     fireEvent.change(providerSelect, { target: { value: 'Liberator' } });
     expect(container.querySelectorAll('.trade-table tbody tr')).toHaveLength(1);
     expect(container.querySelector('.trade-table tbody')!.textContent).toContain('NVDA');
 
-    fireEvent.change(screen.getByPlaceholderText('Search symbol or notes...'), { target: { value: 'MISSING' } });
+    fireEvent.change(screen.getByPlaceholderText('Search symbol or notes...'), {
+      target: { value: 'MISSING' },
+    });
     expect(screen.getByText('No trades match the current filters')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(container.querySelectorAll('.trade-table tbody tr')).toHaveLength(2);
   });
 
   it('sorts Date, Symbol, Total (USD), and Gain (USD) with .is-sorted and aria-sort', () => {
-    const low = makeTrade({ id: 's1', date: '2026-02-01', symbol: 'NVDA', quantity: 1, priceUSD: 100, grossAmountUSD: 100, commissionUSD: 0, exchangeFeeUSD: 0, tafFeeUSD: 0, vatUSD: 0 });
-    const high = makeTrade({ id: 's2', date: '2026-01-10', symbol: 'AAPL', quantity: 5, priceUSD: 200, grossAmountUSD: 1000, commissionUSD: 0, exchangeFeeUSD: 0, tafFeeUSD: 0, vatUSD: 0 });
+    const low = makeTrade({
+      id: 's1',
+      date: '2026-02-01',
+      symbol: 'NVDA',
+      quantity: 1,
+      priceUSD: 100,
+      grossAmountUSD: 100,
+      commissionUSD: 0,
+      exchangeFeeUSD: 0,
+      tafFeeUSD: 0,
+      vatUSD: 0,
+    });
+    const high = makeTrade({
+      id: 's2',
+      date: '2026-01-10',
+      symbol: 'AAPL',
+      quantity: 5,
+      priceUSD: 200,
+      grossAmountUSD: 1000,
+      commissionUSD: 0,
+      exchangeFeeUSD: 0,
+      tafFeeUSD: 0,
+      vatUSD: 0,
+    });
     const { container } = render(
       <TradeTable
         trades={[low, high]}
@@ -499,7 +581,7 @@ describe('TradeTable year-scoped Assessable (THB)', () => {
 
     const card = container.querySelector('.trade-cards .trade-card.card-sell')!;
     const assessableRow = Array.from(card.querySelectorAll('.trade-card-row')).find(
-      row => row.querySelector('.card-label')?.textContent === 'Assessable (THB)',
+      (row) => row.querySelector('.card-label')?.textContent === 'Assessable (THB)',
     )!;
     expect(assessableRow.querySelector('.card-value')?.textContent?.trim()).toBe('฿0.00');
     expect(card.textContent).not.toContain('35,000.00');
@@ -523,7 +605,7 @@ describe('TradeTable year-scoped Assessable (THB)', () => {
 
     const card = container.querySelector('.trade-cards .trade-card.card-sell')!;
     const assessableRow = Array.from(card.querySelectorAll('.trade-card-row')).find(
-      row => row.querySelector('.card-label')?.textContent === 'Assessable (THB)',
+      (row) => row.querySelector('.card-label')?.textContent === 'Assessable (THB)',
     )!;
     expect(assessableRow.querySelector('.card-value')?.textContent?.trim()).toBe('+฿35,000.00');
   });
@@ -580,5 +662,20 @@ describe('TradeTable year-scoped Assessable (THB)', () => {
     expect(card.textContent).toContain('-$150.00');
     expect(card.textContent).not.toContain('$-150.00');
     expect(card.textContent).toContain('$0.0025');
+  });
+});
+
+describe('Render-time FIFO performance (Task 4.1)', () => {
+  it('does not invoke computeAllRealizedGains during TradeTable render', () => {
+    const fifoEngine = require('../engine/fifoEngine');
+    const spy = jest.spyOn(fifoEngine, 'computeAllRealizedGains');
+    try {
+      const buy = makeTrade({ id: 'b-perf', type: 'BUY', quantity: 10 });
+      const sell = makeTrade({ id: 's-perf', date: '2026-03-15', type: 'SELL', quantity: 5 });
+      renderTable([buy, sell]);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

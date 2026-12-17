@@ -1,6 +1,7 @@
 # filing-summary Specification
 
 ## Purpose
+
 The year-end view a filer opens before filling a return: the figures to copy, whether the year is ready, and a file to hand to an accountant.
 
 ## Requirements

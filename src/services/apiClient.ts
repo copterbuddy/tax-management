@@ -2,11 +2,7 @@
 // Routes RPC requests to Google Apps Script (`google.script.run.api`) when
 // running inside GAS, and falls back to `LocalApiClient` for local dev / Jest.
 
-import {
-  STORAGE_KEYS,
-  STORAGE_KEYS_DIVIDEND,
-  STORAGE_KEYS_YEAR_LOCKS,
-} from '../constants';
+import { STORAGE_KEYS, STORAGE_KEYS_DIVIDEND, STORAGE_KEYS_YEAR_LOCKS } from '../constants';
 import type {
   DividendRecord,
   DividendRemittance,
@@ -18,6 +14,7 @@ import type { FilingFigures } from '../engine/filingSummary';
 import { getStoredToken } from './tokenStorage';
 import {
   RPC_ACTIONS,
+  type ActionMap,
   type ApiClient,
   type ApiRequest,
   type ApiResponse,
@@ -144,35 +141,44 @@ abstract class BaseApiClient implements ApiClient {
     return this.call<BootstrapData>(RPC_ACTIONS.BOOTSTRAP_LOAD_ALL, {});
   }
 
-  tradesCreate(trade: TradeTransaction): Promise<ApiResponse<unknown>> {
+  tradesCreate(trade: TradeTransaction): Promise<ApiResponse<ActionMap['trades.create']['res']>> {
     return this.call(RPC_ACTIONS.TRADES_CREATE, trade);
   }
 
-  tradesUpdate(trade: TradeTransaction): Promise<ApiResponse<unknown>> {
+  tradesUpdate(trade: TradeTransaction): Promise<ApiResponse<ActionMap['trades.update']['res']>> {
     return this.call(RPC_ACTIONS.TRADES_UPDATE, trade);
   }
 
-  tradesDelete(payload: { id: string }): Promise<ApiResponse<unknown>> {
+  tradesDelete(payload: { id: string }): Promise<ApiResponse<ActionMap['trades.delete']['res']>> {
     return this.call(RPC_ACTIONS.TRADES_DELETE, payload);
   }
 
-  tradesImportBulk(payload: { trades: TradeTransaction[] }): Promise<ApiResponse<unknown>> {
+  tradesImportBulk(payload: {
+    trades: TradeTransaction[];
+  }): Promise<ApiResponse<ActionMap['trades.importBulk']['res']>> {
     return this.call(RPC_ACTIONS.TRADES_IMPORT_BULK, payload);
   }
 
-  tradesClearAll(): Promise<ApiResponse<unknown>> {
+  tradesClearAll(): Promise<ApiResponse<ActionMap['trades.clearAll']['res']>> {
     return this.call(RPC_ACTIONS.TRADES_CLEAR_ALL, {});
   }
 
-  remittancesCreate(remittance: RemittanceRecord): Promise<ApiResponse<unknown>> {
+  remittancesCreate(
+    remittance: RemittanceRecord,
+  ): Promise<ApiResponse<ActionMap['remittances.create']['res']>> {
     return this.call(RPC_ACTIONS.REMITTANCES_CREATE, remittance);
   }
 
-  remittancesUpdate(remittance: RemittanceRecord): Promise<ApiResponse<unknown>> {
+  remittancesUpdate(
+    remittance: RemittanceRecord,
+  ): Promise<ApiResponse<ActionMap['remittances.update']['res']>> {
     return this.call(RPC_ACTIONS.REMITTANCES_UPDATE, remittance);
   }
 
-  remittancesDelete(payload: { id: string; sellTradeId: string }): Promise<ApiResponse<unknown>> {
+  remittancesDelete(payload: {
+    id: string;
+    sellTradeId: string;
+  }): Promise<ApiResponse<ActionMap['remittances.delete']['res']>> {
     return this.call(RPC_ACTIONS.REMITTANCES_DELETE, payload);
   }
 
@@ -180,42 +186,52 @@ abstract class BaseApiClient implements ApiClient {
     id: string;
     sellTradeId: string;
     docRef?: string;
-  }): Promise<ApiResponse<unknown>> {
+  }): Promise<ApiResponse<ActionMap['remittances.setDocRef']['res']>> {
     return this.call(RPC_ACTIONS.REMITTANCES_SET_DOC_REF, payload);
   }
 
-  saleMetaUpsert(payload: SaleMetadata): Promise<ApiResponse<unknown>> {
+  saleMetaUpsert(payload: SaleMetadata): Promise<ApiResponse<ActionMap['saleMeta.upsert']['res']>> {
     return this.call(RPC_ACTIONS.SALE_META_UPSERT, payload);
   }
 
-  dividendsCreate(dividend: DividendRecord): Promise<ApiResponse<unknown>> {
+  dividendsCreate(
+    dividend: DividendRecord,
+  ): Promise<ApiResponse<ActionMap['dividends.create']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDENDS_CREATE, dividend);
   }
 
-  dividendsUpdate(dividend: DividendRecord): Promise<ApiResponse<unknown>> {
+  dividendsUpdate(
+    dividend: DividendRecord,
+  ): Promise<ApiResponse<ActionMap['dividends.update']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDENDS_UPDATE, dividend);
   }
 
-  dividendsDelete(payload: { id: string }): Promise<ApiResponse<unknown>> {
+  dividendsDelete(payload: {
+    id: string;
+  }): Promise<ApiResponse<ActionMap['dividends.delete']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDENDS_DELETE, payload);
   }
 
-  dividendsImportBulk(payload: { dividends: DividendRecord[] }): Promise<ApiResponse<unknown>> {
+  dividendsImportBulk(payload: {
+    dividends: DividendRecord[];
+  }): Promise<ApiResponse<ActionMap['dividends.importBulk']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDENDS_IMPORT_BULK, payload);
   }
 
-  dividendsClearAll(): Promise<ApiResponse<unknown>> {
+  dividendsClearAll(): Promise<ApiResponse<ActionMap['dividends.clearAll']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDENDS_CLEAR_ALL, {});
   }
 
-  dividendRemitsCreate(remittance: DividendRemittance): Promise<ApiResponse<unknown>> {
+  dividendRemitsCreate(
+    remittance: DividendRemittance,
+  ): Promise<ApiResponse<ActionMap['dividendRemits.create']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDEND_REMITS_CREATE, remittance);
   }
 
   dividendRemitsDelete(payload: {
     id: string;
     dividendId: string;
-  }): Promise<ApiResponse<unknown>> {
+  }): Promise<ApiResponse<ActionMap['dividendRemits.delete']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDEND_REMITS_DELETE, payload);
   }
 
@@ -223,7 +239,7 @@ abstract class BaseApiClient implements ApiClient {
     id: string;
     dividendId: string;
     docRef?: string;
-  }): Promise<ApiResponse<unknown>> {
+  }): Promise<ApiResponse<ActionMap['dividendRemits.setDocRef']['res']>> {
     return this.call(RPC_ACTIONS.DIVIDEND_REMITS_SET_DOC_REF, payload);
   }
 
@@ -231,11 +247,13 @@ abstract class BaseApiClient implements ApiClient {
     year: number;
     lockedAt: string;
     figures: FilingFigures;
-  }): Promise<ApiResponse<unknown>> {
+  }): Promise<ApiResponse<ActionMap['yearLocks.lock']['res']>> {
     return this.call(RPC_ACTIONS.YEAR_LOCKS_LOCK, payload);
   }
 
-  yearLocksUnlock(payload: { year: number }): Promise<ApiResponse<unknown>> {
+  yearLocksUnlock(payload: {
+    year: number;
+  }): Promise<ApiResponse<ActionMap['yearLocks.unlock']['res']>> {
     return this.call(RPC_ACTIONS.YEAR_LOCKS_UNLOCK, payload);
   }
 }

@@ -32,10 +32,14 @@ const BAR_BOTTOM = 166;
 const CHART_H = BAR_BOTTOM - PAD_TOP;
 const COL_W = (SVG_W - PAD_X * 2) / 12;
 
-const fmt = (val: number) => val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+import { formatAmount as fmt } from '../utils/format';
 
 /** Collapsed-by-default 12-month bar + YTD cumulative line chart (shown only when activeMonthCount >= 2). */
-export function MonthlyRemittanceChart({ journey, selectedMonth, onSelectMonth }: MonthlyRemittanceChartProps) {
+export function MonthlyRemittanceChart({
+  journey,
+  selectedMonth,
+  onSelectMonth,
+}: MonthlyRemittanceChartProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<'assessable' | 'split'>('assessable');
   const [inspectedMonth, setInspectedMonth] = useState<number | null>(selectedMonth);
@@ -50,11 +54,13 @@ export function MonthlyRemittanceChart({ journey, selectedMonth, onSelectMonth }
 
   const maxBar = Math.max(
     1,
-    ...journey.months.map(m => (mode === 'assessable' ? m.assessableTHB : m.remittedTHB)),
+    ...journey.months.map((m) => (mode === 'assessable' ? m.assessableTHB : m.remittedTHB)),
   );
   const maxCum = Math.max(
     1,
-    ...journey.months.map(m => (mode === 'assessable' ? m.cumulativeAssessableTHB : m.cumulativeRemittedTHB)),
+    ...journey.months.map((m) =>
+      mode === 'assessable' ? m.cumulativeAssessableTHB : m.cumulativeRemittedTHB,
+    ),
   );
 
   const linePoints = journey.months
@@ -72,9 +78,10 @@ export function MonthlyRemittanceChart({ journey, selectedMonth, onSelectMonth }
     onSelectMonth(next);
   };
 
-  const activePoint = inspectedMonth !== null
-    ? journey.months.find(m => m.month === inspectedMonth) ?? null
-    : null;
+  const activePoint =
+    inspectedMonth !== null
+      ? (journey.months.find((m) => m.month === inspectedMonth) ?? null)
+      : null;
 
   return (
     <details className="monthly-remit-chart">
@@ -93,7 +100,11 @@ export function MonthlyRemittanceChart({ journey, selectedMonth, onSelectMonth }
 
       <div className="monthly-chart-body">
         <div className="monthly-chart-controls">
-          <div className="monthly-chart-mode-toggle" role="group" aria-label={t('remittance:monthlyModeLabel')}>
+          <div
+            className="monthly-chart-mode-toggle"
+            role="group"
+            aria-label={t('remittance:monthlyModeLabel')}
+          >
             <button
               type="button"
               className="btn btn-sm monthly-chart-mode-btn"
@@ -130,9 +141,27 @@ export function MonthlyRemittanceChart({ journey, selectedMonth, onSelectMonth }
         </div>
 
         <svg className="monthly-chart-svg" viewBox={`0 0 ${SVG_W} ${SVG_H}`} aria-hidden="true">
-          <line className="monthly-chart-gridline" x1={PAD_X} y1={PAD_TOP} x2={SVG_W - PAD_X} y2={PAD_TOP} />
-          <line className="monthly-chart-gridline" x1={PAD_X} y1={PAD_TOP + CHART_H / 2} x2={SVG_W - PAD_X} y2={PAD_TOP + CHART_H / 2} />
-          <line className="monthly-chart-gridline" x1={PAD_X} y1={BAR_BOTTOM} x2={SVG_W - PAD_X} y2={BAR_BOTTOM} />
+          <line
+            className="monthly-chart-gridline"
+            x1={PAD_X}
+            y1={PAD_TOP}
+            x2={SVG_W - PAD_X}
+            y2={PAD_TOP}
+          />
+          <line
+            className="monthly-chart-gridline"
+            x1={PAD_X}
+            y1={PAD_TOP + CHART_H / 2}
+            x2={SVG_W - PAD_X}
+            y2={PAD_TOP + CHART_H / 2}
+          />
+          <line
+            className="monthly-chart-gridline"
+            x1={PAD_X}
+            y1={BAR_BOTTOM}
+            x2={SVG_W - PAD_X}
+            y2={BAR_BOTTOM}
+          />
 
           {journey.months.map((m, idx) => {
             const cx = PAD_X + idx * COL_W + COL_W / 2;
@@ -183,14 +212,23 @@ export function MonthlyRemittanceChart({ journey, selectedMonth, onSelectMonth }
           {journey.months.map((m, idx) => {
             if (m.remitCount === 0) return null;
             const cx = PAD_X + idx * COL_W + COL_W / 2;
-            const cumVal = mode === 'assessable' ? m.cumulativeAssessableTHB : m.cumulativeRemittedTHB;
+            const cumVal =
+              mode === 'assessable' ? m.cumulativeAssessableTHB : m.cumulativeRemittedTHB;
             const cy = BAR_BOTTOM - (cumVal / maxCum) * CHART_H;
-            return <circle key={m.month} className="monthly-chart-cumulative-dot" cx={cx} cy={cy} r={3.5} />;
+            return (
+              <circle
+                key={m.month}
+                className="monthly-chart-cumulative-dot"
+                cx={cx}
+                cy={cy}
+                r={3.5}
+              />
+            );
           })}
         </svg>
 
         <div className="monthly-chart-months">
-          {journey.months.map(m => (
+          {journey.months.map((m) => (
             <button
               key={m.month}
               type="button"
@@ -201,18 +239,34 @@ export function MonthlyRemittanceChart({ journey, selectedMonth, onSelectMonth }
               onClick={() => handleMonthClick(m.month)}
             >
               <span>{t(MONTH_KEYS[m.month - 1])}</span>
-              {m.hasCrossYearSale && <span className="monthly-dot monthly-dot--cross" aria-hidden="true" />}
-              {m.hasLossRemittance && <span className="monthly-dot monthly-dot--loss" aria-hidden="true" />}
+              {m.hasCrossYearSale && (
+                <span className="monthly-dot monthly-dot--cross" aria-hidden="true" />
+              )}
+              {m.hasLossRemittance && (
+                <span className="monthly-dot monthly-dot--loss" aria-hidden="true" />
+              )}
             </button>
           ))}
         </div>
 
         {activePoint && (
           <div className="monthly-chart-inspector mono" aria-live="polite">
-            <strong>{t(MONTH_KEYS[activePoint.month - 1])} {journey.taxYear}</strong>
+            <strong>
+              {t(MONTH_KEYS[activePoint.month - 1])} {journey.taxYear}
+            </strong>
             <span>{t('remittance:monthlyInspectorCount', { count: activePoint.remitCount })}</span>
-            <span>{t('remittance:monthlyInspectorRemitted', { usd: fmt(activePoint.remittedUSD), thb: fmt(activePoint.remittedTHB) })}</span>
-            <span>{t('remittance:monthlyInspectorAssessable', { thb: fmt(activePoint.assessableTHB), ytd: fmt(activePoint.cumulativeAssessableTHB) })}</span>
+            <span>
+              {t('remittance:monthlyInspectorRemitted', {
+                usd: fmt(activePoint.remittedUSD),
+                thb: fmt(activePoint.remittedTHB),
+              })}
+            </span>
+            <span>
+              {t('remittance:monthlyInspectorAssessable', {
+                thb: fmt(activePoint.assessableTHB),
+                ytd: fmt(activePoint.cumulativeAssessableTHB),
+              })}
+            </span>
           </div>
         )}
 

@@ -108,7 +108,7 @@ export function BaseDialog({
 
   return (
     <div
-      className={`dialog-overlay trade-form-overlay${overlayClassName ? ` ${overlayClassName}` : ''}`}
+      className={`dialog-overlay${overlayClassName ? ` ${overlayClassName}` : ''}`}
       onClick={() => {
         if (dismissible) onClose();
       }}
@@ -120,12 +120,14 @@ export function BaseDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={ariaDescribedBy}
-        className={`dialog-surface trade-form-modal dialog-size-${size}${className ? ` ${className}` : ''}`}
-        onClick={e => e.stopPropagation()}
+        className={`dialog-surface dialog-size-${size}${className ? ` ${className}` : ''}`}
+        onClick={(e) => e.stopPropagation()}
       >
-        <div className={`dialog-header trade-form-header${headerClassName ? ` ${headerClassName}` : ''}`}>
+        <div className={`dialog-header${headerClassName ? ` ${headerClassName}` : ''}`}>
           <div className="dialog-title-group">
-            <h2 id={titleId} className="dialog-title">{title}</h2>
+            <h2 id={titleId} className="dialog-title">
+              {title}
+            </h2>
             {subtitle && <p className="dialog-subtitle">{subtitle}</p>}
           </div>
           {!hideCloseButton && (
@@ -141,15 +143,9 @@ export function BaseDialog({
           )}
         </div>
 
-        <div className={`dialog-body${bodyClassName ? ` ${bodyClassName}` : ''}`}>
-          {children}
-        </div>
+        <div className={`dialog-body${bodyClassName ? ` ${bodyClassName}` : ''}`}>{children}</div>
 
-        {footer && (
-          <div className="dialog-footer">
-            {footer}
-          </div>
-        )}
+        {footer && <div className="dialog-footer">{footer}</div>}
       </div>
     </div>
   );

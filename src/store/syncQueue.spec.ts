@@ -21,9 +21,18 @@ import { resetApiClient, setApiClient } from '../services/apiClient';
 import { applyOpToSnapshot } from './syncQueue';
 import { selectPendingEntityKeys as selectKeys } from './syncSlice';
 import type { ApiClient, ApiResponse, BootstrapData } from '../services/apiTypes';
-import type { DividendRecord, DividendRemittance, RemittanceRecord, TradeTransaction } from '../types/trade';
+import type {
+  DividendRecord,
+  DividendRemittance,
+  RemittanceRecord,
+  TradeTransaction,
+} from '../types/trade';
 
 function makeStore() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const {
+    createPersistenceMiddleware,
+  } = require('../../apps/web/src/shared/store/persistenceMiddleware');
   return configureStore({
     reducer: {
       auth: authReducer,
@@ -32,6 +41,8 @@ function makeStore() {
       filing: filingReducer,
       sync: syncReducer,
     },
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware().concat(createPersistenceMiddleware()),
   });
 }
 
@@ -108,7 +119,13 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
 
     const store = makeStore();
     const buy = makeTrade({ id: 'trd_buy', type: 'BUY', quantity: 10, priceUSD: 100 });
-    const sell = makeTrade({ id: 'trd_sell', type: 'SELL', date: '2026-02-01', quantity: 5, priceUSD: 120 });
+    const sell = makeTrade({
+      id: 'trd_sell',
+      type: 'SELL',
+      date: '2026-02-01',
+      quantity: 5,
+      priceUSD: 120,
+    });
 
     store.dispatch(
       enqueueOptimisticOp({
@@ -222,9 +239,7 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
     setApiClient(mockClient);
 
     const store = makeStore();
-    store.dispatch(
-      hydrateTrades({ trades: [], remittances: [], saleMetadata: [] }),
-    );
+    store.dispatch(hydrateTrades({ trades: [], remittances: [], saleMetadata: [] }));
     store.dispatch(setSelectedTaxYear(2024));
 
     const buy = makeTrade({ id: 'trd_buy', type: 'BUY', quantity: 10 });
@@ -497,7 +512,14 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
     resetApiClient();
     const store = makeStore();
     const buy = makeTrade({ id: 'b1', type: 'BUY', quantity: 10, priceUSD: 100, commissionUSD: 0 });
-    const sell = makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01', quantity: 10, priceUSD: 120, commissionUSD: 0 });
+    const sell = makeTrade({
+      id: 's1',
+      type: 'SELL',
+      date: '2026-02-01',
+      quantity: 10,
+      priceUSD: 120,
+      commissionUSD: 0,
+    });
 
     store.dispatch(
       enqueueOptimisticOp({
@@ -547,7 +569,14 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
 
     const store = makeStore();
     const buy = makeTrade({ id: 'b1', type: 'BUY', quantity: 10, priceUSD: 100, commissionUSD: 0 });
-    const sell = makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01', quantity: 10, priceUSD: 120, commissionUSD: 0 });
+    const sell = makeTrade({
+      id: 's1',
+      type: 'SELL',
+      date: '2026-02-01',
+      quantity: 10,
+      priceUSD: 120,
+      commissionUSD: 0,
+    });
     const remit: RemittanceRecord = {
       id: 'r1',
       sellTradeId: 's1',
@@ -566,9 +595,7 @@ describe('syncQueue — Optimistic CRUD & Serialized FIFO Sync', () => {
         yearLocks: {},
       }),
     );
-    store.dispatch(
-      hydrateTrades({ trades: [buy, sell], remittances: [remit], saleMetadata: [] }),
-    );
+    store.dispatch(hydrateTrades({ trades: [buy, sell], remittances: [remit], saleMetadata: [] }));
     expect(store.getState().trade.gains[0].remainingProceedsUSD).toBeCloseTo(500, 2);
 
     // Exceeds remaining $500 balance -> refused before RPC, sets ledgerError
@@ -664,7 +691,9 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
       }),
     );
     await store.dispatch(drainSyncQueue());
-    expect(store.getState().sync.confirmedSnapshot.dividendRemits[0].notes).toBe('Wise wire slip #42');
+    expect(store.getState().sync.confirmedSnapshot.dividendRemits[0].notes).toBe(
+      'Wise wire slip #42',
+    );
     expect(store.getState().dividend.records[0].remittances[0].notes).toBe('Wise wire slip #42');
   });
 
@@ -733,7 +762,14 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
         yearLocks: {
           2026: {
             lockedAt: '2026-04-01T00:00:00Z',
-            figures: { year: 2026, dividendGrossTHB: 10, dividendCreditTHB: 1, capitalGainTHB: 20, totalAssessableTHB: 30, remittedUSD: 50 },
+            figures: {
+              year: 2026,
+              dividendGrossTHB: 10,
+              dividendCreditTHB: 1,
+              capitalGainTHB: 20,
+              totalAssessableTHB: 30,
+              remittedUSD: 50,
+            },
           },
         },
       },
@@ -751,33 +787,98 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
       saleMetaUpsert: jest.fn().mockResolvedValueOnce(transportErr),
       dividendsUpdate: jest.fn().mockResolvedValueOnce(transportErr),
       dividendRemitsSetDocRef: jest.fn().mockResolvedValueOnce(transportErr),
-      yearLocksLock: jest.fn().mockResolvedValueOnce(transportErr).mockResolvedValueOnce(transportErr),
+      yearLocksLock: jest
+        .fn()
+        .mockResolvedValueOnce(transportErr)
+        .mockResolvedValueOnce(transportErr),
       bootstrapLoadAll: jest.fn().mockResolvedValue(bootResponse),
     } as unknown as ApiClient);
 
     const store = makeStore();
     store.dispatch(
       seedConfirmedSnapshot({
-        trades: [makeTrade({ id: 't1', date: '2026-01-10' }), makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01' })],
-        remittances: [{ id: 'r1', sellTradeId: 's1', remitDate: '2026-02-20', amountUSD: 50, fxRateTHB: 33 }],
+        trades: [
+          makeTrade({ id: 't1', date: '2026-01-10' }),
+          makeTrade({ id: 's1', type: 'SELL', date: '2026-02-01' }),
+        ],
+        remittances: [
+          { id: 'r1', sellTradeId: 's1', remitDate: '2026-02-20', amountUSD: 50, fxRateTHB: 33 },
+        ],
         saleMetadata: [],
         dividends: [makeDividend({ id: 'd1' })],
-        dividendRemits: [{ id: 'dr1', dividendId: 'd1', amountUSD: 50, remitDate: '2026-03-01', remitFxRate: 35 }],
+        dividendRemits: [
+          { id: 'dr1', dividendId: 'd1', amountUSD: 50, remitDate: '2026-03-01', remitFxRate: 35 },
+        ],
         yearLocks: {
           2026: {
             lockedAt: '2026-04-01T00:00:00Z',
-            figures: { year: 2026, dividendGrossTHB: 10, dividendCreditTHB: 1, capitalGainTHB: 20, totalAssessableTHB: 30, remittedUSD: 50 },
+            figures: {
+              year: 2026,
+              dividendGrossTHB: 10,
+              dividendCreditTHB: 1,
+              capitalGainTHB: 20,
+              totalAssessableTHB: 30,
+              remittedUSD: 50,
+            },
           },
         },
       }),
     );
 
-    store.dispatch(enqueueOptimisticOp({ kind: 'trade.update', entityKey: 'trade:t1', entityId: 't1', label: 't1', payload: updatedTrade }));
-    store.dispatch(enqueueOptimisticOp({ kind: 'remit.update', entityKey: 'remit:r1', entityId: 'r1', label: 'r1', payload: updatedRemit }));
-    store.dispatch(enqueueOptimisticOp({ kind: 'remit.setDocRef', entityKey: 'remit:r1', entityId: 'r1', label: 'r1-doc', payload: { sellTradeId: 's1', remittanceId: 'r1', docRef: 'https://example.com/r1.pdf' } }));
-    store.dispatch(enqueueOptimisticOp({ kind: 'saleMeta.reinvested', entityKey: 'trade:s1', entityId: 's1', label: 'meta', payload: { sellTradeId: 's1', amountUSD: 120, note: 'reinv' } }));
-    store.dispatch(enqueueOptimisticOp({ kind: 'dividend.update', entityKey: 'dividend:d1', entityId: 'd1', label: 'd1', payload: updatedDiv }));
-    store.dispatch(enqueueOptimisticOp({ kind: 'dividendRemit.setDocRef', entityKey: 'dividendRemit:dr1', entityId: 'dr1', label: 'dr1-doc', payload: { dividendId: 'd1', remittanceId: 'dr1', docRef: 'https://example.com/dr1.pdf' } }));
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.update',
+        entityKey: 'trade:t1',
+        entityId: 't1',
+        label: 't1',
+        payload: updatedTrade,
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'remit.update',
+        entityKey: 'remit:r1',
+        entityId: 'r1',
+        label: 'r1',
+        payload: updatedRemit,
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'remit.setDocRef',
+        entityKey: 'remit:r1',
+        entityId: 'r1',
+        label: 'r1-doc',
+        payload: { sellTradeId: 's1', remittanceId: 'r1', docRef: 'https://example.com/r1.pdf' },
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'saleMeta.reinvested',
+        entityKey: 'trade:s1',
+        entityId: 's1',
+        label: 'meta',
+        payload: { sellTradeId: 's1', amountUSD: 120, note: 'reinv' },
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividend.update',
+        entityKey: 'dividend:d1',
+        entityId: 'd1',
+        label: 'd1',
+        payload: updatedDiv,
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'dividendRemit.setDocRef',
+        entityKey: 'dividendRemit:dr1',
+        entityId: 'dr1',
+        label: 'dr1-doc',
+        payload: { dividendId: 'd1', remittanceId: 'dr1', docRef: 'https://example.com/dr1.pdf' },
+      }),
+    );
     await store.dispatch(drainSyncQueue());
 
     // All 6 updates/docRef/saleMeta must be confirmed from bootstrap with zero false rollbacks!
@@ -794,7 +895,14 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
         payload: {
           year: 2026,
           lockedAt: '2026-05-01T00:00:00Z',
-          figures: { year: 2026, dividendGrossTHB: 999, dividendCreditTHB: 1, capitalGainTHB: 20, totalAssessableTHB: 30, remittedUSD: 50 },
+          figures: {
+            year: 2026,
+            dividendGrossTHB: 999,
+            dividendCreditTHB: 1,
+            capitalGainTHB: 20,
+            totalAssessableTHB: 30,
+            remittedUSD: 50,
+          },
         },
       }),
     );
@@ -804,13 +912,29 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
   });
 
   it('(d) applyOpToSnapshot enforces trade.delete FIFO/remit guards, remit.create cap, and dividendRemit.create cap', () => {
-    const buy = makeTrade({ id: 'b1', date: '2026-01-01', type: 'BUY', quantity: 5, priceUSD: 100, commissionUSD: 0 });
-    const sell = makeTrade({ id: 's1', date: '2026-02-01', type: 'SELL', quantity: 5, priceUSD: 150, commissionUSD: 0 });
+    const buy = makeTrade({
+      id: 'b1',
+      date: '2026-01-01',
+      type: 'BUY',
+      quantity: 5,
+      priceUSD: 100,
+      commissionUSD: 0,
+    });
+    const sell = makeTrade({
+      id: 's1',
+      date: '2026-02-01',
+      type: 'SELL',
+      quantity: 5,
+      priceUSD: 150,
+      commissionUSD: 0,
+    });
     const div = makeDividend({ id: 'd1', date: '2026-02-01', netAmountUSD: 85 });
 
     const snap = {
       trades: [buy, sell],
-      remittances: [{ id: 'r1', sellTradeId: 's1', remitDate: '2026-02-10', amountUSD: 500, fxRateTHB: 35 }],
+      remittances: [
+        { id: 'r1', sellTradeId: 's1', remitDate: '2026-02-10', amountUSD: 500, fxRateTHB: 35 },
+      ],
       saleMetadata: [],
       dividends: [div],
       dividendRemits: [],
@@ -820,14 +944,26 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
     // Deleting BUY that breaks FIFO coverage must be rejected
     expect(
       applyOpToSnapshot(snap, {
-        opId: 'op1', kind: 'trade.delete', entityKey: 'trade:b1', entityId: 'b1', label: 'del buy', payload: { id: 'b1' }, attempts: 0,
+        opId: 'op1',
+        kind: 'trade.delete',
+        entityKey: 'trade:b1',
+        entityId: 'b1',
+        label: 'del buy',
+        payload: { id: 'b1' },
+        attempts: 0,
       }).ok,
     ).toBe(false);
 
     // Deleting SELL with existing remittance must be rejected
     expect(
       applyOpToSnapshot(snap, {
-        opId: 'op2', kind: 'trade.delete', entityKey: 'trade:s1', entityId: 's1', label: 'del sell', payload: { id: 's1' }, attempts: 0,
+        opId: 'op2',
+        kind: 'trade.delete',
+        entityKey: 'trade:s1',
+        entityId: 's1',
+        label: 'del sell',
+        payload: { id: 's1' },
+        attempts: 0,
       }).ok,
     ).toBe(false);
 
@@ -839,7 +975,13 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
         entityKey: 'remit:r2',
         entityId: 'r2',
         label: 'over remit',
-        payload: { id: 'r2', sellTradeId: 's1', remitDate: '2026-02-11', amountUSD: 300, fxRateTHB: 35 },
+        payload: {
+          id: 'r2',
+          sellTradeId: 's1',
+          remitDate: '2026-02-11',
+          amountUSD: 300,
+          fxRateTHB: 35,
+        },
         attempts: 0,
       }).ok,
     ).toBe(false);
@@ -853,7 +995,14 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
         entityId: 'dr1',
         label: 'over div',
         payload: {
-          id: 'dr1', dividendId: 'd1', remitDate: '2026-02-11', amountUSD: 100, remitFxRate: 35, remitTHB: 3500, reportableIncomeTHB: 3500, whtCreditTHB: 0,
+          id: 'dr1',
+          dividendId: 'd1',
+          remitDate: '2026-02-11',
+          amountUSD: 100,
+          remitFxRate: 35,
+          remitTHB: 3500,
+          reportableIncomeTHB: 3500,
+          whtCreditTHB: 0,
         },
         attempts: 0,
       }).ok,
@@ -873,7 +1022,12 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
       whtCreditTHB: 300,
       docRef: 'https://example.com/imp.pdf',
     };
-    const div = makeDividend({ id: 'd_imp', remittances: [dr], totalRemittedUSD: 50, remainingToRemitUSD: 800 });
+    const div = makeDividend({
+      id: 'd_imp',
+      remittances: [dr],
+      totalRemittedUSD: 50,
+      remainingToRemitUSD: 800,
+    });
 
     const { runBulkSyncAction } = await import('./syncQueue');
     await store.dispatch(runBulkSyncAction({ kind: 'dividends.importBulk', dividends: [div] }));
@@ -887,11 +1041,13 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
   it('(f) enqueueOp updates 2nd distinct edit instead of dropping it, and handles worker exit cleanly', async () => {
     let r1!: (v: { ok: true; data: TradeTransaction }) => void;
     let r2!: (v: { ok: true; data: TradeTransaction }) => void;
-    const p1 = new Promise<{ ok: true; data: TradeTransaction }>(res => { r1 = res; });
-    const p2 = new Promise<{ ok: true; data: TradeTransaction }>(res => { r2 = res; });
-    const tradesUpdate = jest.fn()
-      .mockReturnValueOnce(p1)
-      .mockReturnValueOnce(p2);
+    const p1 = new Promise<{ ok: true; data: TradeTransaction }>((res) => {
+      r1 = res;
+    });
+    const p2 = new Promise<{ ok: true; data: TradeTransaction }>((res) => {
+      r2 = res;
+    });
+    const tradesUpdate = jest.fn().mockReturnValueOnce(p1).mockReturnValueOnce(p2);
     setApiClient({ tradesUpdate } as unknown as ApiClient);
 
     const store = makeStore();
@@ -910,8 +1066,24 @@ describe('syncQueue hardening & edge-case fixes (Task 11.1)', () => {
     const edit1 = makeTrade({ id: 't1', priceUSD: 110 });
     const edit2 = makeTrade({ id: 't1', priceUSD: 125 });
 
-    store.dispatch(enqueueOptimisticOp({ kind: 'trade.update', entityKey: 'trade:t1', entityId: 't1', label: 'edit1', payload: edit1 }));
-    store.dispatch(enqueueOptimisticOp({ kind: 'trade.update', entityKey: 'trade:t1', entityId: 't1', label: 'edit2', payload: edit2 }));
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.update',
+        entityKey: 'trade:t1',
+        entityId: 't1',
+        label: 'edit1',
+        payload: edit1,
+      }),
+    );
+    store.dispatch(
+      enqueueOptimisticOp({
+        kind: 'trade.update',
+        entityKey: 'trade:t1',
+        entityId: 't1',
+        label: 'edit2',
+        payload: edit2,
+      }),
+    );
 
     expect(store.getState().trade.trades[0].priceUSD).toBe(125);
     r1({ ok: true, data: edit1 });

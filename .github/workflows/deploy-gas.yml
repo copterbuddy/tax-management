@@ -5,6 +5,10 @@ on:
     branches:
       - dev
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: gas-deploy-${{ github.ref }}
@@ -26,163 +30,96 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
-        run: npm test
-
-      - name: Type-check frontend & GAS backend
-        run: |
-          npx tsc --noEmit -p tsconfig.app.json
-          npx tsc --noEmit -p tsconfig.node.json
-          npx tsc --noEmit -p gas-backend/tsconfig.json
-
-      - name: Run linter
-        run: npm run lint
-
-      - name: Build web app
-        run: npm run build
+      - name: Run full verification gates
+        run: npm run verify
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run E2E smoke tests (desktop & mobile)
+      - name: Run E2E tests
         run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   deploy-dev:
     needs: verify
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
+    environment: dev
     env:
       GAS_SHEET_ID: ${{ vars.DEV_SHEET_ID }}
       GAS_SCRIPT_ID: ${{ vars.DEV_SCRIPT_ID }}
       GAS_DEPLOYMENT_ID: ${{ vars.DEV_DEPLOYMENT_ID }}
+      VITE_APP_ENV: DEV
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
     steps:
-      - name: Preflight validation
-        run: |
-          if [ -z "$GAS_SHEET_ID" ]; then
-            echo "::error::DEV_SHEET_ID is required (set in GitHub Repository Variables)."
-            exit 1
-          fi
-          if [ -z "$GAS_SCRIPT_ID" ]; then
-            echo "::error::DEV_SCRIPT_ID is required (set in GitHub Repository Variables)."
-            exit 1
-          fi
-          if [ -z "$GAS_DEPLOYMENT_ID" ]; then
-            echo "::error::DEV_DEPLOYMENT_ID is required (set in GitHub Repository Variables)."
-            exit 1
-          fi
-          if [ -z "$CLASPRC_JSON" ]; then
-            echo "::error::CLASPRC_JSON is required (set in GitHub Repository Secrets)."
-            exit 1
-          fi
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build GAS bundle
-        env:
-          VITE_APP_ENV: DEV
+      - run: npm ci
+      - name: Preflight & deploy DEV GAS bundle
         run: |
+          for var_name in GAS_SHEET_ID GAS_SCRIPT_ID GAS_DEPLOYMENT_ID CLASPRC_JSON; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::${var_name} is required."
+              exit 1
+            fi
+          done
           export VITE_DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           npm run build:gas
-
-      - name: Configure clasp credentials and project
-        run: |
+          OUT_DIR=$([ -d "dist/gas" ] && echo "dist/gas" || echo "gas-deploy")
           printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
           chmod 600 ~/.clasprc.json
-          node -e '
-            const fs = require("fs");
-            const path = "gas-deploy/.clasp.json";
-            const cfg = fs.existsSync(path)
-              ? JSON.parse(fs.readFileSync(path, "utf8"))
-              : { rootDir: "", scriptExtensions: [".js", ".gs"], htmlExtensions: [".html"], jsonExtensions: [".json"] };
-            cfg.scriptId = process.env.GAS_SCRIPT_ID;
-            fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
-          '
-
-      - name: Push and deploy GAS dev (/dev and /exec)
-        working-directory: gas-deploy
-        run: |
-          npx @google/clasp push --force
-          npx @google/clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "DEV deploy ($GITHUB_SHA)"
+          node -e "const fs=require('fs'),p=process.argv[1]+'/.clasp.json';fs.writeFileSync(p,JSON.stringify({scriptId:process.env.GAS_SCRIPT_ID,rootDir:'',scriptExtensions:['.js','.gs'],htmlExtensions:['.html'],jsonExtensions:['.json']},null,2)+'\n');" "$OUT_DIR"
+          npx clasp --project "$OUT_DIR/.clasp.json" push --force
+          npx clasp --project "$OUT_DIR/.clasp.json" deploy -i "$GAS_DEPLOYMENT_ID" -d "DEV deploy ($GITHUB_SHA)"
 
   deploy-prd:
     needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: production
     env:
       GAS_SHEET_ID: ${{ vars.PRD_SHEET_ID }}
       GAS_SCRIPT_ID: ${{ vars.PRD_SCRIPT_ID }}
       GAS_DEPLOYMENT_ID: ${{ vars.PRD_DEPLOYMENT_ID }}
+      PASSWORD_RESET_MODE: ${{ vars.PRD_PASSWORD_RESET_MODE || 'DISABLED' }}
+      VITE_APP_ENV: PRD
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
     steps:
-      - name: Preflight validation
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Preflight & deploy PRD GAS bundle
         run: |
-          if [ -z "$GAS_SHEET_ID" ]; then
-            echo "::error::PRD_SHEET_ID is required (set in GitHub Repository Variables)."
-            exit 1
-          fi
-          if [ -z "$GAS_SCRIPT_ID" ]; then
-            echo "::error::PRD_SCRIPT_ID is required (set in GitHub Repository Variables)."
-            exit 1
-          fi
-          if [ -z "$GAS_DEPLOYMENT_ID" ]; then
-            echo "::error::PRD_DEPLOYMENT_ID is required (set in GitHub Repository Variables)."
-            exit 1
-          fi
-          if [ -z "$CLASPRC_JSON" ]; then
-            echo "::error::CLASPRC_JSON is required (set in GitHub Repository Secrets)."
-            exit 1
-          fi
+          for var_name in GAS_SHEET_ID GAS_SCRIPT_ID GAS_DEPLOYMENT_ID CLASPRC_JSON; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::${var_name} is required."
+              exit 1
+            fi
+          done
           if [ "${PASSWORD_RESET_MODE:-DISABLED}" = "DIRECT" ]; then
             echo "::error::PRD deployment forbidden while PASSWORD_RESET_MODE=DIRECT."
             exit 1
           fi
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build GAS bundle
-        env:
-          VITE_APP_ENV: PRD
-        run: |
           export VITE_DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           npm run build:gas
-
-      - name: Configure clasp credentials and project
-        run: |
+          OUT_DIR=$([ -d "dist/gas" ] && echo "dist/gas" || echo "gas-deploy")
           printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
           chmod 600 ~/.clasprc.json
-          node -e '
-            const fs = require("fs");
-            const path = "gas-deploy/.clasp.json";
-            const cfg = fs.existsSync(path)
-              ? JSON.parse(fs.readFileSync(path, "utf8"))
-              : { rootDir: "", scriptExtensions: [".js", ".gs"], htmlExtensions: [".html"], jsonExtensions: [".json"] };
-            cfg.scriptId = process.env.GAS_SCRIPT_ID;
-            fs.writeFileSync(path, JSON.stringify(cfg, null, 2) + "\n");
-          '
-
-      - name: Push and deploy GAS production (/exec)
-        working-directory: gas-deploy
-        run: |
-          npx @google/clasp push --force
-          npx @google/clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "PRD deploy ($GITHUB_SHA)"
+          node -e "const fs=require('fs'),p=process.argv[1]+'/.clasp.json';fs.writeFileSync(p,JSON.stringify({scriptId:process.env.GAS_SCRIPT_ID,rootDir:'',scriptExtensions:['.js','.gs'],htmlExtensions:['.html'],jsonExtensions:['.json']},null,2)+'\n');" "$OUT_DIR"
+          npx clasp --project "$OUT_DIR/.clasp.json" push --force
+          npx clasp --project "$OUT_DIR/.clasp.json" deploy -i "$GAS_DEPLOYMENT_ID" -d "PRD deploy ($GITHUB_SHA)"

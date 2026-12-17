@@ -23,7 +23,6 @@ type RemitFormData = {
   notes?: string;
 };
 
-
 const EMPTY_NUMERIC = '' as unknown as number;
 
 // ─── Props ─────────────────────────────────────────────────────────────────
@@ -44,7 +43,13 @@ function generateId(): string {
 
 // ─── Component ─────────────────────────────────────────────────────────────
 
-export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onCancel }: RemitFormProps) {
+export function RemitForm({
+  gains,
+  remittance,
+  initialSellTradeId,
+  onSubmit,
+  onCancel,
+}: RemitFormProps) {
   const { t } = useTranslation();
   const isEdit = !!remittance;
   const today = useMemo(() => getLocalTodayIsoDate(), []);
@@ -64,16 +69,16 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
             .positive(t('remittance:remitAmountPositive')),
           remitDate: z
             .string()
-            .refine(v => isValidCalendarDate(v), { message: t('remittance:remitDateRequired') })
-            .refine(v => v <= today, { message: t('remittance:remitDateFuture') }),
+            .refine((v) => isValidCalendarDate(v), { message: t('remittance:remitDateRequired') })
+            .refine((v) => v <= today, { message: t('remittance:remitDateFuture') }),
           fxRateTHB: z
             .number({ message: t('remittance:remitFxPositive') })
             .positive(t('remittance:remitFxPositive'))
-            .refine(v => Number.isFinite(v), { message: t('remittance:remitFxPositive') }),
+            .refine((v) => Number.isFinite(v), { message: t('remittance:remitFxPositive') }),
           notes: z.string().optional(),
         })
         .superRefine((data, ctx) => {
-          const gain = gainsRef.current.find(g => g.sellTradeId === data.sellTradeId);
+          const gain = gainsRef.current.find((g) => g.sellTradeId === data.sellTradeId);
           if (gain && isValidCalendarDate(data.remitDate) && data.remitDate < gain.sellDate) {
             ctx.addIssue({
               code: 'custom',
@@ -107,13 +112,13 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
   const amountUSD = watch('amountUSD');
   const fxRateTHB = watch('fxRateTHB');
 
-  const sellTrades = gains.filter(g => {
+  const sellTrades = gains.filter((g) => {
     if (g.remainingProceedsUSD > 0) return true;
     // When editing, always include the trade the remittance currently belongs to
     if (isEdit && remittance && g.sellTradeId === remittance.sellTradeId) return true;
     return false;
   });
-  const selectedGain = gains.find(g => g.sellTradeId === sellTradeId);
+  const selectedGain = gains.find((g) => g.sellTradeId === sellTradeId);
   // An unapplied record is already excluded from totalRemitted, so only an applied one frees up room.
   const previousAppliedAmount =
     isEdit && remittance && !remittance.unapplied && remittance.sellTradeId === sellTradeId
@@ -123,11 +128,14 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
     ? Math.round((selectedGain.remainingProceedsUSD + previousAppliedAmount) * 100) / 100
     : 0;
 
-  const rejectionMessage = (reason: string | undefined, availableUSD: number): string => {
-    if (reason?.includes('exceeds remaining')) {
+  const rejectionMessage = (
+    code: 'nonPositive' | 'saleMismatch' | 'exceedsProceeds' | undefined,
+    availableUSD: number,
+  ): string => {
+    if (code === 'exceedsProceeds') {
       return `${t('remittance:remitExceeds')}: $${availableUSD.toFixed(2)}`;
     }
-    if (reason?.includes('positive')) {
+    if (code === 'nonPositive') {
       return t('remittance:remitAmountPositive');
     }
     return t('remittance:remitWrongSale');
@@ -164,7 +172,7 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
       const result = validateRemittance(candidate, remittanceRecord);
       if (!result.valid) {
         setError('amountUSD', {
-          message: rejectionMessage(result.message, effectiveRemaining),
+          message: rejectionMessage(result.code, effectiveRemaining),
         });
         return;
       }
@@ -181,15 +189,23 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
   const numFx = Number(fxRateTHB);
   const showPreview = Boolean(
     selectedGain &&
-    Number.isFinite(numAmount) && numAmount > 0 &&
-    Number.isFinite(numFx) && numFx > 0,
+    Number.isFinite(numAmount) &&
+    numAmount > 0 &&
+    Number.isFinite(numFx) &&
+    numFx > 0,
   );
   const remitDateValue = watch('remitDate');
   const previewBreakdown =
     showPreview && selectedGain
       ? computeRemittanceBreakdown(
           selectedGain,
-          { id: 'preview', sellTradeId: selectedGain.sellTradeId, amountUSD: numAmount, remitDate: remitDateValue, fxRateTHB: numFx },
+          {
+            id: 'preview',
+            sellTradeId: selectedGain.sellTradeId,
+            amountUSD: numAmount,
+            remitDate: remitDateValue,
+            fxRateTHB: numFx,
+          },
           1,
           1,
         )
@@ -219,9 +235,11 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
               : register('sellTradeId'))}
           >
             <option value="">{t('remittance:remitFormSelect')}</option>
-            {sellTrades.map(g => (
+            {sellTrades.map((g) => (
               <option key={g.sellTradeId} value={g.sellTradeId}>
-                {g.symbol} ({g.sellDate}) — {t('remittance:remitFormRemaining')}: ${g.remainingProceedsUSD.toFixed(2)} | {t('remittance:remitFormGain')}: {formatUsd(g.gainUSD, { showPlus: true, thousands: false })}
+                {g.symbol} ({g.sellDate}) — {t('remittance:remitFormRemaining')}: $
+                {g.remainingProceedsUSD.toFixed(2)} | {t('remittance:remitFormGain')}:{' '}
+                {formatUsd(g.gainUSD, { showPlus: true, thousands: false })}
               </option>
             ))}
           </select>
@@ -234,8 +252,14 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
 
         {selectedGain && (
           <div className="remit-info">
-            <span>{t('remittance:remitFormGain')}: {formatUsd(selectedGain.gainUSD, { thousands: false })} ({(selectedGain.gainPercent * 100).toFixed(1)}%)</span>
-            <span>{t('remittance:remitFormRemaining')}: ${selectedGain.remainingProceedsUSD.toFixed(2)}</span>
+            <span>
+              {t('remittance:remitFormGain')}:{' '}
+              {formatUsd(selectedGain.gainUSD, { thousands: false })} (
+              {(selectedGain.gainPercent * 100).toFixed(1)}%)
+            </span>
+            <span>
+              {t('remittance:remitFormRemaining')}: ${selectedGain.remainingProceedsUSD.toFixed(2)}
+            </span>
           </div>
         )}
 
@@ -270,13 +294,11 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
               min="0"
               placeholder="e.g. 1000"
               {...register('amountUSD', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
               className={errors.amountUSD ? 'input-error' : ''}
             />
-            <span className="hint-text">
-              {t('remittance:remitFormAmountHint')}
-            </span>
+            <span className="hint-text">{t('remittance:remitFormAmountHint')}</span>
             {selectedGain && quickFillAmount > 0 && (
               <button
                 type="button"
@@ -301,14 +323,18 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
               min="0"
               placeholder="e.g. 36.50"
               {...register('fxRateTHB', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
               className={errors.fxRateTHB ? 'input-error' : ''}
             />
             {errors.fxRateTHB && <span className="error-msg">{errors.fxRateTHB.message}</span>}
             {isFxOutsideTypicalRange(numFx) && (
               <span className="form-warning" role="status">
-                {t('common:fxSoftWarning', { fx: numFx, min: VALIDATION.FX_RATE_MIN, max: VALIDATION.FX_RATE_MAX })}
+                {t('common:fxSoftWarning', {
+                  fx: numFx,
+                  min: VALIDATION.FX_RATE_MIN,
+                  max: VALIDATION.FX_RATE_MAX,
+                })}
               </span>
             )}
           </div>
@@ -330,18 +356,24 @@ export function RemitForm({ gains, remittance, initialSellTradeId, onSubmit, onC
           <div className="remit-preview" aria-label={t('remittance:remitFormPreview')}>
             <div className="trade-live-summary" aria-live="polite">
               <div className="trade-live-summary-item">
-                <span className="trade-live-summary-label">{t('remittance:remitFormPreviewRemit')}</span>
+                <span className="trade-live-summary-label">
+                  {t('remittance:remitFormPreviewRemit')}
+                </span>
                 <span className="trade-live-summary-value mono">${numAmount.toFixed(2)}</span>
               </div>
               <div className="trade-live-summary-item">
                 <span className="trade-live-summary-label">
-                  {t('remittance:remitFormPreviewGain', { pct: (selectedGain.gainPercent * 100).toFixed(1) })}
+                  {t('remittance:remitFormPreviewGain', {
+                    pct: (selectedGain.gainPercent * 100).toFixed(1),
+                  })}
                 </span>
                 <span className="trade-live-summary-value mono">${gainPortionUSD.toFixed(2)}</span>
               </div>
               <div className="trade-live-summary-item is-total">
                 <span className="trade-live-summary-label">{t('remittance:colTaxable')}</span>
-                <span className="trade-live-summary-value mono">฿{estimatedTaxable.toFixed(2)}</span>
+                <span className="trade-live-summary-value mono">
+                  ฿{estimatedTaxable.toFixed(2)}
+                </span>
               </div>
             </div>
             {previewBreakdown && (

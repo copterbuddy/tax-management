@@ -25,12 +25,17 @@ function gasDeploySyncPlugin(): Plugin {
     closeBundle() {
       const rootDir = process.cwd();
       const distHtml = path.resolve(rootDir, 'dist/index.html');
-      const deployDir = path.resolve(rootDir, 'gas-deploy');
+      const appsscriptSrc = path.resolve(rootDir, 'apps/gas-backend/gas/appsscript.json');
+      const deployDir = path.resolve(rootDir, 'dist/gas');
       const deployHtml = path.resolve(deployDir, 'index.html');
+      const deployAppsscript = path.resolve(deployDir, 'appsscript.json');
       const serverJs = path.resolve(deployDir, 'server.js');
 
       if (fs.existsSync(distHtml)) {
         fs.copyFileSync(distHtml, deployHtml);
+      }
+      if (fs.existsSync(appsscriptSrc)) {
+        fs.copyFileSync(appsscriptSrc, deployAppsscript);
       }
 
       if (!fs.existsSync(serverJs)) {
@@ -38,15 +43,18 @@ function gasDeploySyncPlugin(): Plugin {
       }
 
       const content = fs.readFileSync(serverJs, 'utf8');
-      const requiredGlobals = [
-        'function doGet()',
-        'function api(req)',
-        'function setupSheets()',
-      ];
+      const requiredGlobals = ['function doGet()', 'function api(req)', 'function setupSheets()'];
       for (const sig of requiredGlobals) {
         if (!content.includes(sig)) {
-          throw new Error(`GAS bundle verification failed: missing top-level "${sig}" in ${serverJs}`);
+          throw new Error(
+            `GAS bundle verification failed: missing top-level "${sig}" in ${serverJs}`,
+          );
         }
+      }
+      if (content.includes('InMemorySheetStore')) {
+        throw new Error(
+          `GAS bundle verification failed: test-helper InMemorySheetStore leaked into ${serverJs}`,
+        );
       }
     },
   };
@@ -63,12 +71,12 @@ export default defineConfig({
     __GAS_SHEET_ID__: JSON.stringify(gasSheetId),
   },
   build: {
-    outDir: 'gas-deploy',
+    outDir: 'dist/gas',
     emptyOutDir: false,
     minify: false,
     target: 'es2020',
     lib: {
-      entry: path.resolve(process.cwd(), 'gas-backend/src/index.ts'),
+      entry: path.resolve(process.cwd(), 'apps/gas-backend/src/index.ts'),
       name: '__GasBackend',
       formats: ['iife'],
       fileName: () => 'server.js',

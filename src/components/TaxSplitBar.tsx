@@ -1,3 +1,4 @@
+import { formatAmount as fmtTHB } from '../utils/format';
 import { useTranslation } from 'react-i18next';
 import type { RemittanceOutcome } from '../engine/taxJourney';
 
@@ -9,11 +10,13 @@ interface TaxSplitBarProps {
   principalTHB: number;
 }
 
-const fmtTHB = (val: number) =>
-  val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
 /** Horizontal bar: tax-free principal vs the assessable-income slice of one remittance. */
-export function TaxSplitBar({ outcome, taxableShareRatio, assessableTHB, principalTHB }: TaxSplitBarProps) {
+export function TaxSplitBar({
+  outcome,
+  taxableShareRatio,
+  assessableTHB,
+  principalTHB,
+}: TaxSplitBarProps) {
   const { t } = useTranslation();
   const ratio = Math.min(1, Math.max(0, taxableShareRatio));
   const principal = fmtTHB(principalTHB);
@@ -22,7 +25,8 @@ export function TaxSplitBar({ outcome, taxableShareRatio, assessableTHB, princip
   let ariaLabel: string;
   if (outcome === 'unapplied') ariaLabel = t('remittance:taxSplitAriaUnapplied');
   else if (outcome === 'loss') ariaLabel = t('remittance:taxSplitAriaLoss', { principal });
-  else if (outcome === 'breakeven') ariaLabel = t('remittance:taxSplitAriaBreakeven', { principal });
+  else if (outcome === 'breakeven')
+    ariaLabel = t('remittance:taxSplitAriaBreakeven', { principal });
   else ariaLabel = t('remittance:taxSplitAria', { principal, assessable });
 
   const showGain = outcome === 'gain' && ratio > 0;

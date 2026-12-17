@@ -1,27 +1,41 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
-import { BaseDialog } from './BaseDialog';
 import { documentLinkSchema } from '../validation/schemas';
+import { BaseDialog } from './BaseDialog';
 
 interface DocRefDialogProps {
-  /** Remittance label shown in the title, e.g. "ALLW · 2026-04-07". */
   subject: string;
   value?: string;
-  onSave: (docRef: string | null) => void;
+  onSave: (url: string | null) => void;
   onClose: () => void;
 }
 
-const isWebUrl = (value: string): boolean => documentLinkSchema.safeParse(value.trim()).success;
+const docRefFormSchema = z.object({
+  url: z
+    .string()
+    .transform((v) => v.trim())
+    .refine((v) => v === '' || documentLinkSchema.safeParse(v).success, {
+      message: 'remittance:docInvalid',
+    }),
+});
 
-/**
- * Attach, change or remove the link to a remittance's supporting document.
- * Knows nothing about trades or dividends — one dialog for both.
- */
+type DocRefFormValues = z.infer<typeof docRefFormSchema>;
+
 export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogProps) {
-  const { t } = useTranslation();
-  const [url, setUrl] = useState(value ?? '');
-  const [error, setError] = useState<string | null>(null);
+  const { t } = useTranslation(['remittance', 'common']);
   const submittedRef = useRef(false);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<DocRefFormValues>({
+    resolver: zodResolver(docRefFormSchema),
+    defaultValues: { url: value ?? '' },
+  });
 
   const submitOnce = (next: string | null) => {
     if (submittedRef.current) return;
@@ -29,40 +43,29 @@ export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogPr
     onSave(next);
   };
 
-  const handleSave = () => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      submitOnce(null);
-      return;
-    }
-    if (!isWebUrl(trimmed)) {
-      setError(t('remittance:docInvalid'));
-      return;
-    }
-    submitOnce(trimmed);
+  const onValidSubmit = (data: DocRefFormValues) => {
+    submitOnce(data.url ? data.url : null);
   };
+
+  const urlError = errors.url?.message ? t('remittance:docInvalid') : null;
 
   return (
     <BaseDialog
-      open={true}
+      open
       onClose={onClose}
       title={t('remittance:docDialogTitle')}
-      size="sm"
       className="doc-dialog"
     >
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          handleSave();
-        }}
-        className="trade-form"
-        noValidate
-      >
-        <p className="filing-subtitle">{subject} — {t('remittance:docHint')}</p>
+      <form className="trade-form" onSubmit={handleSubmit(onValidSubmit)} noValidate>
+        <p className="field-hint">
+          {subject} — {t('remittance:docHint')}
+        </p>
 
         {value && (
-          <p className="doc-open-line">
-            <a href={value} target="_blank" rel="noopener noreferrer">{t('remittance:docOpen')}</a>
+          <p className="field-hint">
+            <a href={value} target="_blank" rel="noopener noreferrer">
+              {t('remittance:docOpen')}
+            </a>
           </p>
         )}
 
@@ -71,13 +74,12 @@ export function DocRefDialog({ subject, value, onSave, onClose }: DocRefDialogPr
           <input
             id="doc-ref-url"
             type="url"
-            inputMode="url"
-            placeholder="https://"
-            value={url}
-            onChange={e => { setUrl(e.target.value); setError(null); }}
-            className={error ? 'input-error' : ''}
+            placeholder="https://..."
+            autoFocus
+            {...register('url')}
+            className={urlError ? 'input-error' : ''}
           />
-          {error && <span className="error-msg">{error}</span>}
+          {urlError && <span className="error-msg">{urlError}</span>}
         </div>
 
         <div className="form-actions">

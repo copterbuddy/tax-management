@@ -88,7 +88,11 @@ export function HeaderMenu({
       window.removeEventListener('keydown', handleEscape);
       document.removeEventListener('keydown', handleFocusTrap);
       const restoreTarget = explicitReturnTarget ?? previouslyFocused;
-      if (restoreTarget && typeof restoreTarget.focus === 'function' && document.contains(restoreTarget)) {
+      if (
+        restoreTarget &&
+        typeof restoreTarget.focus === 'function' &&
+        document.contains(restoreTarget)
+      ) {
         restoreTarget.focus();
       }
     };
@@ -161,11 +165,7 @@ export function HeaderMenu({
 
           <div className="mobile-sheet-row">
             <span className="mobile-sheet-row-label">{t('common:langLabel')}</span>
-            <div
-              className="mobile-sheet-segmented"
-              role="group"
-              aria-label={t('common:langLabel')}
-            >
+            <div className="mobile-sheet-segmented" role="group" aria-label={t('common:langLabel')}>
               <button
                 type="button"
                 className={`mobile-sheet-seg-btn${currentLang === 'th' ? ' active' : ''}`}

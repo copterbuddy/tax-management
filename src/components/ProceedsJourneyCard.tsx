@@ -1,7 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONEY_TOLERANCE_USD, VALIDATION } from '../constants';
-import { simulateOffshoreGainTHB, type RemittanceOutcome, type TaxYearJourneySummary } from '../engine/taxJourney';
+import {
+  simulateOffshoreGainTHB,
+  type RemittanceOutcome,
+  type TaxYearJourneySummary,
+} from '../engine/taxJourney';
 import { IconChevronDown } from './Icons';
 import { TaxSplitBar } from './TaxSplitBar';
 
@@ -9,7 +13,7 @@ interface ProceedsJourneyCardProps {
   journey: TaxYearJourneySummary;
 }
 
-const fmt = (val: number) => val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+import { formatAmount as fmt } from '../utils/format';
 
 /** Collapsed-by-default 3-stage Pool (USD) -> Fate (USD) -> Tax Result (THB & USD) flow. */
 export function ProceedsJourneyCard({ journey }: ProceedsJourneyCardProps) {
@@ -34,9 +38,10 @@ export function ProceedsJourneyCard({ journey }: ProceedsJourneyCardProps) {
   if (journey.assessableGainTHB > 0) splitOutcome = 'gain';
   else if (journey.excludedLossesUSD > MONEY_TOLERANCE_USD) splitOutcome = 'loss';
 
-  const taxableShareRatio = journey.totalRemittedTHB > 0
-    ? Math.min(1, journey.assessableGainTHB / journey.totalRemittedTHB)
-    : 0;
+  const taxableShareRatio =
+    journey.totalRemittedTHB > 0
+      ? Math.min(1, journey.assessableGainTHB / journey.totalRemittedTHB)
+      : 0;
 
   return (
     <details className="proceeds-journey">
@@ -85,7 +90,9 @@ export function ProceedsJourneyCard({ journey }: ProceedsJourneyCardProps) {
         </span>
         <span className="proceeds-journey-summary-metrics mono">
           <span className="journey-summary-metric">
-            <span className="journey-summary-label">{t('remittance:journeySummaryAssessable')}</span>
+            <span className="journey-summary-label">
+              {t('remittance:journeySummaryAssessable')}
+            </span>
             <strong>฿{fmt(journey.assessableGainTHB)}</strong>
           </span>
           <span className="journey-summary-metric">
@@ -108,10 +115,12 @@ export function ProceedsJourneyCard({ journey }: ProceedsJourneyCardProps) {
               <span className="mono">${fmt(journey.saleYearRevenueUSD)}</span>
             </div>
             <div className="journey-lane-sub mono">
-              <span>{t('remittance:journeyPoolProfitLoss', {
-                profit: fmt(journey.saleYearProfitableRevenueUSD),
-                loss: fmt(journey.saleYearLossRevenueUSD),
-              })}</span>
+              <span>
+                {t('remittance:journeyPoolProfitLoss', {
+                  profit: fmt(journey.saleYearProfitableRevenueUSD),
+                  loss: fmt(journey.saleYearLossRevenueUSD),
+                })}
+              </span>
             </div>
             <div className="journey-lane">
               <span>{t('remittance:journeyPoolPriorYears')}</span>
@@ -133,10 +142,12 @@ export function ProceedsJourneyCard({ journey }: ProceedsJourneyCardProps) {
             </div>
             {journey.yearRemittedUSD > MONEY_TOLERANCE_USD && (
               <div className="journey-lane-sub mono">
-                <span>{t('remittance:journeyFateRemitSources', {
-                  sameYear: fmt(journey.yearRemittedFromSameYearUSD),
-                  priorYears: fmt(journey.yearRemittedFromPriorYearsUSD),
-                })}</span>
+                <span>
+                  {t('remittance:journeyFateRemitSources', {
+                    sameYear: fmt(journey.yearRemittedFromSameYearUSD),
+                    priorYears: fmt(journey.yearRemittedFromPriorYearsUSD),
+                  })}
+                </span>
               </div>
             )}
             {hasOtherYears && (
@@ -154,10 +165,12 @@ export function ProceedsJourneyCard({ journey }: ProceedsJourneyCardProps) {
               <span className="mono">${fmt(journey.cohortRemainingOffshoreUSD)}</span>
             </div>
             <div className="journey-lane-sub mono">
-              <span>{t('remittance:journeyFateOffshoreSplit', {
-                gainSales: fmt(journey.cohortRemainingGainSalesUSD),
-                lossSales: fmt(journey.cohortRemainingLossSalesUSD),
-              })}</span>
+              <span>
+                {t('remittance:journeyFateOffshoreSplit', {
+                  gainSales: fmt(journey.cohortRemainingGainSalesUSD),
+                  lossSales: fmt(journey.cohortRemainingLossSalesUSD),
+                })}
+              </span>
             </div>
           </div>
           {journey.hasUnclampedOverflow && (
@@ -217,7 +230,7 @@ export function ProceedsJourneyCard({ journey }: ProceedsJourneyCardProps) {
               className="journey-fx-input"
               placeholder={t('remittance:journeySimPlaceholder')}
               value={simFxRaw}
-              onChange={e => setSimFxRaw(e.target.value)}
+              onChange={(e) => setSimFxRaw(e.target.value)}
             />
             {simulatedTHB !== null ? (
               <div className="journey-sim-result">

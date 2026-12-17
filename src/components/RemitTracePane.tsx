@@ -1,8 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { RemittanceTaxBreakdown } from '../engine/taxJourney';
-import { formatFxRate, formatUsd } from '../utils/format';
-
-const fmt = (val: number) => val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+import { formatAmount as fmt, formatFxRate, formatUsd } from '../utils/format';
 
 /** The four-step FIFO → USD split → THB trace for a single remittance. */
 export function RemitTracePane({ breakdown: b }: { breakdown: RemittanceTaxBreakdown }) {
@@ -15,7 +13,7 @@ export function RemitTracePane({ breakdown: b }: { breakdown: RemittanceTaxBreak
           {b.matchedLots.length === 0 ? (
             <span>{t('remittance:traceNoLots')}</span>
           ) : (
-            b.matchedLots.map(lot => (
+            b.matchedLots.map((lot) => (
               <span key={lot.buyTradeId} className="mono">
                 {t('remittance:traceLot', {
                   date: lot.buyDate,
@@ -53,7 +51,9 @@ export function RemitTracePane({ breakdown: b }: { breakdown: RemittanceTaxBreak
             </span>
           )}
           {b.reinvestedUSD > 0 && (
-            <span className="mono">{t('remittance:traceReinvested', { amount: formatUsd(b.reinvestedUSD) })}</span>
+            <span className="mono">
+              {t('remittance:traceReinvested', { amount: formatUsd(b.reinvestedUSD) })}
+            </span>
           )}
         </li>
         <li className="remit-trace-step">

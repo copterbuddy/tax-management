@@ -1,0 +1,73 @@
+@layer utilities {
+  [data-density='compact'] .dashboard,
+  [data-density='compact'] .trades-tab {
+    gap: var(--space-4);
+  }
+
+  [data-density='compact'] .kpi-card {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  [data-density='compact'] .kpi-value {
+    font-size: var(--text-xl);
+  }
+
+  [data-density='compact'] .trade-table th {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  [data-density='compact'] .trade-table td {
+    padding: 0.45rem var(--space-3);
+  }
+
+  [data-density='compact'] .trade-table-header {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  [data-density='compact'] .outstanding-proceeds,
+  [data-density='compact'] .provider-breakdown {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  [data-density='compact'] .trade-card {
+    padding: var(--space-3);
+  }
+
+  [data-density='compact'] .trade-card-header {
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  [data-density='compact'] .trade-card-body {
+    gap: var(--space-1);
+  }
+
+  [data-density='compact'] .trade-table-controls {
+    gap: var(--space-1);
+  }
+
+  [data-density='compact'] .dialog-body {
+    font-size: var(--text-sm);
+  }
+
+  [data-density='compact'] .dialog-body .trade-form {
+    padding: var(--space-4);
+    gap: var(--space-3);
+  }
+
+  [data-density='compact'] .form-group {
+    gap: 2px;
+  }
+
+  [data-density='compact'] .form-group input,
+  [data-density='compact'] .form-group select {
+    min-height: 36px;
+    padding: var(--space-1) var(--space-2);
+  }
+
+  [data-density='compact'] .proceeds-journey,
+  [data-density='compact'] .monthly-remit-chart,
+  [data-density='compact'] .remit-trace-pane {
+    padding: var(--space-2) var(--space-3);
+  }
+}

@@ -56,9 +56,7 @@ export function SyncErrorDialog({ errors, onRetry, onDismiss }: SyncErrorDialogP
           {rollbackText}
         </p>
 
-        <p className="sync-error-reason">
-          {t('common:syncErrorReason', { reason: reasonText })}
-        </p>
+        <p className="sync-error-reason">{t('common:syncErrorReason', { reason: reasonText })}</p>
 
         {current.cascadedLabels.length > 0 && (
           <div className="sync-error-cascaded">
@@ -72,11 +70,7 @@ export function SyncErrorDialog({ errors, onRetry, onDismiss }: SyncErrorDialogP
         )}
 
         <div className="form-actions sync-error-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => onDismiss(current.id)}
-          >
+          <button type="button" className="btn btn-secondary" onClick={() => onDismiss(current.id)}>
             {t('common:close')}
           </button>
           {current.retryable && (

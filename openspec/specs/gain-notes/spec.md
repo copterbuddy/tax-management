@@ -1,6 +1,7 @@
 # gain-notes Specification
 
 ## Purpose
+
 An optional free-text note a user attaches to a realized gain — why the proceeds went where they did, why a figure looks unusual — and the guarantees that it survives every recompute and import while never touching a tax figure.
 
 ## Requirements

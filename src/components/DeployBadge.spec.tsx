@@ -12,9 +12,7 @@ beforeEach(async () => {
 
 describe('DeployBadge', () => {
   it('renders DEV environment with 24h dd/MM/yyyy Asia/Bangkok timestamp and warning class', () => {
-    const { container } = render(
-      <DeployBadge env="DEV" deployedAt="2026-12-10T05:35:00.000Z" />,
-    );
+    const { container } = render(<DeployBadge env="DEV" deployedAt="2026-12-10T05:35:00.000Z" />);
     const badge = container.querySelector('.deploy-badge');
     expect(badge).not.toBeNull();
     expect(badge).toHaveClass('deploy-badge-dev');
@@ -26,9 +24,7 @@ describe('DeployBadge', () => {
     await act(async () => {
       await i18next.changeLanguage('en');
     });
-    const { container } = render(
-      <DeployBadge env="PRD" deployedAt="2026-12-09T17:00:00.000Z" />,
-    );
+    const { container } = render(<DeployBadge env="PRD" deployedAt="2026-12-09T17:00:00.000Z" />);
     const badge = container.querySelector('.deploy-badge')!;
     expect(badge).toHaveClass('deploy-badge-prd');
     expect(badge.textContent).toContain('PRD');

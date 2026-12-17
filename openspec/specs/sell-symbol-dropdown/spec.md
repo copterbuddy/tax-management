@@ -4,8 +4,6 @@
 
 When recording a SELL trade, the Symbol field renders as a dropdown showing only stocks currently held (with provider and available quantity) so users cannot enter symbols they do not own or sell more shares than held.
 
-Reference BA spec (preserved in docs/ archive): `docs/specs/sell-symbol-dropdown.md`
-
 ## Requirements
 
 ### Requirement: Conditional Symbol field rendering based on trade type

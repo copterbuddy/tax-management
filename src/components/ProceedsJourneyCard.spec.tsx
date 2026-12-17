@@ -39,7 +39,9 @@ function makeJourney(overrides: Partial<TaxYearJourneySummary> = {}): TaxYearJou
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('en'); });
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
 });
 
 describe('ProceedsJourneyCard', () => {
@@ -58,7 +60,11 @@ describe('ProceedsJourneyCard', () => {
   });
 
   it('reveals 3 stages (Pool USD, Fate USD, Tax Result) when expanded and omits other-years lane when zero', () => {
-    const { container } = render(<ProceedsJourneyCard journey={makeJourney({ cohortRemittedOtherYearsUSD: 0, excludedLossesUSD: 25 })} />);
+    const { container } = render(
+      <ProceedsJourneyCard
+        journey={makeJourney({ cohortRemittedOtherYearsUSD: 0, excludedLossesUSD: 25 })}
+      />,
+    );
     const details = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
     fireEvent.click(details.querySelector('summary')!);
 
@@ -100,7 +106,9 @@ describe('ProceedsJourneyCard', () => {
   });
 
   it('computes a badged FX simulation for 20..50 without altering official totals, and ignores out-of-range inputs', () => {
-    const { container } = render(<ProceedsJourneyCard journey={makeJourney({ cohortRemainingPotentialGainUSD: 400 })} />);
+    const { container } = render(
+      <ProceedsJourneyCard journey={makeJourney({ cohortRemainingPotentialGainUSD: 400 })} />,
+    );
     const details = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
     fireEvent.click(details.querySelector('summary')!);
 
@@ -125,7 +133,9 @@ describe('ProceedsJourneyCard', () => {
   });
 
   it('handles zero-remittance and Thai localization cleanly', async () => {
-    await act(async () => { await i18next.changeLanguage('th'); });
+    await act(async () => {
+      await i18next.changeLanguage('th');
+    });
     const zeroJourney = makeJourney({
       yearRemittedUSD: 0,
       yearRemittedFromSameYearUSD: 0,

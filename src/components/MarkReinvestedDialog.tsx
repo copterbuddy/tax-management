@@ -36,13 +36,15 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
   // the dialog displays and prefills — a raw float such as 0.30000000000000004
   // must never refuse the value it just offered the user.
   const schema = useMemo(
-    () => z.object({
-      amountUSD: z.number({ message: t('remittance:markReinvestedInvalid') })
-        .min(0, { message: t('remittance:markReinvestedInvalid') })
-        .refine(amount => toCents(amount) <= balance, {
-          message: t('remittance:markReinvestedExceeds', { balance: balance.toFixed(2) }),
-        }),
-    }),
+    () =>
+      z.object({
+        amountUSD: z
+          .number({ message: t('remittance:markReinvestedInvalid') })
+          .min(0, { message: t('remittance:markReinvestedInvalid') })
+          .refine((amount) => toCents(amount) <= balance, {
+            message: t('remittance:markReinvestedExceeds', { balance: balance.toFixed(2) }),
+          }),
+      }),
     [balance, t],
   );
 
@@ -59,7 +61,8 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
     if (submittedRef.current) return;
     submittedRef.current = true;
     const entered = Number(data.amountUSD);
-    const existing = Number.isFinite(row.reinvestedUSD) && row.reinvestedUSD > 0 ? row.reinvestedUSD : 0;
+    const existing =
+      Number.isFinite(row.reinvestedUSD) && row.reinvestedUSD > 0 ? row.reinvestedUSD : 0;
     const nextTotal = entered === 0 ? 0 : Math.round((existing + entered) * 1e6) / 1e6;
     onSubmit({ sellTradeId: row.sellTradeId, amountUSD: nextTotal });
   };
@@ -72,7 +75,14 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
       title={
         <>
           {t('remittance:markReinvestedTitle')}
-          <span className="mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', marginLeft: '8px' }}>
+          <span
+            className="mono"
+            style={{
+              fontSize: 'var(--text-sm)',
+              color: 'var(--color-text-secondary)',
+              marginLeft: '8px',
+            }}
+          >
             ({row.symbol} · {row.sellDate})
           </span>
         </>
@@ -92,7 +102,7 @@ export function MarkReinvestedDialog({ row, onSubmit, onCancel }: MarkReinvested
             step="any"
             min={0}
             {...register('amountUSD', {
-              setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+              setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
             })}
             className={errors.amountUSD ? 'input-error' : ''}
           />

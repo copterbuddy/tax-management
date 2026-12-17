@@ -45,8 +45,8 @@ export function DividendForm({
         date: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/, { message: t('dividend:formDateRequired') })
-          .refine(val => isValidCalendarDate(val), { message: t('dividend:formDateRequired') })
-          .refine(val => val <= today, { message: t('dividend:formDateFutureError') }),
+          .refine((val) => isValidCalendarDate(val), { message: t('dividend:formDateRequired') })
+          .refine((val) => val <= today, { message: t('dividend:formDateFutureError') }),
         symbol: isEdit
           ? z.string().min(1, { message: t('dividend:formSymbolRequired') })
           : z.string().min(1, { message: t('dividend:formSymbolRequired') }),
@@ -139,7 +139,10 @@ export function DividendForm({
       whtAmountTHB: thb.whtAmountTHB,
       netAmountTHB: thb.netAmountTHB,
       totalRemittedUSD: editRecord?.totalRemittedUSD ?? 0,
-      remainingToRemitUSD: Math.max(0, Math.round((netAmt - (editRecord?.totalRemittedUSD ?? 0)) * 1e6) / 1e6),
+      remainingToRemitUSD: Math.max(
+        0,
+        Math.round((netAmt - (editRecord?.totalRemittedUSD ?? 0)) * 1e6) / 1e6,
+      ),
       remittances: editRecord?.remittances ?? [],
       notes: data.notes?.trim() || undefined,
     };
@@ -190,10 +193,14 @@ export function DividendForm({
               >
                 <option value="">{t('dividend:formSymbolSelect')}</option>
                 {availableSymbols.length === 0 ? (
-                  <option value="" disabled>{t('dividend:formNoSymbols')}</option>
+                  <option value="" disabled>
+                    {t('dividend:formNoSymbols')}
+                  </option>
                 ) : (
-                  availableSymbols.map(sym => (
-                    <option key={sym} value={sym}>{sym}</option>
+                  availableSymbols.map((sym) => (
+                    <option key={sym} value={sym}>
+                      {sym}
+                    </option>
                   ))
                 )}
               </select>
@@ -211,13 +218,15 @@ export function DividendForm({
               ref={countryRegister.ref}
               onBlur={countryRegister.onBlur}
               value={watchedCountry}
-              onChange={e => {
+              onChange={(e) => {
                 const next = e.target.value as CountryCode;
                 countryRegister.onChange(e);
-                setValue('whtRate', COUNTRY_WHT_INFO[next].defaultWhtRate, { shouldValidate: true });
+                setValue('whtRate', COUNTRY_WHT_INFO[next].defaultWhtRate, {
+                  shouldValidate: true,
+                });
               }}
             >
-              {(['US', 'UK', 'SG', 'OTHER'] as CountryCode[]).map(code => (
+              {(['US', 'UK', 'SG', 'OTHER'] as CountryCode[]).map((code) => (
                 <option key={code} value={code}>
                   {isThai ? COUNTRY_WHT_INFO[code].nameTH : COUNTRY_WHT_INFO[code].nameEN}
                 </option>
@@ -235,7 +244,7 @@ export function DividendForm({
               max={100}
               className={errors.whtRate ? 'input-error' : ''}
               {...register('whtRate', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
             />
             {errors.whtRate && <span className="error-msg">{errors.whtRate.message}</span>}
@@ -255,10 +264,12 @@ export function DividendForm({
               placeholder="e.g. 1000"
               className={errors.grossAmountUSD ? 'input-error' : ''}
               {...register('grossAmountUSD', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
             />
-            {errors.grossAmountUSD && <span className="error-msg">{errors.grossAmountUSD.message}</span>}
+            {errors.grossAmountUSD && (
+              <span className="error-msg">{errors.grossAmountUSD.message}</span>
+            )}
           </div>
           <div className="form-group">
             <label htmlFor="div-fx">{t('dividend:formFxRate')}</label>
@@ -271,13 +282,19 @@ export function DividendForm({
               placeholder="e.g. 35.00"
               className={errors.dividendFxRate ? 'input-error' : ''}
               {...register('dividendFxRate', {
-                setValueAs: v => (v === '' || v == null ? undefined : Number(v)),
+                setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)),
               })}
             />
-            {errors.dividendFxRate && <span className="error-msg">{errors.dividendFxRate.message}</span>}
+            {errors.dividendFxRate && (
+              <span className="error-msg">{errors.dividendFxRate.message}</span>
+            )}
             {isFxOutsideTypicalRange(watchedFx) && (
               <span className="form-warning" role="status">
-                {t('common:fxSoftWarning', { fx: watchedFx, min: VALIDATION.FX_RATE_MIN, max: VALIDATION.FX_RATE_MAX })}
+                {t('common:fxSoftWarning', {
+                  fx: watchedFx,
+                  min: VALIDATION.FX_RATE_MIN,
+                  max: VALIDATION.FX_RATE_MAX,
+                })}
               </span>
             )}
           </div>
@@ -288,16 +305,27 @@ export function DividendForm({
             <div className="remit-preview-title">{t('dividend:formPreviewTitle')}</div>
             <div className="remit-preview-line">
               <span>{t('dividend:formPreviewGross')}:</span>
-              <span className="mono">${watchedGross.toFixed(2)} × {formatFxRate(watchedFx)} = ฿{snapshots.grossAmountTHB.toFixed(2)}</span>
+              <span className="mono">
+                ${watchedGross.toFixed(2)} × {formatFxRate(watchedFx)} = ฿
+                {snapshots.grossAmountTHB.toFixed(2)}
+              </span>
             </div>
             <div className="remit-preview-line">
-              <span>{t('dividend:formPreviewWht')} ({watchedWhtRate.toFixed(1)}%):</span>
-              <span className="mono">-${whtAmountUSD.toFixed(2)} × {formatFxRate(watchedFx)} = -฿{snapshots.whtAmountTHB.toFixed(2)}</span>
+              <span>
+                {t('dividend:formPreviewWht')} ({watchedWhtRate.toFixed(1)}%):
+              </span>
+              <span className="mono">
+                -${whtAmountUSD.toFixed(2)} × {formatFxRate(watchedFx)} = -฿
+                {snapshots.whtAmountTHB.toFixed(2)}
+              </span>
             </div>
             <div className="remit-preview-divider" />
             <div className="remit-preview-line" style={{ fontWeight: 600 }}>
               <span>{t('dividend:formPreviewNet')}:</span>
-              <span className="mono">${netAmountUSD.toFixed(2)} × {formatFxRate(watchedFx)} = ฿{snapshots.netAmountTHB.toFixed(2)}</span>
+              <span className="mono">
+                ${netAmountUSD.toFixed(2)} × {formatFxRate(watchedFx)} = ฿
+                {snapshots.netAmountTHB.toFixed(2)}
+              </span>
             </div>
             <div className="remit-preview-info">{t('dividend:formPreviewInfo')}</div>
           </div>

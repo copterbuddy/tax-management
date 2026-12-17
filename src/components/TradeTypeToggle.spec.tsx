@@ -18,7 +18,9 @@ const buyButton = () => screen.getByRole('radio', { name: 'Buy' });
 const sellButton = () => screen.getByRole('radio', { name: 'Sell' });
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('en'); });
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
 });
 
 describe('TradeTypeToggle', () => {

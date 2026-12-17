@@ -2,13 +2,26 @@ import { Fragment, useEffect, useState } from 'react';
 import type { ProviderType, RealizedGainResult, RemittanceRecord } from '../types/trade';
 import { PROVIDER_OPTIONS } from '../constants';
 import { useTranslation } from 'react-i18next';
-import { formatFxRate } from '../utils/format';
+import { formatAmount, formatFxRate } from '../utils/format';
 import { DocRefDialog } from './DocRefDialog';
-import { computeTaxYearJourney, computeYearRemittanceBreakdowns, type RemittanceTaxBreakdown, type TaxYearJourneySummary } from '../engine/taxJourney';
+import {
+  computeTaxYearJourney,
+  computeYearRemittanceBreakdowns,
+  type RemittanceTaxBreakdown,
+  type TaxYearJourneySummary,
+} from '../engine/taxJourney';
 import { MonthlyRemittanceChart } from './MonthlyRemittanceChart';
 import { TaxSplitBar } from './TaxSplitBar';
 import { RemitTracePane } from './RemitTracePane';
-import { IconChevronDown, IconChevronRight, IconLandmark, IconPaperclip, IconPencil, IconSearch, IconTrash } from './Icons';
+import {
+  IconChevronDown,
+  IconChevronRight,
+  IconLandmark,
+  IconPaperclip,
+  IconPencil,
+  IconSearch,
+  IconTrash,
+} from './Icons';
 
 interface RemittanceLogProps {
   gains: RealizedGainResult[];
@@ -44,7 +57,12 @@ export function RemittanceLog({
   const [sortField, setSortField] = useState<RemitSortField>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [expandedTrace, setExpandedTrace] = useState<Set<string>>(new Set());
-  const [docTarget, setDocTarget] = useState<{ sellTradeId: string; remittanceId: string; label: string; value?: string } | null>(null);
+  const [docTarget, setDocTarget] = useState<{
+    sellTradeId: string;
+    remittanceId: string;
+    label: string;
+    value?: string;
+  } | null>(null);
 
   useEffect(() => {
     setSearchQuery('');
@@ -55,7 +73,7 @@ export function RemittanceLog({
 
   const handleSort = (field: RemitSortField) => {
     if (sortField === field) {
-      setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
       setSortDir('asc');
@@ -63,15 +81,17 @@ export function RemittanceLog({
   };
 
   // Each remittance with its clamped tax split (losses never go below ฿0.00, §40(4)(g)).
-  const yearRemittances = (breakdowns ?? computeYearRemittanceBreakdowns(gains, selectedYear)).map(b => ({
-    ...b,
-    id: b.remittanceId,
-    taxableTHB: b.assessableIncomeTHB,
-  }));
+  const yearRemittances = (breakdowns ?? computeYearRemittanceBreakdowns(gains, selectedYear)).map(
+    (b) => ({
+      ...b,
+      id: b.remittanceId,
+      taxableTHB: b.assessableIncomeTHB,
+    }),
+  );
   const resolvedJourney = journey ?? computeTaxYearJourney(gains, selectedYear);
 
   const toggleTrace = (id: string) =>
-    setExpandedTrace(prev => {
+    setExpandedTrace((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -79,7 +99,7 @@ export function RemittanceLog({
     });
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredRemittances = yearRemittances.filter(r => {
+  const filteredRemittances = yearRemittances.filter((r) => {
     if (selectedMonth !== null && Number(r.remitDate.slice(5, 7)) !== selectedMonth) return false;
     if (providerFilter !== 'All' && r.provider !== providerFilter) return false;
     if (normalizedQuery) {
@@ -109,12 +129,13 @@ export function RemittanceLog({
 
   // Flagged records stay listed so they can be corrected, but they never count toward a total —
   // the engine excludes them too, so the footer and summary card banner must agree with the tax-year figures.
-  const countedRemittances = sortedRemittances.filter(r => r.unapplied !== true);
+  const countedRemittances = sortedRemittances.filter((r) => r.unapplied !== true);
 
   const totalRemitted = countedRemittances.reduce((s, r) => s + r.amountUSD, 0);
   const totalRemittedTHB = countedRemittances.reduce((s, r) => s + r.amountTHB, 0);
   const totalTaxable = countedRemittances.reduce((s, r) => s + r.taxableTHB, 0);
-  const isFiltered = providerFilter !== 'All' || normalizedQuery.length > 0 || selectedMonth !== null;
+  const isFiltered =
+    providerFilter !== 'All' || normalizedQuery.length > 0 || selectedMonth !== null;
 
   const toRemitRecord = (r: (typeof sortedRemittances)[number]): RemittanceRecord => ({
     id: r.id,
@@ -133,8 +154,7 @@ export function RemittanceLog({
     setSelectedMonth(null);
   };
 
-  const fmtTHB = (val: number) =>
-    val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtTHB = (val: number) => formatAmount(val);
 
   const renderSortIndicator = (field: RemitSortField) =>
     sortField === field ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '';
@@ -147,7 +167,9 @@ export function RemittanceLog({
       <div className="trade-table-section">
         <div className="trade-table-header">
           <div className="trade-table-title">
-            <h2>{t('remittance:remittanceLog')} — {selectedYear}</h2>
+            <h2>
+              {t('remittance:remittanceLog')} — {selectedYear}
+            </h2>
             <span className="trade-count">
               {yearRemittances.length} {t('remittance:remittanceCount')}
               {isFiltered && ` · ${filteredRemittances.length}`}
@@ -160,7 +182,7 @@ export function RemittanceLog({
                 type="search"
                 className="table-search-input"
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('trade:searchPlaceholder')}
                 aria-label={t('trade:searchPlaceholder')}
               />
@@ -168,12 +190,14 @@ export function RemittanceLog({
             <select
               className="filter-select provider-filter"
               value={providerFilter}
-              onChange={e => setProviderFilter(e.target.value as ProviderType | 'All')}
+              onChange={(e) => setProviderFilter(e.target.value as ProviderType | 'All')}
               aria-label={t('remittance:filterProviderLabel')}
             >
               <option value="All">{t('trade:allProviders')}</option>
-              {PROVIDER_OPTIONS.map(p => (
-                <option key={p} value={p}>{p}</option>
+              {PROVIDER_OPTIONS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
               ))}
             </select>
             <button type="button" className="btn btn-primary" onClick={onRecordRemit}>
@@ -201,8 +225,12 @@ export function RemittanceLog({
 
         {yearRemittances.length === 0 ? (
           <div className="empty-state">
-            <div className="empty-icon-badge"><IconLandmark size={26} /></div>
-            <p>{t('remittance:noRemittances')} {selectedYear}</p>
+            <div className="empty-icon-badge">
+              <IconLandmark size={26} />
+            </div>
+            <p>
+              {t('remittance:noRemittances')} {selectedYear}
+            </p>
             <p className="empty-hint">{t('remittance:noRemittancesHint')}</p>
             <button type="button" className="btn btn-primary" onClick={onRecordRemit}>
               {t('remittance:recordRemit')}
@@ -228,14 +256,16 @@ export function RemittanceLog({
                       aria-sort={ariaSortFor('date')}
                       onClick={() => handleSort('date')}
                     >
-                      {t('remittance:colRemitDate')}{renderSortIndicator('date')}
+                      {t('remittance:colRemitDate')}
+                      {renderSortIndicator('date')}
                     </th>
                     <th
                       className={`sortable${sortField === 'symbol' ? ' is-sorted' : ''}`}
                       aria-sort={ariaSortFor('symbol')}
                       onClick={() => handleSort('symbol')}
                     >
-                      {t('remittance:colSymbol')}{renderSortIndicator('symbol')}
+                      {t('remittance:colSymbol')}
+                      {renderSortIndicator('symbol')}
                     </th>
                     <th className="num">{t('remittance:colAmount')}</th>
                     <th
@@ -243,7 +273,8 @@ export function RemittanceLog({
                       aria-sort={ariaSortFor('amountTHB')}
                       onClick={() => handleSort('amountTHB')}
                     >
-                      {t('remittance:colAmountTHB')}{renderSortIndicator('amountTHB')}
+                      {t('remittance:colAmountTHB')}
+                      {renderSortIndicator('amountTHB')}
                     </th>
                     <th className="num col-tablet-hide">{t('remittance:colGainPercent')}</th>
                     <th
@@ -251,7 +282,8 @@ export function RemittanceLog({
                       aria-sort={ariaSortFor('taxableTHB')}
                       onClick={() => handleSort('taxableTHB')}
                     >
-                      {t('remittance:colTaxable')}{renderSortIndicator('taxableTHB')}
+                      {t('remittance:colTaxable')}
+                      {renderSortIndicator('taxableTHB')}
                     </th>
                     <th>{t('remittance:colTaxSplit')}</th>
                     <th>{t('remittance:colNotes')}</th>
@@ -259,131 +291,171 @@ export function RemittanceLog({
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedRemittances.map(r => {
+                  {sortedRemittances.map((r) => {
                     const isPending = pendingEntityKeys.includes(`remit:${r.id}`);
-                    const showSoldYearChip = Number(r.sellDate.slice(0, 4)) < Number(r.remitDate.slice(0, 4));
+                    const showSoldYearChip =
+                      Number(r.sellDate.slice(0, 4)) < Number(r.remitDate.slice(0, 4));
                     return (
                       <Fragment key={r.id}>
-                      <tr className={r.unapplied ? 'remittance-row-unapplied' : undefined}>
-                        <td>
-                          {r.remitDate}
-                          {showSoldYearChip && (
-                            <span className="sold-year-chip" title={t('remittance:soldYearChipTitle')}>
-                              {t('remittance:soldYearChip', { year: r.sellDate.slice(0, 4) })}
-                            </span>
-                          )}
-                          {r.unapplied && (
-                            <span className="unapplied-badge" title={t('remittance:unappliedReason')}>
-                              {t('remittance:unappliedMarker')}
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <div className="cell-stack">
-                            <span className="symbol-badge">{r.symbol}</span>
-                            <span className="cell-sub">{r.provider}</span>
-                          </div>
-                        </td>
-                        <td className="num">
-                          ${r.amountUSD.toFixed(2)}
-                          {r.unapplied && (
-                            <div className="unapplied-reason">{t('remittance:unappliedReason')}</div>
-                          )}
-                        </td>
-                        <td className="num">
-                          <div className="cell-stack cell-stack-right">
-                            <span>฿{fmtTHB(r.amountTHB)}</span>
-                            <span className="cell-sub">@ {formatFxRate(r.fxRateTHB)}</span>
-                          </div>
-                        </td>
-                        <td className="num col-tablet-hide">{(r.gainPercent * 100).toFixed(1)}%</td>
-                        <td className="num gain-cell">
-                          {r.unapplied ? (
-                            <span className="gain-indicator">—</span>
-                          ) : (
-                            <span className={`gain-indicator${r.outcome === 'gain' ? ' gain-positive' : ''}`}>
-                              ฿{fmtTHB(r.taxableTHB)}
-                            </span>
-                          )}
-                        </td>
-                        <td className="remit-split-cell">
-                          <TaxSplitBar
-                            outcome={r.outcome}
-                            taxableShareRatio={r.taxableShareRatio}
-                            assessableTHB={r.assessableIncomeTHB}
-                            principalTHB={r.taxFreePrincipalTHB}
-                          />
-                        </td>
-                        <td>{r.notes || '-'}</td>
-                        <td className="actions-cell">
-                          <div className="action-buttons">
-                            {isPending && (
-                              <span className="row-sync-pill">{t('common:rowSyncing')}</span>
+                        <tr className={r.unapplied ? 'remittance-row-unapplied' : undefined}>
+                          <td>
+                            {r.remitDate}
+                            {showSoldYearChip && (
+                              <span
+                                className="sold-year-chip"
+                                title={t('remittance:soldYearChipTitle')}
+                              >
+                                {t('remittance:soldYearChip', { year: r.sellDate.slice(0, 4) })}
+                              </span>
                             )}
-                            <button
-                              type="button"
-                              className="btn-icon remit-trace-toggle"
-                              aria-expanded={expandedTrace.has(r.id)}
-                              onClick={() => toggleTrace(r.id)}
-                              title={expandedTrace.has(r.id) ? t('remittance:traceHide') : t('remittance:traceShow')}
-                              aria-label={expandedTrace.has(r.id) ? t('remittance:traceHide') : t('remittance:traceShow')}
-                            >
-                              {expandedTrace.has(r.id) ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
-                            </button>
-                            <button
-                              type="button"
-                              className={`btn-icon doc-link${r.docRef ? ' has-doc' : ''}`}
-                              disabled={isPending}
-                              onClick={() => setDocTarget({
-                                sellTradeId: r.sellTradeId,
-                                remittanceId: r.id,
-                                label: `${r.symbol} · ${r.remitDate}`,
-                                value: r.docRef,
-                              })}
-                              title={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
-                              aria-label={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
-                            >
-                              <IconPaperclip size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon btn-edit"
-                              disabled={isPending}
-                              onClick={() => onEditRemittance(toRemitRecord(r))}
-                              title={t('remittance:editRemit')}
-                              aria-label={t('remittance:editRemit')}
-                            >
-                              <IconPencil size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon btn-delete"
-                              disabled={isPending}
-                              onClick={() => onDeleteRemittance(toRemitRecord(r))}
-                              title={t('remittance:deleteRemit')}
-                              aria-label={t('remittance:deleteRemit')}
-                            >
-                              <IconTrash size={15} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                      {expandedTrace.has(r.id) && (
-                        <tr className="remit-trace-row">
-                          <td colSpan={9}>
-                            <RemitTracePane breakdown={r} />
+                            {r.unapplied && (
+                              <span
+                                className="unapplied-badge"
+                                title={t('remittance:unappliedReason')}
+                              >
+                                {t('remittance:unappliedMarker')}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <div className="cell-stack">
+                              <span className="symbol-badge">{r.symbol}</span>
+                              <span className="cell-sub">{r.provider}</span>
+                            </div>
+                          </td>
+                          <td className="num">
+                            ${r.amountUSD.toFixed(2)}
+                            {r.unapplied && (
+                              <div className="unapplied-reason">
+                                {t('remittance:unappliedReason')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="num">
+                            <div className="cell-stack cell-stack-right">
+                              <span>฿{fmtTHB(r.amountTHB)}</span>
+                              <span className="cell-sub">@ {formatFxRate(r.fxRateTHB)}</span>
+                            </div>
+                          </td>
+                          <td className="num col-tablet-hide">
+                            {(r.gainPercent * 100).toFixed(1)}%
+                          </td>
+                          <td className="num gain-cell">
+                            {r.unapplied ? (
+                              <span className="gain-indicator">—</span>
+                            ) : (
+                              <span
+                                className={`gain-indicator${r.outcome === 'gain' ? ' gain-positive' : ''}`}
+                              >
+                                ฿{fmtTHB(r.taxableTHB)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="remit-split-cell">
+                            <TaxSplitBar
+                              outcome={r.outcome}
+                              taxableShareRatio={r.taxableShareRatio}
+                              assessableTHB={r.assessableIncomeTHB}
+                              principalTHB={r.taxFreePrincipalTHB}
+                            />
+                          </td>
+                          <td>{r.notes || '-'}</td>
+                          <td className="actions-cell">
+                            <div className="action-buttons">
+                              {isPending && (
+                                <span className="row-sync-pill">{t('common:rowSyncing')}</span>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-icon remit-trace-toggle"
+                                aria-expanded={expandedTrace.has(r.id)}
+                                onClick={() => toggleTrace(r.id)}
+                                title={
+                                  expandedTrace.has(r.id)
+                                    ? t('remittance:traceHide')
+                                    : t('remittance:traceShow')
+                                }
+                                aria-label={
+                                  expandedTrace.has(r.id)
+                                    ? t('remittance:traceHide')
+                                    : t('remittance:traceShow')
+                                }
+                              >
+                                {expandedTrace.has(r.id) ? (
+                                  <IconChevronDown size={15} />
+                                ) : (
+                                  <IconChevronRight size={15} />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                className={`btn-icon doc-link${r.docRef ? ' has-doc' : ''}`}
+                                disabled={isPending}
+                                onClick={() =>
+                                  setDocTarget({
+                                    sellTradeId: r.sellTradeId,
+                                    remittanceId: r.id,
+                                    label: `${r.symbol} · ${r.remitDate}`,
+                                    value: r.docRef,
+                                  })
+                                }
+                                title={
+                                  r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')
+                                }
+                                aria-label={
+                                  r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')
+                                }
+                              >
+                                <IconPaperclip size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-edit"
+                                disabled={isPending}
+                                onClick={() => onEditRemittance(toRemitRecord(r))}
+                                title={t('remittance:editRemit')}
+                                aria-label={t('remittance:editRemit')}
+                              >
+                                <IconPencil size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-delete"
+                                disabled={isPending}
+                                onClick={() => onDeleteRemittance(toRemitRecord(r))}
+                                title={t('remittance:deleteRemit')}
+                                aria-label={t('remittance:deleteRemit')}
+                              >
+                                <IconTrash size={15} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
-                      )}
+                        {expandedTrace.has(r.id) && (
+                          <tr className="remit-trace-row">
+                            <td colSpan={9}>
+                              <RemitTracePane breakdown={r} />
+                            </td>
+                          </tr>
+                        )}
                       </Fragment>
                     );
                   })}
                 </tbody>
                 <tfoot>
                   <tr className="summary-row">
-                    <td colSpan={2}><strong>{t('common:total')} ({countedRemittances.length} {t('remittance:remittanceCount')})</strong></td>
-                    <td className="num"><strong>${totalRemitted.toFixed(2)}</strong></td>
-                    <td className="num"><strong>฿{fmtTHB(totalRemittedTHB)}</strong></td>
+                    <td colSpan={2}>
+                      <strong>
+                        {t('common:total')} ({countedRemittances.length}{' '}
+                        {t('remittance:remittanceCount')})
+                      </strong>
+                    </td>
+                    <td className="num">
+                      <strong>${totalRemitted.toFixed(2)}</strong>
+                    </td>
+                    <td className="num">
+                      <strong>฿{fmtTHB(totalRemittedTHB)}</strong>
+                    </td>
                     <td className="col-tablet-hide"></td>
                     <td className="num gain-cell">
                       <span className="gain-indicator gain-positive">
@@ -402,7 +474,8 @@ export function RemittanceLog({
             <div className="trade-cards">
               <div className="remit-cards-summary">
                 <div className="remit-cards-summary-title">
-                  {t('common:total')} ({countedRemittances.length} {t('remittance:remittanceCount')})
+                  {t('common:total')} ({countedRemittances.length} {t('remittance:remittanceCount')}
+                  )
                 </div>
                 <div className="remit-cards-summary-metrics mono">
                   <span>${totalRemitted.toFixed(2)}</span>
@@ -411,9 +484,10 @@ export function RemittanceLog({
                 </div>
               </div>
 
-              {sortedRemittances.map(r => {
+              {sortedRemittances.map((r) => {
                 const isPending = pendingEntityKeys.includes(`remit:${r.id}`);
-                const showSoldYearChip = Number(r.sellDate.slice(0, 4)) < Number(r.remitDate.slice(0, 4));
+                const showSoldYearChip =
+                  Number(r.sellDate.slice(0, 4)) < Number(r.remitDate.slice(0, 4));
                 return (
                   <div
                     key={r.id}
@@ -439,14 +513,18 @@ export function RemittanceLog({
                           type="button"
                           className={`btn-icon doc-link${r.docRef ? ' has-doc' : ''}`}
                           disabled={isPending}
-                          onClick={() => setDocTarget({
-                            sellTradeId: r.sellTradeId,
-                            remittanceId: r.id,
-                            label: `${r.symbol} · ${r.remitDate}`,
-                            value: r.docRef,
-                          })}
+                          onClick={() =>
+                            setDocTarget({
+                              sellTradeId: r.sellTradeId,
+                              remittanceId: r.id,
+                              label: `${r.symbol} · ${r.remitDate}`,
+                              value: r.docRef,
+                            })
+                          }
                           title={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
-                          aria-label={r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')}
+                          aria-label={
+                            r.docRef ? t('remittance:docAttached') : t('remittance:docAttach')
+                          }
                         >
                           <IconPaperclip size={15} />
                         </button>
@@ -478,7 +556,10 @@ export function RemittanceLog({
                         <span className="card-value">
                           {r.remitDate}
                           {showSoldYearChip && (
-                            <span className="sold-year-chip" title={t('remittance:soldYearChipTitle')}>
+                            <span
+                              className="sold-year-chip"
+                              title={t('remittance:soldYearChipTitle')}
+                            >
                               {t('remittance:soldYearChip', { year: r.sellDate.slice(0, 4) })}
                             </span>
                           )}
@@ -490,7 +571,9 @@ export function RemittanceLog({
                       </div>
                       <div className="trade-card-row">
                         <span className="card-label">{t('remittance:colAmountTHB')}</span>
-                        <span className="card-value mono">฿{fmtTHB(r.amountTHB)} (@ {formatFxRate(r.fxRateTHB)})</span>
+                        <span className="card-value mono">
+                          ฿{fmtTHB(r.amountTHB)} (@ {formatFxRate(r.fxRateTHB)})
+                        </span>
                       </div>
                       <div className="trade-card-row">
                         <span className="card-label">{t('remittance:colGainPercent')}</span>
@@ -498,7 +581,9 @@ export function RemittanceLog({
                       </div>
                       <div className="trade-card-row">
                         <span className="card-label">{t('remittance:colTaxable')}</span>
-                        <span className={`card-value mono${r.outcome === 'gain' ? ' gain-positive' : ''}`}>
+                        <span
+                          className={`card-value mono${r.outcome === 'gain' ? ' gain-positive' : ''}`}
+                        >
                           {r.unapplied ? '—' : `฿${fmtTHB(r.taxableTHB)}`}
                         </span>
                       </div>
@@ -516,7 +601,9 @@ export function RemittanceLog({
                         aria-expanded={expandedTrace.has(r.id)}
                         onClick={() => toggleTrace(r.id)}
                       >
-                        {expandedTrace.has(r.id) ? t('remittance:traceHide') : t('remittance:traceShow')}
+                        {expandedTrace.has(r.id)
+                          ? t('remittance:traceHide')
+                          : t('remittance:traceShow')}
                       </button>
                       {expandedTrace.has(r.id) && <RemitTracePane breakdown={r} />}
                       {r.notes && (
@@ -541,7 +628,7 @@ export function RemittanceLog({
         <DocRefDialog
           subject={docTarget.label}
           value={docTarget.value}
-          onSave={docRef => {
+          onSave={(docRef) => {
             onSetDocRef(docTarget.sellTradeId, docTarget.remittanceId, docRef ?? undefined);
             setDocTarget(null);
           }}

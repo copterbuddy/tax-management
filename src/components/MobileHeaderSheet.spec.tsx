@@ -50,7 +50,12 @@ describe('HeaderMenu / MobileHeaderSheet', () => {
   it('renders preferences, account actions, and DeployBadge footer', () => {
     const { container } = render(
       <HeaderMenu
-        authUser={{ userId: 'u1', email: 'alice@example.com', displayName: 'Alice Tax', role: 'USER' }}
+        authUser={{
+          userId: 'u1',
+          email: 'alice@example.com',
+          displayName: 'Alice Tax',
+          role: 'USER',
+        }}
         authLoading={false}
         theme="dark"
         density="comfortable"

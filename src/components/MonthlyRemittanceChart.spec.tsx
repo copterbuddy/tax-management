@@ -6,8 +6,21 @@ import { computeTaxYearJourney } from '../engine/taxJourney';
 import type { RealizedGainResult, RemittanceRecord } from '../types/trade';
 import { MonthlyRemittanceChart } from './MonthlyRemittanceChart';
 
-function makeRemit(id: string, remitDate: string, amountUSD: number, fxRateTHB = 35, unapplied = false): RemittanceRecord {
-  return { id, sellTradeId: 's1', amountUSD, remitDate, fxRateTHB, ...(unapplied ? { unapplied: true } : {}) };
+function makeRemit(
+  id: string,
+  remitDate: string,
+  amountUSD: number,
+  fxRateTHB = 35,
+  unapplied = false,
+): RemittanceRecord {
+  return {
+    id,
+    sellTradeId: 's1',
+    amountUSD,
+    remitDate,
+    fxRateTHB,
+    ...(unapplied ? { unapplied: true } : {}),
+  };
 }
 
 function makeGainWithRemits(remittances: RemittanceRecord[]): RealizedGainResult {
@@ -22,7 +35,7 @@ function makeGainWithRemits(remittances: RemittanceRecord[]): RealizedGainResult
     gainUSD: 400,
     gainPercent: 0.2,
     matchedLots: [],
-    totalRemittedUSD: remittances.filter(r => !r.unapplied).reduce((s, r) => s + r.amountUSD, 0),
+    totalRemittedUSD: remittances.filter((r) => !r.unapplied).reduce((s, r) => s + r.amountUSD, 0),
     remainingProceedsUSD: 0,
     remittances,
     taxableGainTHB: 0,
@@ -30,30 +43,50 @@ function makeGainWithRemits(remittances: RemittanceRecord[]): RealizedGainResult
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('en'); });
+  await act(async () => {
+    await i18next.changeLanguage('en');
+  });
 });
 
 describe('MonthlyRemittanceChart', () => {
   it('returns null when fewer than 2 active months exist, including 1 applied + 1 unapplied month', () => {
     const emptyJourney = computeTaxYearJourney([makeGainWithRemits([])], 2026);
     const { container: c0 } = render(
-      <MonthlyRemittanceChart journey={emptyJourney} selectedMonth={null} onSelectMonth={jest.fn()} />,
+      <MonthlyRemittanceChart
+        journey={emptyJourney}
+        selectedMonth={null}
+        onSelectMonth={jest.fn()}
+      />,
     );
     expect(c0.firstChild).toBeNull();
 
     const singleAppliedPlusUnapplied = computeTaxYearJourney(
-      [makeGainWithRemits([makeRemit('r1', '2026-03-01', 200), makeRemit('r2', '2026-05-01', 100, 35, true)])],
+      [
+        makeGainWithRemits([
+          makeRemit('r1', '2026-03-01', 200),
+          makeRemit('r2', '2026-05-01', 100, 35, true),
+        ]),
+      ],
       2026,
     );
     const { container: c1 } = render(
-      <MonthlyRemittanceChart journey={singleAppliedPlusUnapplied} selectedMonth={null} onSelectMonth={jest.fn()} />,
+      <MonthlyRemittanceChart
+        journey={singleAppliedPlusUnapplied}
+        selectedMonth={null}
+        onSelectMonth={jest.fn()}
+      />,
     );
     expect(c1.firstChild).toBeNull();
   });
 
   it('renders collapsed by default when >= 2 active months exist and expands to show 12-month fixed-viewBox SVG', () => {
     const journey = computeTaxYearJourney(
-      [makeGainWithRemits([makeRemit('r1', '2026-03-05', 300), makeRemit('r2', '2026-05-12', 200)])],
+      [
+        makeGainWithRemits([
+          makeRemit('r1', '2026-03-05', 300),
+          makeRemit('r2', '2026-05-12', 200),
+        ]),
+      ],
       2026,
     );
     const { container } = render(
@@ -75,7 +108,12 @@ describe('MonthlyRemittanceChart', () => {
 
   it('defaults to Assessable THB mode and switches cleanly to Total Split (Principal + Gain)', () => {
     const journey = computeTaxYearJourney(
-      [makeGainWithRemits([makeRemit('r1', '2026-03-05', 300), makeRemit('r2', '2026-05-12', 200)])],
+      [
+        makeGainWithRemits([
+          makeRemit('r1', '2026-03-05', 300),
+          makeRemit('r2', '2026-05-12', 200),
+        ]),
+      ],
       2026,
     );
     const { container } = render(
@@ -98,21 +136,40 @@ describe('MonthlyRemittanceChart', () => {
 
   it('shows unapplied exclusion notice only when unappliedCount > 0', () => {
     const cleanJourney = computeTaxYearJourney(
-      [makeGainWithRemits([makeRemit('r1', '2026-03-05', 300), makeRemit('r2', '2026-05-12', 200)])],
+      [
+        makeGainWithRemits([
+          makeRemit('r1', '2026-03-05', 300),
+          makeRemit('r2', '2026-05-12', 200),
+        ]),
+      ],
       2026,
     );
     const { container: cleanContainer } = render(
-      <MonthlyRemittanceChart journey={cleanJourney} selectedMonth={null} onSelectMonth={jest.fn()} />,
+      <MonthlyRemittanceChart
+        journey={cleanJourney}
+        selectedMonth={null}
+        onSelectMonth={jest.fn()}
+      />,
     );
     fireEvent.click(cleanContainer.querySelector('details.monthly-remit-chart summary')!);
     expect(cleanContainer.querySelector('.monthly-chart-unapplied-note')).toBeNull();
 
     const withUnapplied = computeTaxYearJourney(
-      [makeGainWithRemits([makeRemit('r1', '2026-03-05', 300), makeRemit('r2', '2026-05-12', 200), makeRemit('r3', '2026-06-01', 150, 35, true)])],
+      [
+        makeGainWithRemits([
+          makeRemit('r1', '2026-03-05', 300),
+          makeRemit('r2', '2026-05-12', 200),
+          makeRemit('r3', '2026-06-01', 150, 35, true),
+        ]),
+      ],
       2026,
     );
     const { container: noisyContainer } = render(
-      <MonthlyRemittanceChart journey={withUnapplied} selectedMonth={null} onSelectMonth={jest.fn()} />,
+      <MonthlyRemittanceChart
+        journey={withUnapplied}
+        selectedMonth={null}
+        onSelectMonth={jest.fn()}
+      />,
     );
     fireEvent.click(noisyContainer.querySelector('details.monthly-remit-chart summary')!);
     expect(noisyContainer.querySelector('.monthly-chart-unapplied-note')).not.toBeNull();
@@ -120,30 +177,47 @@ describe('MonthlyRemittanceChart', () => {
 
   it('toggles month selection and displays inline inspector for the active month', () => {
     const journey = computeTaxYearJourney(
-      [makeGainWithRemits([makeRemit('r1', '2026-03-05', 300, 35), makeRemit('r2', '2026-05-12', 200, 35)])],
+      [
+        makeGainWithRemits([
+          makeRemit('r1', '2026-03-05', 300, 35),
+          makeRemit('r2', '2026-05-12', 200, 35),
+        ]),
+      ],
       2026,
     );
     const onSelectMonth = jest.fn();
     const { container, rerender } = render(
-      <MonthlyRemittanceChart journey={journey} selectedMonth={null} onSelectMonth={onSelectMonth} />,
+      <MonthlyRemittanceChart
+        journey={journey}
+        selectedMonth={null}
+        onSelectMonth={onSelectMonth}
+      />,
     );
     fireEvent.click(container.querySelector('details.monthly-remit-chart summary')!);
 
-    const marchBtn = container.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement;
-    const febBtn = container.querySelector('.monthly-chart-month-btn[data-month="2"]') as HTMLButtonElement;
+    const marchBtn = container.querySelector(
+      '.monthly-chart-month-btn[data-month="3"]',
+    ) as HTMLButtonElement;
+    const febBtn = container.querySelector(
+      '.monthly-chart-month-btn[data-month="2"]',
+    ) as HTMLButtonElement;
     expect(marchBtn).not.toBeDisabled();
     expect(febBtn).toBeDisabled();
 
     fireEvent.click(marchBtn);
     expect(onSelectMonth).toHaveBeenCalledWith(3);
 
-    rerender(<MonthlyRemittanceChart journey={journey} selectedMonth={3} onSelectMonth={onSelectMonth} />);
+    rerender(
+      <MonthlyRemittanceChart journey={journey} selectedMonth={3} onSelectMonth={onSelectMonth} />,
+    );
     const inspector = container.querySelector('.monthly-chart-inspector') as HTMLElement;
     expect(inspector).not.toBeNull();
     // March: 300 * 0.2 * 35 = 2,100.00 THB
     expect(inspector.textContent).toContain('฿2,100.00');
 
-    fireEvent.click(container.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement);
+    fireEvent.click(
+      container.querySelector('.monthly-chart-month-btn[data-month="3"]') as HTMLButtonElement,
+    );
     expect(onSelectMonth).toHaveBeenLastCalledWith(null);
   });
 });

@@ -8,96 +8,49 @@ context: |
   # Project: tax-management
 
   Thai personal tax tracker for foreign stock / crypto trading.
-  Single-user, client-side only React app. No backend, no server, no auth.
-  Data lives entirely in localStorage.
+  Built as an enterprise npm-workspace monorepo with a React web frontend (`apps/web`),
+  a Google Apps Script + Google Sheets backend (`apps/gas-backend`), and shared pure
+  packages (`packages/domain`, `packages/contracts`).
 
-  ## Code Navigation — start from graphify-out/, never from the tree
+  ## Workspace Architecture
 
-  graphify-out/ at the repo root is the pre-built knowledge graph of this repo
-  (160 indexed files: graph.json, GRAPH_REPORT.md, graph.html). It is the
-  mandated starting point for every code-path question. Do NOT explore the
-  filesystem directory by directory, glob-sweep the repo, or guess file paths.
-
-  If graphify-out/ is missing when work starts, do not begin by reading source
-  files: build the graph first, then start the task. Run `graphify extract .
-  --code-only` (local AST, no API key, no LLM cost), then `graphify cluster-only .
-  --no-label` to generate GRAPH_REPORT.md and graph.html. Only then run the
-  lookups below.
-
-  1. `graphify query "<question>"` — BFS over graphify-out/graph.json. First step
-     for "where is X", "what calls Y", "how does Z work".
-  2. `graphify explain "<node>"` — one node plus its neighbours (`--all` for all).
-  3. `graphify path "<A>" "<B>"` — how two nodes connect.
-  Nodes accept an id, a label, or a repo-relative file path.
-
-  Query output is token-budgeted (~2000 tokens). If it reports TRUNCATED, narrow
-  the query with `--seed` / `--context` (edge-context filter) or raise `--budget`;
-  do not fall back to a filesystem sweep to fill the gap.
-
-  graphify-out/GRAPH_REPORT.md is the human summary: community hubs (god nodes),
-  core abstractions, and per-community file lists. Read it instead of asking for
-  an inventory of the codebase.
-
-  After a graph lookup, open only the files the graph returned, and read them
-  bounded (view_range) rather than whole-file. Paths from the graph are relative
-  to the repo root.
-
-  Freshness: the graph was built from commit 342bec51. Compare with
-  `git rev-parse --short HEAD`; after code changes run `graphify update .` (no API
-  cost) rather than re-reading files to rebuild the picture. If a graph result and
-  the actual source disagree, the source wins — say so and note the graph is stale.
+  - `packages/domain` (`@tax/domain`): Pure Thai tax calculation engines (`fifoEngine`,
+    `dividendEngine`, `filingSummary`), constants, and domain types. Zero React, Redux,
+    DOM, or GAS dependencies.
+  - `packages/contracts` (`@tax/contracts`): Shared Zod validation schemas, API action
+    types, and request/response contracts shared between `apps/web` and `apps/gas-backend`.
+  - `apps/web`: React 19 + Redux Toolkit + Vite frontend organized into feature modules
+    (`apps/web/src/features/{auth,trades,remittances,dividends,filing,sync}`), app shell
+    (`apps/web/src/app/`), shared UI/store/styles/i18n (`apps/web/src/shared/`), and
+    legacy compatibility re-exports in `src/`.
+  - `apps/gas-backend`: Google Apps Script backend (`src/router.ts`, `src/sheetRepo.ts`,
+    `src/services/*`, `src/crypto.ts`) bundled via `vite.gas.config.ts`.
 
   ## Tech Stack
 
   | Layer | Choice | Notes |
   |---|---|---|
   | UI | React 19.2 | Function components + hooks |
-  | Language | TypeScript 6.0 | strict on |
-  | Build | Vite 8 | dev server + `tsc -b` in `npm run build` |
-  | State | Redux Toolkit 2.12 | one slice per domain |
-  | Forms | react-hook-form 7 + @hookform/resolvers + zod 4 | pattern shared by all forms |
-  | i18n | i18next 26 + react-i18next 17 | en / th, namespaces per domain |
-  | Tests | Jest 30 + ts-jest + jsdom | *.spec.ts(x), testMatch **/*.spec.ts |
-  | Lint | oxlint 1.71 | `npm run lint` |
+  | Language | TypeScript 6.0 | `strict: true` across all workspace targets |
+  | Build | Vite 8 | Web (`vite.config.ts`) + GAS (`vite.gas.config.ts`) |
+  | State | Redux Toolkit 2.12 | Feature slices + `persistenceMiddleware` + `syncEngine` |
+  | Forms | react-hook-form 7 + @hookform/resolvers + zod 4 | Pattern shared by all forms |
+  | i18n | i18next 26 + react-i18next 17 | `en` / `th`, typed namespaces per domain |
+  | Tests | Jest 30 + ts-jest + Playwright | Multi-project Jest + 3-viewport Playwright E2E |
+  | Lint & Format | oxlint + prettier | `npm run lint` & `npm run format:check` |
+  | Boundaries | dependency-cruiser | `npm run check:arch` |
 
-  ## Architecture
+  ## Layering Rules
 
-  src/engine/    pure calculation functions — NO React / Redux / DOM imports
-    fifoEngine.ts        capital-gain FIFO matching
-    dividendEngine.ts    dividend THB, WHT credit, remittance, annual summary
-  src/store/     Redux Toolkit slices + localStorage persistence
-    tradeSlice.ts        trades + capital-gain remittances
-    dividendSlice.ts     dividend records + dividend remittances
-  src/components/  presentational + form components
-  src/validation/   zod schemas, single source of truth for localStorage load
-  src/types/        all shared TypeScript interfaces
-  src/i18n/         locale JSON files, one namespace per domain
-  src/constants.ts  storage keys, FX bounds, COUNTRY_WHT_INFO
-
-  Layering rules:
-  - engine/ is pure. Anything needing state or IO belongs in store/ or components/.
-  - Slice reducers compute derived totals by calling engine/ functions, never by
-    re-deriving a formula inline.
-  - localStorage is read/written ONLY inside slice reducers/actions. Components
-    dispatch actions.
-  - Every localStorage read is validated by a zod schema from validation/schemas.ts
-    and falls back to [] on corruption.
-
-  ## Domain Model
-
-  | Concept | Storage key | Slice |
-  |---|---|---|
-  | Trades (BUY/SELL) | tax_tracker_trades | tradeSlice |
-  | Capital-gain remittances | tax_tracker_remittances | tradeSlice |
-  | Dividend records | tax_tracker_dividends | dividendSlice |
-
-  Core types (src/types/trade.ts): TradeTransaction, RemittanceRecord, FifoLot,
-  FifoMatchDetail, RealizedGainResult, TaxSummary, DividendRecord,
-  DividendRemittance, DividendSummary, plus TradeType, ProviderType, CountryCode.
+  - `packages/domain` and `packages/contracts` are pure; no React, Redux, DOM, or GAS imports.
+  - Redux reducers are pure: `localStorage` persistence runs only in `persistenceMiddleware`
+    (`apps/web/src/shared/store/persistenceMiddleware.ts`).
+  - Sync operations register via `SYNC_OP_REGISTRY` plugin handlers in each feature's
+    `syncHandlers.ts` and are executed by `apps/web/src/features/sync/syncEngine.ts`.
+  - CSS uses explicit cascade layers (`@layer tokens, base, components, utilities;`) in
+    `apps/web/src/shared/styles/`.
 
   ## Tax Rules the Code Must Honour
-
-  These are the reason the code looks the way it does — not implementation details.
 
   1. FIFO lots are keyed by symbol + provider. Never match across providers.
   2. Capital losses are NOT deductible against capital gains (Revenue Code 40(4)(g)).
@@ -106,55 +59,46 @@ context: |
   5. Dividend THB snapshot uses the dividend-date FX rate and is reference-only.
   6. Dividend reportable income and WHT credit use the remittance-date FX rate.
   7. WHT credit is proportional to the fraction of net dividend remitted.
-  8. A dividend is income only once remitted; unremitted → reportable 0.
+  8. A dividend is income only once remitted; unremitted -> reportable 0.
   9. US default WHT 15% assumes a valid W-8BEN (30% without). User can override.
-  10. FX bounds: 20–50 THB/USD (VALIDATION.FX_RATE_MIN/MAX).
+  10. FX bounds: 20-50 THB/USD (`VALIDATION.FX_RATE_MIN/MAX`).
 
-  Rule 6 detail: reportableIncomeTHB and remitTHB are the same figure — both are
-  amountUSD x remitFxRate. Using dividend-date FX there is a bug, not a variant.
+  Rule 6 detail: `reportableIncomeTHB` and `remitTHB` are the same figure — both are
+  `amountUSD * remitFxRate`. Using dividend-date FX there is a bug, not a variant.
 
   ## Conventions
 
-  - i18n: every user-facing string via t('<namespace>:<key>'). No inline
+  - i18n: every user-facing string via `t('<namespace>:<key>')`. No inline
     `lang === 'th' ? ... : ...`, no hardcoded English in components.
-  - Forms: react-hook-form + zodResolver, one zod schema per form, validation
-    messages via the translation namespace.
-  - Tables: one table plus a paired mobile-card block. BOTH live inside the same
-    @media query block — mobile-only styling declared outside a media query leaks
-    onto desktop (this has bitten the repo before; see CLAUDE.md bug log).
-  - Pure components: data and handlers arrive as props. Redux is read in
-    Dashboard.tsx and passed down.
-  - Tests (TDD): Follow Test-Driven Development (Red → Green → Refactor). Write
+  - Forms: `react-hook-form` + `zodResolver`, one Zod schema per form, validation
+    messages via translation keys.
+  - Tables: desktop table + paired mobile card layout kept in sync inside responsive
+    `@media` rules.
+  - Tests (TDD): Follow Test-Driven Development (Red -> Green -> Refactor). Write
     failing `*.spec.ts(x)` tests before writing production code, implement the
-    minimum code to pass, then refactor with tests green. `*.spec.ts` sits next
-    to the module it covers. Pure engine functions are tested directly; slices
-    are tested through configureStore.
+    minimum code to pass, then refactor with tests green.
 
   ## Quality Gates
 
-    npm test      # jest — all suites must pass
-    npm run lint  # oxlint
-    npm run build # tsc -b && vite build
-
-  Known caveat: `tsc --noEmit` at the repo root is vacuous (root tsconfig.json has
-  files: []). `npm run build` type-checks src/*.spec.ts via tsconfig.app.json, which
-  lacks jest types — so `npm run build` is currently red for that reason alone.
-  Verify with `npm test` + `npm run lint` until that is fixed.
+  Every change must pass all verification gates:
+  - `npm run format:check` — Prettier formatting check
+  - `npm run lint` — oxlint static analysis
+  - `npm run typecheck` — TypeScript check across all workspace tsconfigs
+  - `npm run check:arch` — dependency-cruiser architecture boundary rules
+  - `npm run test:coverage` — Jest unit/integration tests with coverage thresholds
+  - `npm run build` — Web production bundle (`dist/index.html`)
+  - `GAS_SHEET_ID=test-sheet npm run build:gas` — GAS backend bundle (`dist/gas/`)
+  - `npm run test:e2e` — Playwright E2E tests across desktop, tablet, and mobile
 
   ## Workflow
 
-  CLAUDE.md governs the process: BA → UX → Dev → QA, each phase writing its output to
-  disk before the next phase starts. Tasks tracked in docs/tasks.md. BA specs live in
-  docs/specs/, UX specs in docs/ux/screens/.
-
-  OpenSpec changes live in openspec/changes/<name>/ and are planned with the
-  openspec-* skills. The two systems coexist: docs/ is the original workflow,
-  openspec/ is the newer one.
+  OpenSpec specifications live in `openspec/specs/` (indexed in `openspec/README.md`)
+  and changes are planned and executed under `openspec/changes/<name>/` using the
+  `openspec-*` skills.
 
   ## Scope Boundaries
 
   Out of scope unless explicitly requested:
-  - Backend, accounts, multi-user, sync
   - Multi-currency (USD only for now)
   - Automatic FX fetching from an API
   - Foreign tax credit LIMIT calculation (credit cap = min(foreign tax, Thai tax))
@@ -166,8 +110,6 @@ context: |
     net tax payable or refundable). This app calculates assessable income and withholding
     credit to declare only.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
 rules:
   tasks:
     - Order implementation tasks using Test-Driven Development (TDD) — for each
@@ -177,38 +119,14 @@ rules:
     - Every task group that changes logic or UI behavior must include explicit
       test cases (happy path, edge cases, and relevant tax/validation rules).
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
-
 operations:
   apply:
     guidance:
-      - Start every code lookup in graphify-out/, never in the directory tree. Run
-        graphify query with the question, then graphify explain on the node it
-        returns, and open only the files the graph names. Do not walk directories
-        or glob-sweep the repo to find code.
-      - Graph node paths are repo-root relative. Read them bounded and grep to
-        confirm before editing.
-      - Run graphify update . after implementation so the graph stays truthful for
-        the next change.
-      - If graphify-out/ is missing when work starts, generate the graph before
-        anything else. Run graphify extract . --code-only, then graphify
-        cluster-only . --no-label. Do not start reading source files because the
-        graph is absent.
-      - Follow Test-Driven Development (TDD) strictly (Red → Green → Refactor).
+      - Follow Test-Driven Development (TDD) strictly (Red -> Green -> Refactor).
         For every new feature, calculation, slice reducer, validation rule, or
         bug fix, write failing `*.spec.ts(x)` tests first and run `npm test` to
         confirm the failure before editing production code.
       - Implement the minimal production code needed to make the failing tests
-        pass, then refactor while keeping `npm test` and `npm run lint` green.
+        pass, then refactor while keeping all quality gates green.
         Never mark an implementation task done without automated tests covering
         the new or changed behavior.

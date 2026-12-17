@@ -4,20 +4,14 @@ import {
   validateRemittance,
   applyDividendRemittance,
   computeDividendSummary,
-  getAvailableSymbols,
   getDividendYears,
 } from './dividendEngine';
-import type {
-  DividendRecord,
-  DividendRemittance,
-  TradeTransaction,
-} from '../types/trade';
+import { getAvailableSymbols } from '../utils/symbols';
+import type { DividendRecord, DividendRemittance, TradeTransaction } from '../types/trade';
 
 // ─── Test Fixtures ────────────────────────────────────────────────────────
 
-export function makeDividend(
-  overrides: Partial<DividendRecord> = {}
-): DividendRecord {
+export function makeDividend(overrides: Partial<DividendRecord> = {}): DividendRecord {
   const baseRecord: DividendRecord = {
     id: 'div_12345',
     date: '2026-01-15',
@@ -43,9 +37,7 @@ export function makeDividend(
   } as DividendRecord;
 }
 
-export function makeRemittance(
-  overrides: Partial<DividendRemittance> = {}
-): DividendRemittance {
+export function makeRemittance(overrides: Partial<DividendRemittance> = {}): DividendRemittance {
   const baseRemittance: DividendRemittance = {
     id: 'rem_12345',
     dividendId: 'div_12345',
@@ -128,13 +120,21 @@ describe('WHT credit differential-FX invariance', () => {
     const recDivFx30 = makeDividend({ id: 'div_fx30', dividendFxRate: 30, remittances: [] });
     const recDivFx35 = makeDividend({ id: 'div_fx35', dividendFxRate: 35, remittances: [] });
     const remitA = makeRemittance({
-      id: 'rem_a', dividendId: 'div_fx30', amountUSD: 500, remitFxRate: 31,
-      remitTHB: 500 * 31, reportableIncomeTHB: 500 * 31,
+      id: 'rem_a',
+      dividendId: 'div_fx30',
+      amountUSD: 500,
+      remitFxRate: 31,
+      remitTHB: 500 * 31,
+      reportableIncomeTHB: 500 * 31,
       whtCreditTHB: calculateWhtCredit(500, 850, 150, 31),
     });
     const remitB = makeRemittance({
-      id: 'rem_b', dividendId: 'div_fx35', amountUSD: 500, remitFxRate: 31,
-      remitTHB: 500 * 31, reportableIncomeTHB: 500 * 31,
+      id: 'rem_b',
+      dividendId: 'div_fx35',
+      amountUSD: 500,
+      remitFxRate: 31,
+      remitTHB: 500 * 31,
+      reportableIncomeTHB: 500 * 31,
       whtCreditTHB: calculateWhtCredit(500, 850, 150, 31),
     });
     const s30 = computeDividendSummary([applyDividendRemittance(recDivFx30, remitA)], 2026);
@@ -150,10 +150,7 @@ describe('WHT credit differential-FX invariance', () => {
     const baseCredit = calculateWhtCredit(500, 850, 150, 31);
     // Change only the dividendFxRate conceptually — the function does not accept it,
     // so calling with a different remitFxRate is the only way to change output.
-    expect(calculateWhtCredit(500, 850, 150, 32)).toBeCloseTo(
-      (500 / 850) * 150 * 32,
-      2
-    );
+    expect(calculateWhtCredit(500, 850, 150, 32)).toBeCloseTo((500 / 850) * 150 * 32, 2);
     expect(baseCredit).toBeCloseTo((500 / 850) * 150 * 31, 2);
     // The divisor is netAmountUSD in USD terms, unaffected by any FX rate.
   });
@@ -163,18 +160,20 @@ describe('validateRemittance', () => {
   it('rejects 0 amount', () => {
     const result = validateRemittance(makeDividend(), 0);
     expect(result.valid).toBe(false);
-    expect(result.message).toBe('จำนวนเงินต้องมากกว่า 0');
+    expect(result.code).toBe('nonPositive');
   });
 
   it('rejects negative amount', () => {
     const result = validateRemittance(makeDividend(), -100);
     expect(result.valid).toBe(false);
+    expect(result.code).toBe('nonPositive');
   });
 
-  it('rejects amount above remainingToRemitUSD with remaining balance in message', () => {
+  it('rejects amount above remainingToRemitUSD with structured remaining balance', () => {
     const result = validateRemittance(makeDividend(), 1000);
     expect(result.valid).toBe(false);
-    expect(result.message).toContain('$ 850');
+    expect(result.code).toBe('exceedsRemaining');
+    expect(result.availableUSD).toBeCloseTo(850, 2);
   });
 
   it('accepts exact remaining balance', () => {
@@ -262,7 +261,12 @@ describe('computeDividendSummary', () => {
       amountUSD: record.netAmountUSD,
       remitDate: '2026-01-15',
       remitFxRate: 35,
-      whtCreditTHB: calculateWhtCredit(record.netAmountUSD, record.netAmountUSD, record.whtAmountUSD, 35),
+      whtCreditTHB: calculateWhtCredit(
+        record.netAmountUSD,
+        record.netAmountUSD,
+        record.whtAmountUSD,
+        35,
+      ),
       reportableIncomeTHB: record.netAmountUSD * 35,
       remitTHB: record.netAmountUSD * 35,
     });
@@ -425,11 +429,7 @@ describe('getAvailableSymbols', () => {
   });
 
   it('ignores duplicate symbols', () => {
-    const trades: TradeTransaction[] = [
-      makeTrade('AAPL'),
-      makeTrade('AAPL'),
-      makeTrade('MSFT'),
-    ];
+    const trades: TradeTransaction[] = [makeTrade('AAPL'), makeTrade('AAPL'), makeTrade('MSFT')];
     expect(getAvailableSymbols(trades)).toEqual(['AAPL', 'MSFT']);
   });
 });
@@ -493,9 +493,7 @@ describe('getDividendYears', () => {
     const record = makeDividend({
       id: 'div_bad',
       date: '2026-01-15',
-      remittances: [
-        makeRemittance({ id: 'rem_bad', remitDate: 'invalid' }),
-      ],
+      remittances: [makeRemittance({ id: 'rem_bad', remitDate: 'invalid' })],
     });
 
     // Dividend-date year is only added for records with remittances.length === 0.
@@ -530,8 +528,12 @@ describe('validateRemittance — cent tolerance', () => {
   // The SPGI shape: 0.49 gross, 15% WHT, 0.4165 net. A 0.22 remittance leaves a
   // repeating decimal that the UI displays as 0.20.
   const partial = makeDividend({
-    grossAmountUSD: 0.49, whtRate: 15, whtAmountUSD: 0.0735, netAmountUSD: 0.4165,
-    totalRemittedUSD: 0.22, remainingToRemitUSD: 0.19649999999999998,
+    grossAmountUSD: 0.49,
+    whtRate: 15,
+    whtAmountUSD: 0.0735,
+    netAmountUSD: 0.4165,
+    totalRemittedUSD: 0.22,
+    remainingToRemitUSD: 0.19649999999999998,
     remittances: [makeRemittance({ id: 'r1', amountUSD: 0.22 })],
   });
 
@@ -543,14 +545,18 @@ describe('validateRemittance — cent tolerance', () => {
 
   it('accepts the exact remainder', () => {
     expect(validateRemittance(partial, 0.1965).valid).toBe(true);
-    const applied = applyDividendRemittance(partial, makeRemittance({ id: 'r3', amountUSD: 0.1965 }));
+    const applied = applyDividendRemittance(
+      partial,
+      makeRemittance({ id: 'r3', amountUSD: 0.1965 }),
+    );
     expect(applied.remainingToRemitUSD).toBe(0);
   });
 
-  it('still rejects an amount clearly above the balance, naming it', () => {
+  it('still rejects an amount clearly above the balance, reporting availableUSD', () => {
     const result = validateRemittance(partial, 0.21);
     expect(result.valid).toBe(false);
-    expect(result.message).toContain('0.20');
+    expect(result.code).toBe('exceedsRemaining');
+    expect(result.availableUSD).toBeCloseTo(0.2, 2);
   });
 });
 
@@ -558,12 +564,24 @@ describe('validateRemittance — cent tolerance', () => {
 
 describe('computeDividendSummary — gross equivalent', () => {
   const spgi = makeDividend({
-    date: '2026-03-11', grossAmountUSD: 0.49, whtRate: 15, whtAmountUSD: 0.0735,
-    netAmountUSD: 0.4165, totalRemittedUSD: 0.4165, remainingToRemitUSD: 0,
-    remittances: [makeRemittance({
-      id: 'r1', amountUSD: 0.4165, remitDate: '2026-04-07', remitFxRate: 32.53,
-      remitTHB: 13.548745, reportableIncomeTHB: 13.548745, whtCreditTHB: 2.390955,
-    })],
+    date: '2026-03-11',
+    grossAmountUSD: 0.49,
+    whtRate: 15,
+    whtAmountUSD: 0.0735,
+    netAmountUSD: 0.4165,
+    totalRemittedUSD: 0.4165,
+    remainingToRemitUSD: 0,
+    remittances: [
+      makeRemittance({
+        id: 'r1',
+        amountUSD: 0.4165,
+        remitDate: '2026-04-07',
+        remitFxRate: 32.53,
+        remitTHB: 13.548745,
+        reportableIncomeTHB: 13.548745,
+        whtCreditTHB: 2.390955,
+      }),
+    ],
   });
 
   it('adds the withheld credit back to the reportable income', () => {
@@ -575,10 +593,22 @@ describe('computeDividendSummary — gross equivalent', () => {
 
   it('equals the reportable income when nothing was withheld', () => {
     const noWht = makeDividend({
-      grossAmountUSD: 100, whtRate: 0, whtAmountUSD: 0, netAmountUSD: 100,
-      totalRemittedUSD: 100, remainingToRemitUSD: 0,
-      remittances: [makeRemittance({ amountUSD: 100, remitDate: '2026-05-01', remitFxRate: 32,
-        remitTHB: 3200, reportableIncomeTHB: 3200, whtCreditTHB: 0 })],
+      grossAmountUSD: 100,
+      whtRate: 0,
+      whtAmountUSD: 0,
+      netAmountUSD: 100,
+      totalRemittedUSD: 100,
+      remainingToRemitUSD: 0,
+      remittances: [
+        makeRemittance({
+          amountUSD: 100,
+          remitDate: '2026-05-01',
+          remitFxRate: 32,
+          remitTHB: 3200,
+          reportableIncomeTHB: 3200,
+          whtCreditTHB: 0,
+        }),
+      ],
     });
     const summary = computeDividendSummary([noWht], 2026);
     expect(summary.totalGrossEquivalentTHB).toBeCloseTo(summary.totalReportableIncomeTHB, 6);
@@ -586,11 +616,29 @@ describe('computeDividendSummary — gross equivalent', () => {
 
   it('attributes each year only its own remittances', () => {
     const split = makeDividend({
-      grossAmountUSD: 0.49, whtRate: 15, whtAmountUSD: 0.0735, netAmountUSD: 0.4165,
-      totalRemittedUSD: 0.4165, remainingToRemitUSD: 0,
+      grossAmountUSD: 0.49,
+      whtRate: 15,
+      whtAmountUSD: 0.0735,
+      netAmountUSD: 0.4165,
+      totalRemittedUSD: 0.4165,
+      remainingToRemitUSD: 0,
       remittances: [
-        makeRemittance({ id: 'a', amountUSD: 0.2, remitDate: '2026-04-07', remitFxRate: 32.53, reportableIncomeTHB: 6.506, whtCreditTHB: 1.1479 }),
-        makeRemittance({ id: 'b', amountUSD: 0.2165, remitDate: '2027-01-20', remitFxRate: 32.53, reportableIncomeTHB: 7.042745, whtCreditTHB: 1.243055 }),
+        makeRemittance({
+          id: 'a',
+          amountUSD: 0.2,
+          remitDate: '2026-04-07',
+          remitFxRate: 32.53,
+          reportableIncomeTHB: 6.506,
+          whtCreditTHB: 1.1479,
+        }),
+        makeRemittance({
+          id: 'b',
+          amountUSD: 0.2165,
+          remitDate: '2027-01-20',
+          remitFxRate: 32.53,
+          reportableIncomeTHB: 7.042745,
+          whtCreditTHB: 1.243055,
+        }),
       ],
     });
     const y2026 = computeDividendSummary([split], 2026);
@@ -606,15 +654,23 @@ describe('computeDividendSummary — gross equivalent', () => {
 describe('dividendEngine cumulative validation, WHT credit cap & guards', () => {
   it('rejects $0.005 remittances when dividend is already settled (remainingToRemitUSD === 0)', () => {
     const settled = makeDividend({
-      grossAmountUSD: 1000, whtRate: 15, whtAmountUSD: 150, netAmountUSD: 850,
-      totalRemittedUSD: 850, remainingToRemitUSD: 0,
+      grossAmountUSD: 1000,
+      whtRate: 15,
+      whtAmountUSD: 150,
+      netAmountUSD: 850,
+      totalRemittedUSD: 850,
+      remainingToRemitUSD: 0,
       remittances: [makeRemittance({ id: 'r1', amountUSD: 850 })],
     });
     expect(validateRemittance(settled, 0.005).valid).toBe(false);
 
     const spgiSettled = makeDividend({
-      grossAmountUSD: 0.49, whtRate: 15, whtAmountUSD: 0.0735, netAmountUSD: 0.4165,
-      totalRemittedUSD: 0.42, remainingToRemitUSD: 0,
+      grossAmountUSD: 0.49,
+      whtRate: 15,
+      whtAmountUSD: 0.0735,
+      netAmountUSD: 0.4165,
+      totalRemittedUSD: 0.42,
+      remainingToRemitUSD: 0,
       remittances: [
         makeRemittance({ id: 'r1', amountUSD: 0.22 }),
         makeRemittance({ id: 'r2', amountUSD: 0.2 }),
@@ -630,19 +686,38 @@ describe('dividendEngine cumulative validation, WHT credit cap & guards', () => 
     // Cumulative SPGI case: $0.49 gross, $0.0735 WHT, $0.4165 net, remit $0.22 + $0.20 @ 32.53
     let rec = makeDividend({
       id: 'div_spgi',
-      grossAmountUSD: 0.49, whtRate: 15, whtAmountUSD: 0.0735, netAmountUSD: 0.4165,
-      totalRemittedUSD: 0, remainingToRemitUSD: 0.4165, remittances: [],
+      grossAmountUSD: 0.49,
+      whtRate: 15,
+      whtAmountUSD: 0.0735,
+      netAmountUSD: 0.4165,
+      totalRemittedUSD: 0,
+      remainingToRemitUSD: 0.4165,
+      remittances: [],
     });
-    rec = applyDividendRemittance(rec, makeRemittance({
-      id: 'r1', dividendId: 'div_spgi', amountUSD: 0.22, remitFxRate: 32.53,
-      remitTHB: 0.22 * 32.53, reportableIncomeTHB: 0.22 * 32.53,
-      whtCreditTHB: calculateWhtCredit(0.22, 0.4165, 0.0735, 32.53),
-    }));
-    rec = applyDividendRemittance(rec, makeRemittance({
-      id: 'r2', dividendId: 'div_spgi', amountUSD: 0.2, remitFxRate: 32.53,
-      remitTHB: 0.2 * 32.53, reportableIncomeTHB: 0.2 * 32.53,
-      whtCreditTHB: calculateWhtCredit(0.2, 0.4165, 0.0735, 32.53),
-    }));
+    rec = applyDividendRemittance(
+      rec,
+      makeRemittance({
+        id: 'r1',
+        dividendId: 'div_spgi',
+        amountUSD: 0.22,
+        remitFxRate: 32.53,
+        remitTHB: 0.22 * 32.53,
+        reportableIncomeTHB: 0.22 * 32.53,
+        whtCreditTHB: calculateWhtCredit(0.22, 0.4165, 0.0735, 32.53),
+      }),
+    );
+    rec = applyDividendRemittance(
+      rec,
+      makeRemittance({
+        id: 'r2',
+        dividendId: 'div_spgi',
+        amountUSD: 0.2,
+        remitFxRate: 32.53,
+        remitTHB: 0.2 * 32.53,
+        reportableIncomeTHB: 0.2 * 32.53,
+        whtCreditTHB: calculateWhtCredit(0.2, 0.4165, 0.0735, 32.53),
+      }),
+    );
     const summary = computeDividendSummary([rec], 2026);
     expect(summary.totalWhtCreditTHB).toBeLessThanOrEqual(0.0735 * 32.53 + 1e-9);
     expect(summary.totalGrossUSD).toBeLessThanOrEqual(0.49 + 1e-9);
@@ -662,16 +737,88 @@ describe('dividendEngine cumulative validation, WHT credit cap & guards', () => 
   it('normalizes symbol casing and whitespace in getAvailableSymbols', () => {
     const syms = getAvailableSymbols([
       {
-        id: 'b1', date: '2026-01-01', symbol: ' aapl ', type: 'BUY',
-        provider: 'Dime', quantity: 1, priceUSD: 100, commissionUSD: 0,
-        exchangeFeeUSD: 0, tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0,
+        id: 'b1',
+        date: '2026-01-01',
+        symbol: ' aapl ',
+        type: 'BUY',
+        provider: 'Dime',
+        quantity: 1,
+        priceUSD: 100,
+        commissionUSD: 0,
+        exchangeFeeUSD: 0,
+        tafFeeUSD: 0,
+        commissionRebateUSD: 0,
+        vatUSD: 0,
       },
       {
-        id: 'b2', date: '2026-01-02', symbol: 'AAPL', type: 'BUY',
-        provider: 'Liberator', quantity: 1, priceUSD: 100, commissionUSD: 0,
-        exchangeFeeUSD: 0, tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0,
+        id: 'b2',
+        date: '2026-01-02',
+        symbol: 'AAPL',
+        type: 'BUY',
+        provider: 'Liberator',
+        quantity: 1,
+        priceUSD: 100,
+        commissionUSD: 0,
+        exchangeFeeUSD: 0,
+        tafFeeUSD: 0,
+        commissionRebateUSD: 0,
+        vatUSD: 0,
       },
     ]);
     expect(syms).toEqual(['AAPL']);
+  });
+});
+
+describe('Deterministic remittance ordering for WHT credit capping (Task 4.1)', () => {
+  it('sorts record.remittances by (remitDate, id) before applying cumulative WHT credit cap', () => {
+    const laterRemit = {
+      id: 'dr-2',
+      dividendId: 'div-order',
+      amountUSD: 0.2,
+      remitDate: '2026-04-10',
+      remitFxRate: 40,
+      remitTHB: 8,
+      reportableIncomeTHB: 8,
+      whtCreditTHB: 10, // intentionally overstated so cap is exercised
+    };
+    const earlierRemit = {
+      id: 'dr-1',
+      dividendId: 'div-order',
+      amountUSD: 0.22,
+      remitDate: '2026-04-01',
+      remitFxRate: 30,
+      remitTHB: 6.6,
+      reportableIncomeTHB: 6.6,
+      whtCreditTHB: 10,
+    };
+
+    const base = {
+      id: 'div-order',
+      date: '2026-03-15',
+      symbol: 'SPGI',
+      country: 'US' as const,
+      grossAmountUSD: 0.49,
+      whtRate: 15,
+      whtAmountUSD: 0.0735,
+      netAmountUSD: 0.4165,
+      dividendFxRate: 34,
+      grossAmountTHB: 16.66,
+      whtAmountTHB: 2.5,
+      netAmountTHB: 14.16,
+      totalRemittedUSD: 0.42,
+      remainingToRemitUSD: 0,
+    };
+
+    const ordered = computeDividendSummary(
+      [{ ...base, remittances: [earlierRemit, laterRemit] }],
+      2026,
+    );
+    const reversed = computeDividendSummary(
+      [{ ...base, remittances: [laterRemit, earlierRemit] }],
+      2026,
+    );
+
+    expect(reversed.totalWhtCreditTHB).toBeCloseTo(ordered.totalWhtCreditTHB, 8);
+    expect(reversed.totalGrossEquivalentTHB).toBeCloseTo(ordered.totalGrossEquivalentTHB, 8);
   });
 });

@@ -42,7 +42,7 @@ describe('auth i18n namespace', () => {
         await i18next.changeLanguage(lang);
       });
       for (const key of enKeys) {
-        const translated = i18next.t(`auth:${key}`, { name: 'Tester' });
+        const translated = i18next.t(`auth:${key}` as never, { name: 'Tester' }) as string;
         expect(translated).toBeTruthy();
         expect(translated).not.toBe(key);
         expect(translated).not.toBe(`auth:${key}`);
@@ -197,7 +197,7 @@ describe('AuthScreen', () => {
 
     // Switch to Thai
     const thBtn = Array.from(container.querySelectorAll('.lang-btn')).find(
-      b => b.textContent === 'TH',
+      (b) => b.textContent === 'TH',
     )!;
     fireEvent.click(thBtn);
 
@@ -208,7 +208,7 @@ describe('AuthScreen', () => {
 
     // Switch back to English
     const enBtn = Array.from(container.querySelectorAll('.lang-btn')).find(
-      b => b.textContent === 'EN',
+      (b) => b.textContent === 'EN',
     )!;
     fireEvent.click(enBtn);
 
@@ -231,7 +231,9 @@ describe('AuthScreen', () => {
     // Forgot Password is reached via link, and dev notice is hidden in PRD
     fireEvent.click(getByText(i18next.t('auth:forgotLink')));
     expect(container.querySelector('.auth-dev-notice')).toBeNull();
-    expect(container.querySelector('.auth-form-title')?.textContent).toBe(i18next.t('auth:forgotTitle'));
+    expect(container.querySelector('.auth-form-title')?.textContent).toBe(
+      i18next.t('auth:forgotTitle'),
+    );
 
     fireEvent.click(getByText(i18next.t('auth:backToLogin')));
     expect(container.querySelector('#auth-login-email')).not.toBeNull();
@@ -276,4 +278,3 @@ describe('AuthScreen', () => {
     expect(badge!.textContent).toContain('LOCAL');
   });
 });
-

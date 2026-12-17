@@ -152,7 +152,7 @@ describe('AuthGate', () => {
 
   it('shows loading state while verifying token in GAS runtime, then reveals children', async () => {
     let resolveAuthMe!: (value: { ok: true; data: { user: AuthUser } }) => void;
-    const authMePromise = new Promise<{ ok: true; data: { user: AuthUser } }>(resolve => {
+    const authMePromise = new Promise<{ ok: true; data: { user: AuthUser } }>((resolve) => {
       resolveAuthMe = resolve;
     });
 
@@ -294,21 +294,24 @@ describe('AuthGate', () => {
 });
 
 describe('Mobile post-login scroll stylesheet safeguards', () => {
-  const appCss = fs.readFileSync(path.resolve(__dirname, '../App.css'), 'utf8');
-  const indexCss = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+  const baseCss = fs.readFileSync(
+    path.resolve(__dirname, '../../apps/web/src/shared/styles/base.css'),
+    'utf8',
+  );
+  const componentsCss = fs.readFileSync(
+    path.resolve(__dirname, '../../apps/web/src/shared/styles/components.css'),
+    'utf8',
+  );
 
   it('does not make .dashboard-header sticky or fixed on mobile', () => {
-    expect(appCss).not.toMatch(/position\s*:\s*(sticky|fixed)/i);
-    expect(indexCss).not.toMatch(/\.dashboard-header\s*\{[^}]*position\s*:\s*(sticky|fixed)/i);
+    expect(componentsCss).not.toMatch(/\.dashboard-header\s*\{[^}]*position\s*:\s*(sticky|fixed)/i);
   });
 
   it('configures html, body, and #root as an iframe-safe vertical scroll container', () => {
-    expect(indexCss).toMatch(/html\s*\{[^}]*height\s*:\s*100%[^}]*overflow\s*:\s*hidden/);
-    expect(indexCss).toMatch(
+    expect(baseCss).toMatch(/html\s*\{[^}]*height\s*:\s*100%[^}]*overflow\s*:\s*hidden/);
+    expect(baseCss).toMatch(
       /body\s*\{[^}]*height\s*:\s*100%[^}]*overflow-y\s*:\s*auto[^}]*-webkit-overflow-scrolling\s*:\s*touch[^}]*overscroll-behavior-y\s*:\s*contain/,
     );
-    expect(indexCss).toMatch(/#root\s*\{[^}]*min-height\s*:\s*100%/);
+    expect(baseCss).toMatch(/#root\s*\{[^}]*min-height\s*:\s*100%/);
   });
 });
-
-

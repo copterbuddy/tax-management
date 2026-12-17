@@ -1,3 +1,4 @@
+import { formatAmount } from '../utils/format';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { changedFilingFields, type FilingFigures, type FilingIssue } from '../engine/filingSummary';
@@ -33,8 +34,7 @@ export function FilingSummarySheet({
   const { t } = useTranslation();
   const isLockPending = pendingEntityKeys.includes(`yearLock:${figures.year}`);
   const [copied, setCopied] = useState(false);
-  const fmt = (n: number) =>
-    n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmt = (n: number) => formatAmount(n);
 
   useEffect(() => {
     if (!copied) return;
@@ -63,96 +63,98 @@ export function FilingSummarySheet({
       className="filing-sheet"
     >
       <div className="trade-form">
-        <p className="filing-subtitle">{t('common:filingSummarySubtitle', { year: figures.year })}</p>
+        <p className="filing-subtitle">
+          {t('common:filingSummarySubtitle', { year: figures.year })}
+        </p>
 
-          <dl className="filing-figures">
-            <div>
-              <dt>{t('common:filingDividendGross')}</dt>
-              <dd className="mono">฿{fmt(figures.dividendGrossTHB)}</dd>
-            </div>
-            <div>
-              <dt>{t('common:filingCapitalGain')}</dt>
-              <dd className="mono">฿{fmt(figures.capitalGainTHB)}</dd>
-            </div>
-            <div className="filing-total">
-              <dt>{t('common:filingTotal')}</dt>
-              <dd className="mono">฿{fmt(figures.totalAssessableTHB)}</dd>
-            </div>
-          </dl>
-
-          <section className="filing-credit-section" aria-label={t('common:filingCreditTitle')}>
-            <div className="filing-credit-row">
-              <span className="filing-credit-label">{t('common:filingDividendCredit')}</span>
-              <span className="mono filing-credit-value">฿{fmt(figures.dividendCreditTHB)}</span>
-            </div>
-            <p className="filing-credit-note">{t('common:filingCreditNote')}</p>
-          </section>
-
-          <div className="filing-issues">
-            {issues.length === 0 ? (
-              <p className="filing-ready">✓ {t('common:filingReady')}</p>
-            ) : (
-              <ul>
-                {issues.map(issue => (
-                  <li key={issue.code}>
-                    {issue.code === 'noData'
-                      ? t('common:filingIssueNoData', { year: figures.year })
-                      : t('common:filingIssueUnapplied', { count: issue.count })}
-                  </li>
-                ))}
-              </ul>
-            )}
+        <dl className="filing-figures">
+          <div>
+            <dt>{t('common:filingDividendGross')}</dt>
+            <dd className="mono">฿{fmt(figures.dividendGrossTHB)}</dd>
           </div>
+          <div>
+            <dt>{t('common:filingCapitalGain')}</dt>
+            <dd className="mono">฿{fmt(figures.capitalGainTHB)}</dd>
+          </div>
+          <div className="filing-total">
+            <dt>{t('common:filingTotal')}</dt>
+            <dd className="mono">฿{fmt(figures.totalAssessableTHB)}</dd>
+          </div>
+        </dl>
 
-          <div className="filing-lock">
-            {locked ? (
-              <>
-                <p className="filing-locked-at">
-                  {t('common:filingLockedAt', { date: locked.lockedAt.slice(0, 10) })}
+        <section className="filing-credit-section" aria-label={t('common:filingCreditTitle')}>
+          <div className="filing-credit-row">
+            <span className="filing-credit-label">{t('common:filingDividendCredit')}</span>
+            <span className="mono filing-credit-value">฿{fmt(figures.dividendCreditTHB)}</span>
+          </div>
+          <p className="filing-credit-note">{t('common:filingCreditNote')}</p>
+        </section>
+
+        <div className="filing-issues">
+          {issues.length === 0 ? (
+            <p className="filing-ready">✓ {t('common:filingReady')}</p>
+          ) : (
+            <ul>
+              {issues.map((issue) => (
+                <li key={issue.code}>
+                  {issue.code === 'noData'
+                    ? t('common:filingIssueNoData', { year: figures.year })
+                    : t('common:filingIssueUnapplied', { count: issue.count })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="filing-lock">
+          {locked ? (
+            <>
+              <p className="filing-locked-at">
+                {t('common:filingLockedAt', { date: locked.lockedAt.slice(0, 10) })}
+              </p>
+              {changedFilingFields(figures, locked.figures).length === 0 ? (
+                <p className="filing-ready">✓ {t('common:filingLockMatches')}</p>
+              ) : (
+                <p className="filing-lock-warn">
+                  {t('common:filingLockChanged', {
+                    fields: changedFilingFields(figures, locked.figures)
+                      .map((field) => t(`common:filingField_${field}`))
+                      .join(' · '),
+                  })}
                 </p>
-                {changedFilingFields(figures, locked.figures).length === 0 ? (
-                  <p className="filing-ready">✓ {t('common:filingLockMatches')}</p>
-                ) : (
-                  <p className="filing-lock-warn">
-                    {t('common:filingLockChanged', {
-                      fields: changedFilingFields(figures, locked.figures)
-                        .map(field => t(`common:filingField_${field}`))
-                        .join(' · '),
-                    })}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={onUnlock}
-                  disabled={isLockPending}
-                  title={isLockPending ? t('common:rowSyncingTooltip') : undefined}
-                >
-                  {isLockPending ? t('common:rowSyncing') : t('common:filingUnlock')}
-                </button>
-              </>
-            ) : (
+              )}
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={onLock}
+                onClick={onUnlock}
                 disabled={isLockPending}
                 title={isLockPending ? t('common:rowSyncingTooltip') : undefined}
               >
-                {isLockPending ? t('common:rowSyncing') : t('common:filingLock')}
+                {isLockPending ? t('common:rowSyncing') : t('common:filingUnlock')}
               </button>
-            )}
-          </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onLock}
+              disabled={isLockPending}
+              title={isLockPending ? t('common:rowSyncingTooltip') : undefined}
+            >
+              {isLockPending ? t('common:rowSyncing') : t('common:filingLock')}
+            </button>
+          )}
+        </div>
 
-          <div className="form-actions">
-            <button type="button" className="btn btn-secondary" onClick={handleCopy}>
-              {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
-              <span>{copied ? t('common:filingCopied') : t('common:filingCopy')}</span>
-            </button>
-            <button type="button" className="btn btn-primary" onClick={onExport}>
-              {t('common:filingExport')}
-            </button>
-          </div>
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={handleCopy}>
+            {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
+            <span>{copied ? t('common:filingCopied') : t('common:filingCopy')}</span>
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onExport}>
+            {t('common:filingExport')}
+          </button>
+        </div>
       </div>
     </BaseDialog>
   );

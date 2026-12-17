@@ -5,6 +5,8 @@ import dividendReducer from './dividendSlice';
 import filingReducer from './filingSlice';
 import syncReducer from './syncSlice';
 
+import { persistenceMiddleware } from '../../apps/web/src/shared/store/persistenceMiddleware';
+
 export const store = configureStore({
   reducer: {
     auth: authReducer,
@@ -13,6 +15,7 @@ export const store = configureStore({
     filing: filingReducer,
     sync: syncReducer,
   },
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(persistenceMiddleware),
 });
 
 export type RootState = ReturnType<typeof store.getState>;

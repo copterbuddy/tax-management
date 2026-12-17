@@ -1,6 +1,7 @@
 # filing-year-lock Specification
 
 ## Purpose
+
 The record of what was filed: a frozen snapshot per tax year, the comparison against today's figures, and how a lock is removed.
 
 ## Requirements

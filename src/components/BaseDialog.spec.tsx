@@ -71,7 +71,9 @@ describe('BaseDialog', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const titleId = dialog.getAttribute('aria-labelledby');
     expect(titleId).toBeTruthy();
-    expect(container.querySelector(`#${CSS.escape(titleId!)}`)?.textContent).toBe('Accessible Title');
+    expect(container.querySelector(`#${CSS.escape(titleId!)}`)?.textContent).toBe(
+      'Accessible Title',
+    );
 
     expect(container.querySelector('.dialog-header')).not.toBeNull();
     expect(container.querySelector('.dialog-body')).not.toBeNull();
@@ -120,5 +122,15 @@ describe('BaseDialog', () => {
 
     fireEvent.click(container.querySelector('.dialog-overlay')!);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders cleanly with zero .trade-* classes by default', () => {
+    const { container } = render(
+      <BaseDialog open={true} onClose={jest.fn()} title="Clean Dialog">
+        <p>Body</p>
+      </BaseDialog>,
+    );
+
+    expect(container.querySelectorAll('[class*="trade-"]')).toHaveLength(0);
   });
 });

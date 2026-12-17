@@ -12,7 +12,12 @@ interface TradeTypeToggleProps {
 
 const OPTIONS: readonly TradeType[] = ['BUY', 'SELL'];
 
-export function TradeTypeToggle({ value, onChange, labelId, disabled = false }: TradeTypeToggleProps) {
+export function TradeTypeToggle({
+  value,
+  onChange,
+  labelId,
+  disabled = false,
+}: TradeTypeToggleProps) {
   const { t } = useTranslation();
   const buttonsRef = useRef<Record<TradeType, HTMLButtonElement | null>>({ BUY: null, SELL: null });
 

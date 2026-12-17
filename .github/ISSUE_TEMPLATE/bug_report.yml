@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report a calculation, UI, sync, or backend defect
+title: '[Bug]: '
+labels: ['bug']
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      options:
+        - Local (localStorage)
+        - Local GAS Bridge
+        - Google Apps Script (DEV/PRD)
+    validations:
+      required: true

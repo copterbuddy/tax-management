@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
 import { persistLanguage, type SupportedLang } from '../i18n/index';
 import { getBuildInfo, type AppEnvironment } from '../buildInfo';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../hooks/useTheme';
 import { IconInfo, IconMoon, IconSun } from './Icons';
 import { DeployBadge } from './DeployBadge';
 
@@ -120,12 +120,7 @@ function LoginForm({ loading, onSubmit, onForgotClick }: LoginFormProps) {
       </div>
 
       <div className="auth-inline-row">
-        <button
-          type="button"
-          className="auth-link-btn"
-          onClick={onForgotClick}
-          disabled={loading}
-        >
+        <button type="button" className="auth-link-btn" onClick={onForgotClick} disabled={loading}>
           {t('auth:forgotLink')}
         </button>
       </div>
@@ -158,14 +153,10 @@ function SignupForm({ loading, onSubmit }: SignupFormProps) {
             .string()
             .trim()
             .min(1, { message: t('auth:displayNameRequired') }),
-          password: z
-            .string()
-            .min(MIN_PASSWORD_LENGTH, { message: t('auth:passwordMinLength') }),
-          confirmPassword: z
-            .string()
-            .min(1, { message: t('auth:confirmPasswordRequired') }),
+          password: z.string().min(MIN_PASSWORD_LENGTH, { message: t('auth:passwordMinLength') }),
+          confirmPassword: z.string().min(1, { message: t('auth:confirmPasswordRequired') }),
         })
-        .refine(data => data.password === data.confirmPassword, {
+        .refine((data) => data.password === data.confirmPassword, {
           message: t('auth:passwordMismatch'),
           path: ['confirmPassword'],
         }),
@@ -291,11 +282,9 @@ function ForgotPasswordForm({
           newPassword: z
             .string()
             .min(MIN_PASSWORD_LENGTH, { message: t('auth:passwordMinLength') }),
-          confirmNewPassword: z
-            .string()
-            .min(1, { message: t('auth:confirmPasswordRequired') }),
+          confirmNewPassword: z.string().min(1, { message: t('auth:confirmPasswordRequired') }),
         })
-        .refine(data => data.newPassword === data.confirmNewPassword, {
+        .refine((data) => data.newPassword === data.confirmNewPassword, {
           message: t('auth:passwordMismatch'),
           path: ['confirmNewPassword'],
         }),
@@ -388,12 +377,7 @@ function ForgotPasswordForm({
       </button>
 
       <div className="auth-inline-row auth-inline-row-center">
-        <button
-          type="button"
-          className="auth-link-btn"
-          onClick={onBackToLogin}
-          disabled={loading}
-        >
+        <button type="button" className="auth-link-btn" onClick={onBackToLogin} disabled={loading}>
           {t('auth:backToLogin')}
         </button>
       </div>
@@ -540,4 +524,3 @@ export function AuthScreen({
     </div>
   );
 }
-

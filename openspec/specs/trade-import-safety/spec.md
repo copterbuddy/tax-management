@@ -1,6 +1,7 @@
 # trade-import-safety Specification
 
 ## Purpose
+
 Governs what replacing the trade list may do to the records FIFO cannot derive — the remittances and reinvested amounts recorded against a sale — so that importing trades can never silently destroy history, whether by dropping the records of a sale that still exists or by quietly discarding a remittance that no longer fits its sale. A record that no longer fits is kept and appears unresolved rather than deleted; how that unresolved state is displayed, corrected, and excluded from totals belongs to `remittance-integrity`.
 
 ## Requirements

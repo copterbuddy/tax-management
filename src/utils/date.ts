@@ -39,9 +39,5 @@ export function isValidCalendarDate(iso: string): boolean {
   if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return false;
   if (m < 1 || m > 12 || d < 1 || d > 31) return false;
   const utc = new Date(Date.UTC(y, m - 1, d));
-  return (
-    utc.getUTCFullYear() === y &&
-    utc.getUTCMonth() === m - 1 &&
-    utc.getUTCDate() === d
-  );
+  return utc.getUTCFullYear() === y && utc.getUTCMonth() === m - 1 && utc.getUTCDate() === d;
 }

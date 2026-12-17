@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-gas/
+coverage/
+playwright-report/
+test-results/
+gas-deploy/server.js
+gas-deploy/index.html
+openspec/changes/archive/
+package-lock.json

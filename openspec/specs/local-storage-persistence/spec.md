@@ -8,12 +8,12 @@ Defines client-side `localStorage` persistence, Zod schema fallback recovery on 
 
 ### Requirement: Domain data is persisted in localStorage under dedicated keys
 
-Outside GAS, domain state SHALL persist immediately under `tax_tracker_trades`, `tax_tracker_gains`, `tax_tracker_dividends`, and `tax_tracker_year_locks`. Inside GAS, single-record mutations SHALL update Redux optimistically and sync sequentially via a background queue (with rollback on failure) while bulk/clear actions stay drain-then-blocking, keeping only UI preferences (`tax_tracker_theme`, `lang`) in `localStorage`.
+Outside GAS, domain state SHALL persist under `tax_tracker_trades`, `tax_tracker_gains`, `tax_tracker_dividends`, and `tax_tracker_year_locks` via Redux `createListenerMiddleware` backed by `shared/lib/storage.ts` (never inside pure slice reducers). Inside GAS, single-record mutations sync sequentially via the queue while bulk actions stay drain-then-blocking, keeping only UI preferences (`tax_tracker_theme`, `tax_tracker_density`, `lang`) in `localStorage`.
 
 #### Scenario: Trade and dividend writes update localStorage immediately
 
 - **WHEN** running outside Google Apps Script and a trade, remittance, dividend, or year lock is added, updated, or deleted
-- **THEN** the updated array or lock map is serialized to its corresponding `localStorage` key
+- **THEN** the pure slice reducer updates Redux state without direct `localStorage.setItem` I/O, and the persistence listener middleware writes the updated array or lock map via `shared/lib/storage.ts`
 
 #### Scenario: Domain writes persist to GAS backend with wait-for-server confirmation in GAS runtime
 
@@ -34,6 +34,11 @@ Outside GAS, domain state SHALL persist immediately under `tax_tracker_trades`, 
 
 - **WHEN** running inside Google Apps Script and a queued single-record mutation fails definitively (or fails `bootstrap.loadAll` reconciliation after a transport failure)
 - **THEN** Redux state rolls back to the confirmed snapshot replayed without the failed operation (and invalidated dependents), preserves active tax years, and displays a blocking error recovery dialog with retry and close actions
+
+#### Scenario: Slice reducers remain pure while listener middleware persists local mutations
+
+- **WHEN** slice reducers are invoked directly in unit tests or outside GAS
+- **THEN** reducers perform zero `localStorage.setItem` side effects and preference keys (`tax_tracker_theme`, `tax_tracker_density`, `lang`) also route through `shared/lib/storage.ts`
 
 ### Requirement: Invalid or corrupted localStorage payloads fall back safely without throwing
 

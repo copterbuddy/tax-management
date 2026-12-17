@@ -7,7 +7,7 @@ import { KpiCard } from './KpiCard';
 const VARIANTS = ['default', 'positive', 'negative', 'neutral', 'highlight', 'warning'] as const;
 
 describe('KpiCard variants', () => {
-  it.each(VARIANTS)('renders variant "%s" with its expected class', variant => {
+  it.each(VARIANTS)('renders variant "%s" with its expected class', (variant) => {
     const { container } = render(<KpiCard title="t" value="1" variant={variant} />);
     const card = container.querySelector('.kpi-card');
     expect(card).not.toBeNull();

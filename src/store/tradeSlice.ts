@@ -1,4 +1,4 @@
-import { createAction, createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { createSlice } from '@reduxjs/toolkit';
 import type { PayloadAction } from '@reduxjs/toolkit';
 import type {
   TradeTransaction,
@@ -17,15 +17,9 @@ import {
 } from '../engine/fifoEngine';
 import { STORAGE_KEYS } from '../constants';
 import { tradeTransactionSchema, realizedGainSchema, safeParseArray } from '../validation/schemas';
-import { getApiClient, hasCustomApiClient, isGasRuntime } from '../services/apiClient';
-import { isApiError, type ApiError, type SaleMetadata } from '../services/apiTypes';
-import { clearStoredToken } from '../services/tokenStorage';
-
-const unauthorizedAction = createAction<ApiError | undefined>('auth/unauthorized');
-
-function shouldUseRemoteApi(): boolean {
-  return isGasRuntime() || hasCustomApiClient();
-}
+import { isGasRuntime } from '../services/apiClient';
+import type { SaleMetadata } from '../services/apiTypes';
+import { authUnauthorized } from '../../apps/web/src/shared/store/events';
 
 // ─── Migration ───────────────────────────────────────────────────────────
 
@@ -72,7 +66,10 @@ export function loadTrades(): TradeTransaction[] {
       const parsed: unknown = JSON.parse(data);
       if (!Array.isArray(parsed)) return [];
       const migrated = parsed
-        .filter((t) => t && typeof t === 'object' && (t as Record<string, unknown>).assetType !== 'CRYPTO')
+        .filter(
+          (t) =>
+            t && typeof t === 'object' && (t as Record<string, unknown>).assetType !== 'CRYPTO',
+        )
         .map((t) => migrateTrade(t as TradeTransaction));
       return safeParseArray(tradeTransactionSchema, migrated) as TradeTransaction[];
     }
@@ -96,24 +93,6 @@ function loadGains(): RealizedGainResult[] {
   return [];
 }
 
-function saveTrades(trades: TradeTransaction[]): void {
-  if (isGasRuntime()) return;
-  try {
-    localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
-  } catch (e) {
-    console.error('Failed to save trades:', e);
-  }
-}
-
-function saveGains(gains: RealizedGainResult[]): void {
-  if (isGasRuntime()) return;
-  try {
-    localStorage.setItem(STORAGE_KEYS.GAINS, JSON.stringify(gains));
-  } catch (e) {
-    console.error('Failed to save gains:', e);
-  }
-}
-
 // ─── State ───────────────────────────────────────────────────────────────
 
 export interface TradeState {
@@ -122,14 +101,11 @@ export interface TradeState {
   remainingLots: FifoLot[];
   selectedTaxYear: number;
   taxSummaries: Record<number, TaxSummary>;
-  displayTaxYear: number;
   /**
    * Why the last ledger write was refused, for the user to see. Transient —
    * never persisted, cleared by the next successful write or on dismissal.
    */
   ledgerError: LedgerError | null;
-  saving: boolean;
-  apiError: ApiError | null;
 }
 
 export interface HydrateTradesPayload {
@@ -293,11 +269,8 @@ function buildInitialState(): TradeState {
     gains,
     remainingLots,
     selectedTaxYear,
-    displayTaxYear: selectedTaxYear,
     taxSummaries,
     ledgerError: null,
-    saving: false,
-    apiError: null,
   };
 }
 
@@ -313,8 +286,6 @@ function applyAddTrade(state: TradeState, trade: TradeTransaction): void {
     state.gains = nextGains;
     state.remainingLots = remainingLots;
     state.taxSummaries = nextSummaries;
-    saveTrades(state.trades);
-    saveGains(state.gains);
   } catch (e) {
     console.error('Rejected addTrade — FIFO invariant failed:', e);
   }
@@ -332,8 +303,6 @@ function applyUpdateTrade(state: TradeState, trade: TradeTransaction): void {
     state.gains = nextGains;
     state.remainingLots = remainingLots;
     state.taxSummaries = nextSummaries;
-    saveTrades(state.trades);
-    saveGains(state.gains);
   } catch (e) {
     console.error('Rejected updateTrade — FIFO invariant failed:', e);
   }
@@ -357,8 +326,6 @@ function applyDeleteTrade(state: TradeState, id: string): void {
     state.gains = nextGains;
     state.remainingLots = remainingLots;
     state.taxSummaries = nextSummaries;
-    saveTrades(state.trades);
-    saveGains(state.gains);
   } catch (e) {
     console.error('Rejected deleteTrade — FIFO invariant failed:', e);
   }
@@ -370,13 +337,12 @@ function applyAddRemittanceToState(state: TradeState, remittance: RemittanceReco
 
   const check = validateRemittance(state.gains[gainIndex], remittance);
   if (!check.valid) {
-    console.error('Rejected remittance:', check.message);
+    console.error('Rejected remittance:', check.code);
     return;
   }
 
   state.gains[gainIndex] = applyRemittance(state.gains[gainIndex], remittance);
   state.taxSummaries = recomputeSummaries(state.trades, state.gains);
-  saveGains(state.gains);
 }
 
 function applySetReinvestedAmountToState(
@@ -394,7 +360,6 @@ function applySetReinvestedAmountToState(
     state.gains[gainIndex] = updated;
     state.ledgerError = null;
     state.taxSummaries = recomputeSummaries(state.trades, state.gains);
-    saveGains(state.gains);
   } catch {
     state.ledgerError = { code: 'reinvestedExceedsBalance' };
   }
@@ -410,8 +375,6 @@ function applySetRemittanceDocRefToState(
 
   if (payload.docRef) remittance.docRef = payload.docRef;
   else delete remittance.docRef;
-
-  saveGains(state.gains);
 }
 
 function applyUpdateRemittanceToState(state: TradeState, remittance: RemittanceRecord): void {
@@ -431,7 +394,6 @@ function applyUpdateRemittanceToState(state: TradeState, remittance: RemittanceR
     updatedRemittances,
   );
   state.taxSummaries = recomputeSummaries(state.trades, state.gains);
-  saveGains(state.gains);
 }
 
 function applyDeleteRemittanceToState(
@@ -450,7 +412,6 @@ function applyDeleteRemittanceToState(
     filteredRemittances,
   );
   state.taxSummaries = recomputeSummaries(state.trades, state.gains);
-  saveGains(state.gains);
 }
 
 function applyImportTradesToState(state: TradeState, trades: TradeTransaction[]): void {
@@ -464,8 +425,6 @@ function applyImportTradesToState(state: TradeState, trades: TradeTransaction[])
     state.remainingLots = remainingLots;
     state.taxSummaries = nextSummaries;
     state.ledgerError = null;
-    saveTrades(state.trades);
-    saveGains(state.gains);
   } catch (e) {
     console.error('Rejected importTrades — FIFO invariant failed:', e);
   }
@@ -473,11 +432,9 @@ function applyImportTradesToState(state: TradeState, trades: TradeTransaction[])
 
 function applyClearAllTradesToState(state: TradeState): void {
   state.trades = [];
-  saveTrades(state.trades);
   state.gains = [];
   state.remainingLots = [];
   state.taxSummaries = {};
-  saveGains([]);
   state.ledgerError = null;
 }
 
@@ -488,203 +445,8 @@ function resetStateInMemory(state: TradeState): void {
   state.remainingLots = [];
   state.taxSummaries = {};
   state.selectedTaxYear = currentYear;
-  state.displayTaxYear = currentYear;
   state.ledgerError = null;
-  state.saving = false;
-  state.apiError = null;
 }
-
-// ─── Async Persistence Thunks (Wait-for-Server in GAS, Local Sync Fallback) ─
-
-function handleApiFailure(
-  error: ApiError,
-  dispatch: (action: unknown) => unknown,
-): ApiError {
-  if (error.code === 'UNAUTHORIZED') {
-    clearStoredToken();
-    dispatch(unauthorizedAction(error));
-  }
-  return error;
-}
-
-export const addTradeAsync = createAsyncThunk<
-  TradeTransaction,
-  TradeTransaction,
-  { rejectValue: ApiError }
->('trade/addTradeAsync', async (trade, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return trade;
-  const res = await getApiClient().tradesCreate(trade);
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return trade;
-});
-
-export const updateTradeAsync = createAsyncThunk<
-  TradeTransaction,
-  TradeTransaction,
-  { rejectValue: ApiError }
->('trade/updateTradeAsync', async (trade, { dispatch, getState, rejectWithValue }) => {
-  const tradeState = (getState() as { trade?: TradeState }).trade;
-  if (tradeState) {
-    const candidate = tradeState.trades.map((t) => (t.id === trade.id ? trade : t));
-    try {
-      computeAllRealizedGains(candidate);
-    } catch (err) {
-      return rejectWithValue({
-        code: 'VALIDATION_ERROR',
-        message: err instanceof Error ? err.message : 'FIFO lots conflict',
-      });
-    }
-  }
-
-  if (!shouldUseRemoteApi()) return trade;
-  const res = await getApiClient().tradesUpdate(trade);
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return trade;
-});
-
-export const deleteTradeAsync = createAsyncThunk<string, string, { rejectValue: ApiError }>(
-  'trade/deleteTradeAsync',
-  async (id, { dispatch, getState, rejectWithValue }) => {
-    const tradeState = (getState() as { trade?: TradeState }).trade;
-    if (tradeState) {
-      const target = tradeState.trades.find((t) => t.id === id);
-      if (target?.type === 'SELL') {
-        const sellGain = tradeState.gains.find((g) => g.sellTradeId === id);
-        if (sellGain && sellGain.remittances.length > 0) {
-          return rejectWithValue({
-            code: 'VALIDATION_ERROR',
-            message: 'Cannot delete a SELL trade that has recorded remittances',
-          });
-        }
-      }
-      const candidate = tradeState.trades.filter((t) => t.id !== id);
-      try {
-        computeAllRealizedGains(candidate);
-      } catch (err) {
-        return rejectWithValue({
-          code: 'VALIDATION_ERROR',
-          message: err instanceof Error ? err.message : 'FIFO lots conflict',
-        });
-      }
-    }
-
-    if (!shouldUseRemoteApi()) return id;
-    const res = await getApiClient().tradesDelete({ id });
-    if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-    return id;
-  },
-);
-
-export const importTradesAsync = createAsyncThunk<
-  TradeTransaction[],
-  TradeTransaction[],
-  { rejectValue: ApiError }
->('trade/importTradesAsync', async (trades, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return trades;
-  const res = await getApiClient().tradesImportBulk({ trades });
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return trades;
-});
-
-export const clearAllTradesAsync = createAsyncThunk<void, void, { rejectValue: ApiError }>(
-  'trade/clearAllTradesAsync',
-  async (_arg, { dispatch, rejectWithValue }) => {
-    if (!shouldUseRemoteApi()) return;
-    const res = await getApiClient().tradesClearAll();
-    if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  },
-);
-
-export const addRemittanceAsync = createAsyncThunk<
-  RemittanceRecord,
-  RemittanceRecord,
-  { rejectValue: ApiError }
->('trade/addRemittanceAsync', async (remittance, { dispatch, getState, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return remittance;
-
-  const tradeState = (getState() as { trade?: TradeState }).trade;
-  const gain = tradeState?.gains.find((g) => g.sellTradeId === remittance.sellTradeId);
-  if (gain) {
-    const check = validateRemittance(gain, remittance);
-    if (!check.valid) {
-      return rejectWithValue({
-        code: 'VALIDATION_ERROR',
-        message: check.message ?? 'Invalid remittance amount',
-      });
-    }
-  }
-
-  const res = await getApiClient().remittancesCreate(remittance);
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return remittance;
-});
-
-export const updateRemittanceAsync = createAsyncThunk<
-  RemittanceRecord,
-  RemittanceRecord,
-  { rejectValue: ApiError }
->('trade/updateRemittanceAsync', async (remittance, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return remittance;
-  const res = await getApiClient().remittancesUpdate(remittance);
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return remittance;
-});
-
-export const deleteRemittanceAsync = createAsyncThunk<
-  { id: string; sellTradeId: string },
-  { id: string; sellTradeId: string },
-  { rejectValue: ApiError }
->('trade/deleteRemittanceAsync', async (payload, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return payload;
-  const res = await getApiClient().remittancesDelete(payload);
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return payload;
-});
-
-export const setRemittanceDocRefAsync = createAsyncThunk<
-  { sellTradeId: string; remittanceId: string; docRef?: string },
-  { sellTradeId: string; remittanceId: string; docRef?: string },
-  { rejectValue: ApiError }
->('trade/setRemittanceDocRefAsync', async (payload, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return payload;
-  const res = await getApiClient().remittancesSetDocRef({
-    id: payload.remittanceId,
-    sellTradeId: payload.sellTradeId,
-    docRef: payload.docRef,
-  });
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return payload;
-});
-
-export const setReinvestedAmountAsync = createAsyncThunk<
-  { sellTradeId: string; amountUSD: number; note?: string },
-  { sellTradeId: string; amountUSD: number; note?: string },
-  { rejectValue: ApiError }
->('trade/setReinvestedAmountAsync', async (payload, { dispatch, getState, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return payload;
-
-  const tradeState = (getState() as { trade?: TradeState }).trade;
-  const gain = tradeState?.gains.find((g) => g.sellTradeId === payload.sellTradeId);
-  if (gain) {
-    try {
-      applyReinvestedAmount(gain, payload.amountUSD);
-    } catch {
-      return rejectWithValue({
-        code: 'VALIDATION_ERROR',
-        message: 'Reinvested amount exceeds remaining balance',
-      });
-    }
-  }
-
-  const effectiveNote = payload.note !== undefined ? payload.note : gain?.note;
-  const res = await getApiClient().saleMetaUpsert({
-    sellTradeId: payload.sellTradeId,
-    reinvestedUSD: payload.amountUSD,
-    ...(effectiveNote !== undefined ? { note: effectiveNote } : {}),
-  });
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return payload;
-});
 
 // ─── Slice ───────────────────────────────────────────────────────────────
 
@@ -727,29 +489,19 @@ export const tradeSlice = createSlice({
       const selectedTaxYear = action.payload.preserveYear
         ? state.selectedTaxYear
         : defaultSelectedYear;
-      const displayTaxYear = action.payload.preserveYear
-        ? state.displayTaxYear
-        : defaultSelectedYear;
 
       state.trades = migratedTrades;
       state.gains = hydratedGains;
       state.remainingLots = remainingLots;
       state.taxSummaries = recomputeSummaries(migratedTrades, hydratedGains);
       state.selectedTaxYear = selectedTaxYear;
-      state.displayTaxYear = displayTaxYear;
       if (!action.payload.preserveLedgerError) {
         state.ledgerError = null;
       }
-      state.saving = false;
-      state.apiError = null;
     },
 
     resetTradeState: (state) => {
       resetStateInMemory(state);
-    },
-
-    clearTradeApiError: (state) => {
-      state.apiError = null;
     },
 
     addTrade: (state, action: PayloadAction<TradeTransaction>) => {
@@ -794,10 +546,7 @@ export const tradeSlice = createSlice({
       applyUpdateRemittanceToState(state, action.payload);
     },
 
-    deleteRemittance: (
-      state,
-      action: PayloadAction<{ id: string; sellTradeId: string }>,
-    ) => {
+    deleteRemittance: (state, action: PayloadAction<{ id: string; sellTradeId: string }>) => {
       applyDeleteRemittanceToState(state, action.payload);
     },
 
@@ -812,186 +561,17 @@ export const tradeSlice = createSlice({
     setSelectedTaxYear: (state, action: PayloadAction<number>) => {
       state.selectedTaxYear = action.payload;
     },
-
-    setDisplayTaxYear: (state, action: PayloadAction<number>) => {
-      state.displayTaxYear = action.payload;
-    },
   },
   extraReducers: (builder) => {
-    builder
-      .addCase(unauthorizedAction, (state) => {
-        resetStateInMemory(state);
-      })
-      // addTradeAsync
-      .addCase(addTradeAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(addTradeAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyAddTrade(state, action.payload);
-      })
-      .addCase(addTradeAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to add trade',
-        };
-      })
-      // updateTradeAsync
-      .addCase(updateTradeAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(updateTradeAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyUpdateTrade(state, action.payload);
-      })
-      .addCase(updateTradeAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to update trade',
-        };
-      })
-      // deleteTradeAsync
-      .addCase(deleteTradeAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(deleteTradeAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyDeleteTrade(state, action.payload);
-      })
-      .addCase(deleteTradeAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to delete trade',
-        };
-      })
-      // importTradesAsync
-      .addCase(importTradesAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(importTradesAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyImportTradesToState(state, action.payload);
-      })
-      .addCase(importTradesAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to import trades',
-        };
-      })
-      // clearAllTradesAsync
-      .addCase(clearAllTradesAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(clearAllTradesAsync.fulfilled, (state) => {
-        state.saving = false;
-        applyClearAllTradesToState(state);
-      })
-      .addCase(clearAllTradesAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to clear trades',
-        };
-      })
-      // addRemittanceAsync
-      .addCase(addRemittanceAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(addRemittanceAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyAddRemittanceToState(state, action.payload);
-      })
-      .addCase(addRemittanceAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to add remittance',
-        };
-      })
-      // updateRemittanceAsync
-      .addCase(updateRemittanceAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(updateRemittanceAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyUpdateRemittanceToState(state, action.payload);
-      })
-      .addCase(updateRemittanceAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to update remittance',
-        };
-      })
-      // deleteRemittanceAsync
-      .addCase(deleteRemittanceAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(deleteRemittanceAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyDeleteRemittanceToState(state, action.payload);
-      })
-      .addCase(deleteRemittanceAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to delete remittance',
-        };
-      })
-      // setRemittanceDocRefAsync
-      .addCase(setRemittanceDocRefAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(setRemittanceDocRefAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applySetRemittanceDocRefToState(state, action.payload);
-      })
-      .addCase(setRemittanceDocRefAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to update document reference',
-        };
-      })
-      // setReinvestedAmountAsync
-      .addCase(setReinvestedAmountAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(setReinvestedAmountAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applySetReinvestedAmountToState(state, action.payload);
-      })
-      .addCase(setReinvestedAmountAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to save reinvested amount',
-        };
-        if (action.payload?.code === 'VALIDATION_ERROR') {
-          state.ledgerError = { code: 'reinvestedExceedsBalance' };
-        }
-      });
+    builder.addCase(authUnauthorized, (state) => {
+      resetStateInMemory(state);
+    });
   },
 });
 
 export const {
   hydrateTrades,
   resetTradeState,
-  clearTradeApiError,
   addTrade,
   updateTrade,
   deleteTrade,
@@ -1005,7 +585,6 @@ export const {
   importTrades,
   clearAllTrades,
   setSelectedTaxYear,
-  setDisplayTaxYear,
 } = tradeSlice.actions;
 
 export default tradeSlice.reducer;

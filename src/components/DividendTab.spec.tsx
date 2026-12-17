@@ -23,7 +23,16 @@ function record(over: Partial<DividendRecord> = {}): DividendRecord {
     totalRemittedUSD: 102,
     remainingToRemitUSD: 0,
     remittances: [
-      { id: 'dr1', dividendId: 'd1', amountUSD: 102, remitDate: '2026-03-15', remitFxRate: 34.4, remitTHB: 3508.8, reportableIncomeTHB: 3508.8, whtCreditTHB: 619.2 },
+      {
+        id: 'dr1',
+        dividendId: 'd1',
+        amountUSD: 102,
+        remitDate: '2026-03-15',
+        remitFxRate: 34.4,
+        remitTHB: 3508.8,
+        reportableIncomeTHB: 3508.8,
+        whtCreditTHB: 619.2,
+      },
     ],
     ...over,
   };
@@ -58,7 +67,9 @@ function renderTab(dividends: DividendRecord[], over: Partial<typeof baseProps> 
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('th'); });
+  await act(async () => {
+    await i18next.changeLanguage('th');
+  });
 });
 
 // React reports a missing-key problem once per message for the whole module
@@ -66,7 +77,9 @@ beforeEach(async () => {
 const consoleErrors: string[] = [];
 const originalConsoleError = console.error;
 beforeAll(() => {
-  console.error = (...args: unknown[]) => { consoleErrors.push(String(args[0])); };
+  console.error = (...args: unknown[]) => {
+    consoleErrors.push(String(args[0]));
+  };
 });
 afterAll(() => {
   console.error = originalConsoleError;
@@ -97,7 +110,9 @@ describe('DividendTab empty state guidance', () => {
     expect(hint.textContent).toContain('ปีภาษี');
     expect(hint.textContent).not.toContain('ปีปันผล');
 
-    await act(async () => { await i18next.changeLanguage('en'); });
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
     rerender(<DividendTab dividends={[record()]} {...baseProps} displayYear={2025} />);
     expect(container.querySelector('.empty-state-desc')!.textContent).toContain('Tax Year');
   });
@@ -136,17 +151,23 @@ describe('DividendTab list identity', () => {
     expect(container.querySelectorAll('.symbol-text')).toHaveLength(3);
 
     // Captured since beforeAll — React only reports this message once per run.
-    const keyWarnings = consoleErrors.filter(msg => msg.includes('unique "key"') || msg.includes('unique key'));
+    const keyWarnings = consoleErrors.filter(
+      (msg) => msg.includes('unique "key"') || msg.includes('unique key'),
+    );
     expect(keyWarnings).toEqual([]);
   });
 
   it('expands one record without changing the other rows', () => {
     const { container } = renderTab([record({ id: 'd1' }), record({ id: 'd2', symbol: 'MSFT' })]);
-    const before = Array.from(container.querySelectorAll('.symbol-text')).map(el => el.textContent);
+    const before = Array.from(container.querySelectorAll('.symbol-text')).map(
+      (el) => el.textContent,
+    );
 
     fireEvent.click(container.querySelectorAll('tbody tr.trade-row')[0]);
 
-    const after = Array.from(container.querySelectorAll('tbody tr.trade-row .symbol-text')).map(el => el.textContent);
+    const after = Array.from(container.querySelectorAll('tbody tr.trade-row .symbol-text')).map(
+      (el) => el.textContent,
+    );
     expect(after).toEqual(before);
     expect(container.querySelectorAll('.remittance-history-row')).toHaveLength(1);
   });
@@ -155,7 +176,7 @@ describe('DividendTab list identity', () => {
 describe('DividendTab — amount to declare', () => {
   it('headlines the gross figure and puts the received amount beneath it', () => {
     const { container } = renderTab([record()]);
-    const card = [...container.querySelectorAll('.kpi-card')].find(c =>
+    const card = [...container.querySelectorAll('.kpi-card')].find((c) =>
       (c.querySelector('.kpi-title')?.textContent ?? '').includes('เงินได้ที่ต้องยื่น'),
     ) as HTMLElement | undefined;
 
@@ -203,7 +224,12 @@ describe('DividendTab layout balance & consolidated 4 KPI cards', () => {
   });
 
   it('filters dividend rows by status select, search input, and Clear filters recovery', () => {
-    const remitted = record({ id: 'd1', symbol: 'AAPL', totalRemittedUSD: 102, remainingToRemitUSD: 0 });
+    const remitted = record({
+      id: 'd1',
+      symbol: 'AAPL',
+      totalRemittedUSD: 102,
+      remainingToRemitUSD: 0,
+    });
     const unremitted = record({
       id: 'd2',
       symbol: 'NVDA',
@@ -269,7 +295,7 @@ describe('DividendTab mobile parity, sync guards, unremitted rows & displayYear 
     // Delete remittance button opens confirmation dialog and triggers callback
     const deleteBtn = within(history).getByRole('button', { name: i18next.t('common:delete') });
     fireEvent.click(deleteBtn);
-    const confirmModal = container.querySelector('.trade-form-overlay') as HTMLElement;
+    const confirmModal = container.querySelector('.dialog-overlay') as HTMLElement;
     expect(confirmModal).not.toBeNull();
     fireEvent.click(within(confirmModal).getByRole('button', { name: i18next.t('common:delete') }));
     expect(onDeleteRemittance).toHaveBeenCalledWith('d1', 'dr1');
@@ -290,23 +316,39 @@ describe('DividendTab mobile parity, sync guards, unremitted rows & displayYear 
 
     const cards = container.querySelectorAll('.trade-cards .trade-card');
     const unremittedCard = cards[0] as HTMLElement;
-    expect(unremittedCard.querySelector('.row-sync-pill')).toHaveTextContent(i18next.t('common:rowSyncing'));
-    expect(within(unremittedCard).getByRole('button', { name: i18next.t('dividend:remitBtn') })).toBeDisabled();
-    expect(within(unremittedCard).getByRole('button', { name: i18next.t('common:edit') })).toBeDisabled();
-    expect(within(unremittedCard).getByRole('button', { name: i18next.t('common:delete') })).toBeDisabled();
+    expect(unremittedCard.querySelector('.row-sync-pill')).toHaveTextContent(
+      i18next.t('common:rowSyncing'),
+    );
+    expect(
+      within(unremittedCard).getByRole('button', { name: i18next.t('dividend:remitBtn') }),
+    ).toBeDisabled();
+    expect(
+      within(unremittedCard).getByRole('button', { name: i18next.t('common:edit') }),
+    ).toBeDisabled();
+    expect(
+      within(unremittedCard).getByRole('button', { name: i18next.t('common:delete') }),
+    ).toBeDisabled();
 
     // Expand remitted record on desktop and verify remittance-level pending disables history buttons
     const desktopRows = container.querySelectorAll('.trade-table tbody tr.trade-row');
     fireEvent.click(desktopRows[1]);
     const historyRow = container.querySelector('.remittance-history-row') as HTMLElement;
-    expect(within(historyRow).getByRole('button', { name: i18next.t('remittance:docAttach') })).toBeDisabled();
-    expect(within(historyRow).getByRole('button', { name: i18next.t('common:delete') })).toBeDisabled();
+    expect(
+      within(historyRow).getByRole('button', { name: i18next.t('remittance:docAttach') }),
+    ).toBeDisabled();
+    expect(
+      within(historyRow).getByRole('button', { name: i18next.t('common:delete') }),
+    ).toBeDisabled();
 
     // And inside mobile card history
     const remittedCard = cards[1] as HTMLElement;
     const mobileHistory = remittedCard.querySelector('.mobile-remittance-history') as HTMLElement;
-    expect(within(mobileHistory).getByRole('button', { name: i18next.t('remittance:docAttach') })).toBeDisabled();
-    expect(within(mobileHistory).getByRole('button', { name: i18next.t('common:delete') })).toBeDisabled();
+    expect(
+      within(mobileHistory).getByRole('button', { name: i18next.t('remittance:docAttach') }),
+    ).toBeDisabled();
+    expect(
+      within(mobileHistory).getByRole('button', { name: i18next.t('common:delete') }),
+    ).toBeDisabled();
   });
 
   it('does not expand unremitted dividend rows on desktop and hides the chevron', () => {
@@ -333,8 +375,26 @@ describe('DividendTab mobile parity, sync guards, unremitted rows & displayYear 
       totalRemittedUSD: 102,
       remainingToRemitUSD: 0,
       remittances: [
-        { id: 'r-2025', dividendId: 'd-cross', amountUSD: 40, remitDate: '2025-12-01', remitFxRate: 34, remitTHB: 1360, reportableIncomeTHB: 1360, whtCreditTHB: 240 },
-        { id: 'r-2026', dividendId: 'd-cross', amountUSD: 62, remitDate: '2026-02-15', remitFxRate: 35, remitTHB: 2170, reportableIncomeTHB: 2170, whtCreditTHB: 382.94 },
+        {
+          id: 'r-2025',
+          dividendId: 'd-cross',
+          amountUSD: 40,
+          remitDate: '2025-12-01',
+          remitFxRate: 34,
+          remitTHB: 1360,
+          reportableIncomeTHB: 1360,
+          whtCreditTHB: 240,
+        },
+        {
+          id: 'r-2026',
+          dividendId: 'd-cross',
+          amountUSD: 62,
+          remitDate: '2026-02-15',
+          remitFxRate: 35,
+          remitTHB: 2170,
+          reportableIncomeTHB: 2170,
+          whtCreditTHB: 382.94,
+        },
       ],
     });
     const { container } = renderTab([crossYear], { displayYear: 2026 });
@@ -362,13 +422,13 @@ describe('DividendTab mobile parity, sync guards, unremitted rows & displayYear 
 
     const desktopRow = container.querySelector('.trade-table tbody tr.trade-row') as HTMLElement;
     fireEvent.click(within(desktopRow).getByRole('button', { name: i18next.t('common:delete') }));
-    expect(container.querySelector('.trade-form-overlay')).toBeNull();
+    expect(container.querySelector('.dialog-overlay')).toBeNull();
     expect(onDelete).toHaveBeenCalledWith('d-del');
 
     onDelete.mockClear();
     const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
     fireEvent.click(within(mobileCard).getByRole('button', { name: i18next.t('common:delete') }));
-    expect(container.querySelector('.trade-form-overlay')).toBeNull();
+    expect(container.querySelector('.dialog-overlay')).toBeNull();
     expect(onDelete).toHaveBeenCalledWith('d-del');
   });
 });
@@ -379,7 +439,7 @@ describe('DividendTab Phase 5 — 8-column responsive layout, sorting & disabled
 
     const headers = Array.from(container.querySelectorAll('.trade-table thead th'));
     expect(headers).toHaveLength(8);
-    headers.forEach(th => {
+    headers.forEach((th) => {
       expect((th as HTMLElement).style.width).toBe('');
     });
     expect(headers[6]).toHaveClass('col-tablet-hide');
@@ -420,8 +480,20 @@ describe('DividendTab Phase 5 — 8-column responsive layout, sorting & disabled
   });
 
   it('sorts Date, Symbol, Net/Gross USD, and Reportable THB columns with .is-sorted and aria-sort', () => {
-    const dEarly = record({ id: 'd1', date: '2026-01-10', symbol: 'NVDA', netAmountUSD: 50, grossAmountUSD: 60 });
-    const dLate = record({ id: 'd2', date: '2026-05-20', symbol: 'AAPL', netAmountUSD: 200, grossAmountUSD: 240 });
+    const dEarly = record({
+      id: 'd1',
+      date: '2026-01-10',
+      symbol: 'NVDA',
+      netAmountUSD: 50,
+      grossAmountUSD: 60,
+    });
+    const dLate = record({
+      id: 'd2',
+      date: '2026-05-20',
+      symbol: 'AAPL',
+      netAmountUSD: 200,
+      grossAmountUSD: 240,
+    });
     const { container } = renderTab([dEarly, dLate]);
 
     const sortHeaders = Array.from(container.querySelectorAll('.trade-table thead th.sortable'));
@@ -432,13 +504,17 @@ describe('DividendTab Phase 5 — 8-column responsive layout, sorting & disabled
     fireEvent.click(sortHeaders[1]); // Symbol -> AAPL before NVDA
     expect(sortHeaders[1]).toHaveClass('is-sorted');
     expect(sortHeaders[1]).toHaveAttribute('aria-sort', 'ascending');
-    const symbols = Array.from(container.querySelectorAll('tbody tr.trade-row .symbol-text')).map(el => el.textContent);
+    const symbols = Array.from(container.querySelectorAll('tbody tr.trade-row .symbol-text')).map(
+      (el) => el.textContent,
+    );
     expect(symbols).toEqual(['AAPL', 'NVDA']);
 
     fireEvent.click(sortHeaders[2]); // Net USD ascending -> 50 before 200
     expect(sortHeaders[2]).toHaveClass('is-sorted');
     expect(sortHeaders[2]).toHaveAttribute('aria-sort', 'ascending');
-    const orderedAfterNet = Array.from(container.querySelectorAll('tbody tr.trade-row .symbol-text')).map(el => el.textContent);
+    const orderedAfterNet = Array.from(
+      container.querySelectorAll('tbody tr.trade-row .symbol-text'),
+    ).map((el) => el.textContent);
     expect(orderedAfterNet).toEqual(['NVDA', 'AAPL']);
 
     fireEvent.click(sortHeaders[3]); // Reportable THB
@@ -491,7 +567,9 @@ describe('DividendTab Gross/Net parity, prior-year partial visibility & KPI #4 u
     // Mobile card Reportable row shows Gross ฿4,128.00
     const mobileCard = container.querySelector('.trade-cards .trade-card') as HTMLElement;
     const cardRows = Array.from(mobileCard.querySelectorAll('.trade-card-row'));
-    const reportableCardRow = cardRows.find(r => r.textContent?.includes(i18next.t('dividend:colReportable')));
+    const reportableCardRow = cardRows.find((r) =>
+      r.textContent?.includes(i18next.t('dividend:colReportable')),
+    );
     expect(reportableCardRow?.textContent).toContain('฿4,128.00');
 
     // Expanded desktop history row shows Gross ฿4,128.00
@@ -529,7 +607,9 @@ describe('DividendTab Gross/Net parity, prior-year partial visibility & KPI #4 u
 
     const rows = container.querySelectorAll('.trade-table tbody tr.trade-row');
     expect(rows).toHaveLength(1);
-    expect(within(rows[0] as HTMLElement).getByRole('button', { name: i18next.t('dividend:remitBtn') })).toBeEnabled();
+    expect(
+      within(rows[0] as HTMLElement).getByRole('button', { name: i18next.t('dividend:remitBtn') }),
+    ).toBeEnabled();
 
     // Expanded history tags 2025 remittance with year context badge
     fireEvent.click(rows[0]);
@@ -539,7 +619,7 @@ describe('DividendTab Gross/Net parity, prior-year partial visibility & KPI #4 u
 
   it('counts unremitted dividends rather than remitted-in-year recordCount under KPI #4', async () => {
     const { computeDividendSummary } = await import('../engine/dividendEngine');
-    const unremittedList = [1, 2, 3].map(i =>
+    const unremittedList = [1, 2, 3].map((i) =>
       record({
         id: `d-u${i}`,
         date: '2026-01-10',

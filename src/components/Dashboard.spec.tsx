@@ -11,25 +11,222 @@ import type { TradeTransaction } from '../types/trade';
 // the trade slice builds its initial state (and taxSummaries) on import.
 
 const TRADES: TradeTransaction[] = [
-  { id: 't1', date: '2026-01-15', symbol: 'AAPL', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 180, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0.1 },
-  { id: 't2', date: '2026-03-10', symbol: 'AAPL', type: 'SELL', provider: 'Dime', quantity: 10, priceUSD: 250, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0.02, commissionRebateUSD: 0, vatUSD: 0.1 },
-  { id: 't3', date: '2026-02-01', symbol: 'MSFT', type: 'BUY', provider: 'Liberator', quantity: 5, priceUSD: 400, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0.1 },
-  { id: 't4', date: '2026-04-01', symbol: 'MSFT', type: 'SELL', provider: 'Liberator', quantity: 5, priceUSD: 480, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0.02, commissionRebateUSD: 0, vatUSD: 0.1 },
-    { id: 't5', date: '2026-01-20', symbol: 'NVDA', type: 'BUY', provider: 'Dime', quantity: 10, priceUSD: 200, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0, commissionRebateUSD: 0, vatUSD: 0.1 },
-    // SELL with no remittances — used to prove the edit guard only blocks remitted sells
-    { id: 't6', date: '2026-06-15', symbol: 'NVDA', type: 'SELL', provider: 'Dime', quantity: 3, priceUSD: 300, commissionUSD: 1, exchangeFeeUSD: 0.5, tafFeeUSD: 0.02, commissionRebateUSD: 0, vatUSD: 0.1 },
+  {
+    id: 't1',
+    date: '2026-01-15',
+    symbol: 'AAPL',
+    type: 'BUY',
+    provider: 'Dime',
+    quantity: 10,
+    priceUSD: 180,
+    commissionUSD: 1,
+    exchangeFeeUSD: 0.5,
+    tafFeeUSD: 0,
+    commissionRebateUSD: 0,
+    vatUSD: 0.1,
+  },
+  {
+    id: 't2',
+    date: '2026-03-10',
+    symbol: 'AAPL',
+    type: 'SELL',
+    provider: 'Dime',
+    quantity: 10,
+    priceUSD: 250,
+    commissionUSD: 1,
+    exchangeFeeUSD: 0.5,
+    tafFeeUSD: 0.02,
+    commissionRebateUSD: 0,
+    vatUSD: 0.1,
+  },
+  {
+    id: 't3',
+    date: '2026-02-01',
+    symbol: 'MSFT',
+    type: 'BUY',
+    provider: 'Liberator',
+    quantity: 5,
+    priceUSD: 400,
+    commissionUSD: 1,
+    exchangeFeeUSD: 0.5,
+    tafFeeUSD: 0,
+    commissionRebateUSD: 0,
+    vatUSD: 0.1,
+  },
+  {
+    id: 't4',
+    date: '2026-04-01',
+    symbol: 'MSFT',
+    type: 'SELL',
+    provider: 'Liberator',
+    quantity: 5,
+    priceUSD: 480,
+    commissionUSD: 1,
+    exchangeFeeUSD: 0.5,
+    tafFeeUSD: 0.02,
+    commissionRebateUSD: 0,
+    vatUSD: 0.1,
+  },
+  {
+    id: 't5',
+    date: '2026-01-20',
+    symbol: 'NVDA',
+    type: 'BUY',
+    provider: 'Dime',
+    quantity: 10,
+    priceUSD: 200,
+    commissionUSD: 1,
+    exchangeFeeUSD: 0.5,
+    tafFeeUSD: 0,
+    commissionRebateUSD: 0,
+    vatUSD: 0.1,
+  },
+  // SELL with no remittances — used to prove the edit guard only blocks remitted sells
+  {
+    id: 't6',
+    date: '2026-06-15',
+    symbol: 'NVDA',
+    type: 'SELL',
+    provider: 'Dime',
+    quantity: 3,
+    priceUSD: 300,
+    commissionUSD: 1,
+    exchangeFeeUSD: 0.5,
+    tafFeeUSD: 0.02,
+    commissionRebateUSD: 0,
+    vatUSD: 0.1,
+  },
 ];
 
 const GAINS = [
-  { sellTradeId: 't2', sellDate: '2026-03-10', symbol: 'AAPL', provider: 'Dime', sellQuantity: 10, sellRevenueUSD: 2498.5, buyCostBasisUSD: 1801.5, gainUSD: 697, gainPercent: 0.2789, matchedLots: [], totalRemittedUSD: 1500, remainingProceedsUSD: 998.5, remittances: [{ id: 'r1', sellTradeId: 't2', amountUSD: 1500, remitDate: '2026-05-20', fxRateTHB: 34.5 }], taxableGainTHB: 418.35 },
-  { sellTradeId: 't4', sellDate: '2026-04-01', symbol: 'MSFT', provider: 'Liberator', sellQuantity: 5, sellRevenueUSD: 2398.5, buyCostBasisUSD: 2001.5, gainUSD: 397, gainPercent: 0.1655, matchedLots: [], totalRemittedUSD: 1000, remainingProceedsUSD: 1398.5, remittances: [{ id: 'r2', sellTradeId: 't4', amountUSD: 1000, remitDate: '2025-12-01', fxRateTHB: 34.0 }], taxableGainTHB: 165.5 },
-    { sellTradeId: 't6', sellDate: '2026-06-15', symbol: 'NVDA', provider: 'Dime', sellQuantity: 3, sellRevenueUSD: 898.5, buyCostBasisUSD: 601.5, gainUSD: 297, gainPercent: 0.4938, matchedLots: [], totalRemittedUSD: 0, remainingProceedsUSD: 898.5, remittances: [], taxableGainTHB: 178.2 },
+  {
+    sellTradeId: 't2',
+    sellDate: '2026-03-10',
+    symbol: 'AAPL',
+    provider: 'Dime',
+    sellQuantity: 10,
+    sellRevenueUSD: 2498.5,
+    buyCostBasisUSD: 1801.5,
+    gainUSD: 697,
+    gainPercent: 0.2789,
+    matchedLots: [],
+    totalRemittedUSD: 1500,
+    remainingProceedsUSD: 998.5,
+    remittances: [
+      { id: 'r1', sellTradeId: 't2', amountUSD: 1500, remitDate: '2026-05-20', fxRateTHB: 34.5 },
+    ],
+    taxableGainTHB: 418.35,
+  },
+  {
+    sellTradeId: 't4',
+    sellDate: '2026-04-01',
+    symbol: 'MSFT',
+    provider: 'Liberator',
+    sellQuantity: 5,
+    sellRevenueUSD: 2398.5,
+    buyCostBasisUSD: 2001.5,
+    gainUSD: 397,
+    gainPercent: 0.1655,
+    matchedLots: [],
+    totalRemittedUSD: 1000,
+    remainingProceedsUSD: 1398.5,
+    remittances: [
+      { id: 'r2', sellTradeId: 't4', amountUSD: 1000, remitDate: '2025-12-01', fxRateTHB: 34.0 },
+    ],
+    taxableGainTHB: 165.5,
+  },
+  {
+    sellTradeId: 't6',
+    sellDate: '2026-06-15',
+    symbol: 'NVDA',
+    provider: 'Dime',
+    sellQuantity: 3,
+    sellRevenueUSD: 898.5,
+    buyCostBasisUSD: 601.5,
+    gainUSD: 297,
+    gainPercent: 0.4938,
+    matchedLots: [],
+    totalRemittedUSD: 0,
+    remainingProceedsUSD: 898.5,
+    remittances: [],
+    taxableGainTHB: 178.2,
+  },
 ];
 
 const DIVIDENDS = [
-  { id: 'd1', date: '2026-02-20', symbol: 'AAPL', country: 'US', grossAmountUSD: 120, whtRate: 15, whtAmountUSD: 18, netAmountUSD: 102, dividendFxRate: 34.2, grossAmountTHB: 4104, whtAmountTHB: 615.6, netAmountTHB: 3488.4, totalRemittedUSD: 102, remainingToRemitUSD: 0, remittances: [{ id: 'dr1', dividendId: 'd1', amountUSD: 102, remitDate: '2026-03-15', remitFxRate: 34.4, remitTHB: 3508.8, reportableIncomeTHB: 3508.8, whtCreditTHB: 619.2 }] },
-  { id: 'd2', date: '2026-04-10', symbol: 'MSFT', country: 'US', grossAmountUSD: 80, whtRate: 15, whtAmountUSD: 12, netAmountUSD: 68, dividendFxRate: 34.6, grossAmountTHB: 2768, whtAmountTHB: 415.2, netAmountTHB: 2352.8, totalRemittedUSD: 40, remainingToRemitUSD: 28, remittances: [{ id: 'dr2', dividendId: 'd2', amountUSD: 40, remitDate: '2026-05-02', remitFxRate: 34.5, remitTHB: 1380, reportableIncomeTHB: 1380, whtCreditTHB: 243.5 }] },
-  { id: 'd3', date: '2026-06-01', symbol: 'NVDA', country: 'US', grossAmountUSD: 25, whtRate: 15, whtAmountUSD: 3.75, netAmountUSD: 21.25, dividendFxRate: 34.8, grossAmountTHB: 870, whtAmountTHB: 130.5, netAmountTHB: 739.5, totalRemittedUSD: 0, remainingToRemitUSD: 21.25, remittances: [] },
+  {
+    id: 'd1',
+    date: '2026-02-20',
+    symbol: 'AAPL',
+    country: 'US',
+    grossAmountUSD: 120,
+    whtRate: 15,
+    whtAmountUSD: 18,
+    netAmountUSD: 102,
+    dividendFxRate: 34.2,
+    grossAmountTHB: 4104,
+    whtAmountTHB: 615.6,
+    netAmountTHB: 3488.4,
+    totalRemittedUSD: 102,
+    remainingToRemitUSD: 0,
+    remittances: [
+      {
+        id: 'dr1',
+        dividendId: 'd1',
+        amountUSD: 102,
+        remitDate: '2026-03-15',
+        remitFxRate: 34.4,
+        remitTHB: 3508.8,
+        reportableIncomeTHB: 3508.8,
+        whtCreditTHB: 619.2,
+      },
+    ],
+  },
+  {
+    id: 'd2',
+    date: '2026-04-10',
+    symbol: 'MSFT',
+    country: 'US',
+    grossAmountUSD: 80,
+    whtRate: 15,
+    whtAmountUSD: 12,
+    netAmountUSD: 68,
+    dividendFxRate: 34.6,
+    grossAmountTHB: 2768,
+    whtAmountTHB: 415.2,
+    netAmountTHB: 2352.8,
+    totalRemittedUSD: 40,
+    remainingToRemitUSD: 28,
+    remittances: [
+      {
+        id: 'dr2',
+        dividendId: 'd2',
+        amountUSD: 40,
+        remitDate: '2026-05-02',
+        remitFxRate: 34.5,
+        remitTHB: 1380,
+        reportableIncomeTHB: 1380,
+        whtCreditTHB: 243.5,
+      },
+    ],
+  },
+  {
+    id: 'd3',
+    date: '2026-06-01',
+    symbol: 'NVDA',
+    country: 'US',
+    grossAmountUSD: 25,
+    whtRate: 15,
+    whtAmountUSD: 3.75,
+    netAmountUSD: 21.25,
+    dividendFxRate: 34.8,
+    grossAmountTHB: 870,
+    whtAmountTHB: 130.5,
+    netAmountTHB: 739.5,
+    totalRemittedUSD: 0,
+    remainingToRemitUSD: 21.25,
+    remittances: [],
+  },
 ];
 
 function seedStorage() {
@@ -74,7 +271,9 @@ function precedes(a: Element, b: Element) {
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('th'); });
+  await act(async () => {
+    await i18next.changeLanguage('th');
+  });
   // The active tab is read from the fragment, so each case starts from a clean URL.
   window.history.replaceState(null, '', window.location.pathname);
 });
@@ -119,7 +318,9 @@ describe('tab-scoped capital-gain summary', () => {
     const { container } = await renderDashboard();
     expect(container.querySelector('.trades-tab')).not.toBeNull();
     expect(container.querySelector('.provider-breakdown')).toBeNull();
-    expect(container.querySelectorAll('.trades-tab .kpi-grid:not(.kpi-provider-row) .kpi-card')).toHaveLength(4);
+    expect(
+      container.querySelectorAll('.trades-tab .kpi-grid:not(.kpi-provider-row) .kpi-card'),
+    ).toHaveLength(4);
   });
 
   it('shows no capital-gain card or provider row on the Dividend tab while keeping global year control', async () => {
@@ -144,7 +345,7 @@ describe('tab-scoped capital-gain summary', () => {
 // ─── Requirement: Editing cannot break lot matching for later trades ───────
 
 function editButtonsByRow(container: HTMLElement) {
-  return Array.from(container.querySelectorAll('tbody tr')).map(row => ({
+  return Array.from(container.querySelectorAll('tbody tr')).map((row) => ({
     row,
     button: row.querySelector('.btn-edit') as HTMLButtonElement,
   }));
@@ -193,14 +394,16 @@ describe('edit-mode type safety guards', () => {
     const quantity = container.querySelector('#trade-quantity') as HTMLInputElement;
     expect(quantity).not.toBeNull();
     fireEvent.change(quantity, { target: { value: '1' } });
-    fireEvent.click(container.querySelector('form.trade-form button[type="submit"]') as HTMLButtonElement);
+    fireEvent.click(
+      container.querySelector('form.trade-form button[type="submit"]') as HTMLButtonElement,
+    );
 
     await waitFor(() => {
       expect(container.querySelector('.validation-error')).not.toBeNull();
     });
-        expect(container.querySelector('.validation-error')!.textContent).toBe(
-          i18next.t('trade:fifoLotsConflict'),
-        );
+    expect(container.querySelector('.validation-error')!.textContent).toBe(
+      i18next.t('trade:fifoLotsConflict'),
+    );
     expect(container.querySelector('form.trade-form')).not.toBeNull();
   });
 });
@@ -225,7 +428,9 @@ describe('global header tax-year control', () => {
     expect(container.querySelector('#remit-year-select')).toBeNull();
     expect(container.querySelector('.year-filter')).toBeNull();
 
-    await act(async () => { await i18next.changeLanguage('en'); });
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
     expect(within(container).getByLabelText(/Tax Year/)).toHaveAttribute('id', 'global-tax-year');
   });
 
@@ -239,7 +444,7 @@ describe('global header tax-year control', () => {
 
     const yearSelect = container.querySelector('#global-tax-year') as HTMLSelectElement;
     expect(yearSelect).not.toBeNull();
-    const yearOptions = Array.from(yearSelect.options).map(o => Number(o.value));
+    const yearOptions = Array.from(yearSelect.options).map((o) => Number(o.value));
     expect(yearOptions).toContain(2025);
     expect(yearOptions).toContain(2026);
 
@@ -261,7 +466,9 @@ describe('global header tax-year control', () => {
     fireEvent.change(yearSelect, { target: { value: '2026' } });
     expect(container.querySelectorAll('.remit-log-table tbody tr')).toHaveLength(1);
     expect(container.querySelector('.remit-log-table tbody')?.textContent).toContain('2026-05-20');
-    expect(container.querySelector('.remit-log-table tbody')?.textContent).not.toContain('2025-12-01');
+    expect(container.querySelector('.remit-log-table tbody')?.textContent).not.toContain(
+      '2025-12-01',
+    );
 
     clickTab(container, 1);
     expect(container.textContent).toContain('AAPL');
@@ -273,23 +480,25 @@ describe('global header tax-year control', () => {
 // t2 (998.38 outstanding), t4 (1398.38) and t6 (898.38) — $3,295.14 in total.
 
 function kpiValue(container: HTMLElement, titleKey: string): string {
-  const title = i18next.t(titleKey);
-  const card = Array.from(container.querySelectorAll('.kpi-card'))
-    .find(c => c.querySelector('.kpi-title')?.textContent?.includes(title));
+  const title = i18next.t(titleKey as never) as string;
+  const card = Array.from(container.querySelectorAll('.kpi-card')).find((c) =>
+    c.querySelector('.kpi-title')?.textContent?.includes(title),
+  );
   expect(card).toBeDefined();
   return card!.querySelector('.kpi-value')!.textContent!;
 }
 
 function outstandingRow(container: HTMLElement, symbol: string): HTMLElement {
-  const row = Array.from(container.querySelectorAll('.outstanding-row'))
-    .find(r => r.textContent?.includes(symbol));
+  const row = Array.from(container.querySelectorAll('.outstanding-row')).find((r) =>
+    r.textContent?.includes(symbol),
+  );
   expect(row).toBeDefined();
   return row as HTMLElement;
 }
 
 function outstandingSymbols(container: HTMLElement): string[] {
   return Array.from(container.querySelectorAll('.outstanding-row')).map(
-    r => r.querySelector('.outstanding-identity strong')!.textContent!,
+    (r) => r.querySelector('.outstanding-identity strong')!.textContent!,
   );
 }
 
@@ -381,7 +590,7 @@ describe('outstanding proceeds list', () => {
     const { container } = await renderDashboard();
 
     fireEvent.click(outstandingRow(container, 'NVDA').querySelectorAll('button')[1]);
-    fireEvent.click(container.querySelector('.trade-form-modal .btn-secondary') as HTMLButtonElement);
+    fireEvent.click(container.querySelector('.dialog-surface .btn-secondary') as HTMLButtonElement);
 
     await waitFor(() => {
       expect(container.querySelector('#mark-reinvested-amount')).toBeNull();
@@ -391,147 +600,152 @@ describe('outstanding proceeds list', () => {
   });
 });
 
-    // ─── Requirement: A refused reinvested record is reported to the user ──────
+// ─── Requirement: A refused reinvested record is reported to the user ──────
 
-    describe('refused reinvested record is reported inline', () => {
-      // The store module is a singleton, so a refusal raised by one test outlives it.
-      beforeEach(async () => {
-        const { store } = await import('../store');
-        const { setReinvestedAmount, clearLedgerError } = await import('../store/tradeSlice');
-        await act(async () => {
-          store.dispatch(setReinvestedAmount({ sellTradeId: 't6', amountUSD: 0 }));
-          store.dispatch(clearLedgerError());
-        });
-      });
+describe('refused reinvested record is reported inline', () => {
+  // The store module is a singleton, so a refusal raised by one test outlives it.
+  beforeEach(async () => {
+    const { store } = await import('../store');
+    const { setReinvestedAmount, clearLedgerError } = await import('../store/tradeSlice');
+    await act(async () => {
+      store.dispatch(setReinvestedAmount({ sellTradeId: 't6', amountUSD: 0 }));
+      store.dispatch(clearLedgerError());
+    });
+  });
 
-      async function refuseRecording() {
-        const { store } = await import('../store');
-        const { setReinvestedAmount } = await import('../store/tradeSlice');
-        await act(async () => {
-          // NVDA t6 has 898.38 left, so this is refused
-          store.dispatch(setReinvestedAmount({ sellTradeId: 't6', amountUSD: 5000 }));
-        });
-      }
+  async function refuseRecording() {
+    const { store } = await import('../store');
+    const { setReinvestedAmount } = await import('../store/tradeSlice');
+    await act(async () => {
+      // NVDA t6 has 898.38 left, so this is refused
+      store.dispatch(setReinvestedAmount({ sellTradeId: 't6', amountUSD: 5000 }));
+    });
+  }
 
-      it('shows the refusal message on the Trades tab only', async () => {
-        const { container } = await renderDashboard();
-        await refuseRecording();
+  it('shows the refusal message on the Trades tab only', async () => {
+    const { container } = await renderDashboard();
+    await refuseRecording();
 
-        expect(container.querySelector('.ledger-error')!.textContent).toContain(
-          i18next.t('common:ledgerErrorReinvestedExceedsBalance'),
-        );
+    expect(container.querySelector('.ledger-error')!.textContent).toContain(
+      i18next.t('common:ledgerErrorReinvestedExceedsBalance'),
+    );
 
-        clickTab(container, 1);
-        expect(container.querySelector('.ledger-error')).toBeNull();
-        clickTab(container, 2);
-        expect(container.querySelector('.ledger-error')).toBeNull();
-      });
+    clickTab(container, 1);
+    expect(container.querySelector('.ledger-error')).toBeNull();
+    clickTab(container, 2);
+    expect(container.querySelector('.ledger-error')).toBeNull();
+  });
 
-      it('reports the refusal in English as well', async () => {
-        const { container } = await renderDashboard();
-        await refuseRecording();
-        await act(async () => { await i18next.changeLanguage('en'); });
-
-        expect(container.querySelector('.ledger-error')!.textContent).toContain(
-          i18next.t('common:ledgerErrorReinvestedExceedsBalance'),
-        );
-      });
-
-      it('clears the message on dismissal without changing any figure', async () => {
-        const { container } = await renderDashboard();
-        await refuseRecording();
-        const before = kpiValue(container, 'common:kpiNotRemitted');
-
-        fireEvent.click(container.querySelector('.ledger-error button')!);
-
-        expect(container.querySelector('.ledger-error')).toBeNull();
-        expect(kpiValue(container, 'common:kpiNotRemitted')).toBe(before);
-        expect(outstandingSymbols(container)).toHaveLength(3);
-      });
-
-      it('leaves no message once a record is accepted', async () => {
-        const { container } = await renderDashboard();
-        await refuseRecording();
-        expect(container.querySelector('.ledger-error')).not.toBeNull();
-
-        fireEvent.click(outstandingRow(container, 'NVDA').querySelectorAll('button')[1]);
-        await submitAmount(container, 400);
-
-        expect(container.querySelector('.ledger-error')).toBeNull();
-        expect(outstandingRow(container, 'NVDA').textContent).toContain('498.38');
-      });
+  it('reports the refusal in English as well', async () => {
+    const { container } = await renderDashboard();
+    await refuseRecording();
+    await act(async () => {
+      await i18next.changeLanguage('en');
     });
 
-            // ─── Requirement: A remittance is validated before it is recorded ──────────
+    expect(container.querySelector('.ledger-error')!.textContent).toContain(
+      i18next.t('common:ledgerErrorReinvestedExceedsBalance'),
+    );
+  });
 
-            describe('remit form submission outcome', () => {
-              // The store module is a singleton, so drop anything an earlier test added.
-              beforeEach(async () => {
-                const { store } = await import('../store');
-                const { deleteRemittance, clearLedgerError, setReinvestedAmount } = await import('../store/tradeSlice');
-                await act(async () => {
-                  store.dispatch(clearLedgerError());
-                  // An earlier test left a reinvested amount recorded for NVDA t6.
-                  store.dispatch(setReinvestedAmount({ sellTradeId: 't6', amountUSD: 0 }));
-                  const gain = store.getState().trade.gains.find(g => g.sellTradeId === 't6')!;
-                  for (const r of gain.remittances) {
-                    store.dispatch(deleteRemittance({ id: r.id, sellTradeId: 't6' }));
-                  }
-                });
-              });
+  it('clears the message on dismissal without changing any figure', async () => {
+    const { container } = await renderDashboard();
+    await refuseRecording();
+    const before = kpiValue(container, 'common:kpiNotRemitted');
 
-              async function openRemitFor(container: HTMLElement, symbol: string) {
-                fireEvent.click(outstandingRow(container, symbol).querySelectorAll('button')[0]);
-                await waitFor(() => {
-                  expect(container.querySelector('#remit-trade')).not.toBeNull();
-                });
-              }
+    fireEvent.click(container.querySelector('.ledger-error button')!);
 
-              function fillRemittance(container: HTMLElement, amount: number) {
-                fireEvent.change(container.querySelector('#remit-amount')!, { target: { value: String(amount) } });
-                fireEvent.change(container.querySelector('#remit-fx')!, { target: { value: '34.5' } });
-              }
+    expect(container.querySelector('.ledger-error')).toBeNull();
+    expect(kpiValue(container, 'common:kpiNotRemitted')).toBe(before);
+    expect(outstandingSymbols(container)).toHaveLength(3);
+  });
 
-              function submitRemittance(container: HTMLElement) {
-                fireEvent.click(container.querySelector('.form-actions .btn-primary') as HTMLButtonElement);
-              }
+  it('leaves no message once a record is accepted', async () => {
+    const { container } = await renderDashboard();
+    await refuseRecording();
+    expect(container.querySelector('.ledger-error')).not.toBeNull();
 
-              it('keeps the form open and records nothing when the amount exceeds the balance', async () => {
-                const { container } = await renderDashboard();
-                await openRemitFor(container, 'NVDA');
+    fireEvent.click(outstandingRow(container, 'NVDA').querySelectorAll('button')[1]);
+    await submitAmount(container, 400);
 
-                fillRemittance(container, 5000);
-                submitRemittance(container);
+    expect(container.querySelector('.ledger-error')).toBeNull();
+    expect(outstandingRow(container, 'NVDA').textContent).toContain('498.38');
+  });
+});
 
-                await waitFor(() => {
-                  expect(container.querySelector('.error-msg')).not.toBeNull();
-                });
-                expect(container.querySelector('.error-msg')!.textContent).toContain('898.38');
-                expect(container.querySelector('#remit-amount')).not.toBeNull();
+// ─── Requirement: A remittance is validated before it is recorded ──────────
 
-                const { store } = await import('../store');
-                expect(
-                  store.getState().trade.gains.find(g => g.sellTradeId === 't6')!.remittances,
-                ).toHaveLength(0);
-              });
+describe('remit form submission outcome', () => {
+  // The store module is a singleton, so drop anything an earlier test added.
+  beforeEach(async () => {
+    const { store } = await import('../store');
+    const { deleteRemittance, clearLedgerError, setReinvestedAmount } =
+      await import('../store/tradeSlice');
+    await act(async () => {
+      store.dispatch(clearLedgerError());
+      // An earlier test left a reinvested amount recorded for NVDA t6.
+      store.dispatch(setReinvestedAmount({ sellTradeId: 't6', amountUSD: 0 }));
+      const gain = store.getState().trade.gains.find((g) => g.sellTradeId === 't6')!;
+      for (const r of gain.remittances) {
+        store.dispatch(deleteRemittance({ id: r.id, sellTradeId: 't6' }));
+      }
+    });
+  });
 
-              it('closes the form and records the remittance when the amount fits', async () => {
-                const { container } = await renderDashboard();
-                await openRemitFor(container, 'NVDA');
+  async function openRemitFor(container: HTMLElement, symbol: string) {
+    fireEvent.click(outstandingRow(container, symbol).querySelectorAll('button')[0]);
+    await waitFor(() => {
+      expect(container.querySelector('#remit-trade')).not.toBeNull();
+    });
+  }
 
-                fillRemittance(container, 100);
-                submitRemittance(container);
+  function fillRemittance(container: HTMLElement, amount: number) {
+    fireEvent.change(container.querySelector('#remit-amount')!, {
+      target: { value: String(amount) },
+    });
+    fireEvent.change(container.querySelector('#remit-fx')!, { target: { value: '34.5' } });
+  }
 
-                await waitFor(() => {
-                  expect(container.querySelector('#remit-amount')).toBeNull();
-                });
+  function submitRemittance(container: HTMLElement) {
+    fireEvent.click(container.querySelector('.form-actions .btn-primary') as HTMLButtonElement);
+  }
 
-                const { store } = await import('../store');
-                const gain = store.getState().trade.gains.find(g => g.sellTradeId === 't6')!;
-                expect(gain.remittances).toHaveLength(1);
-                expect(gain.remittances[0].amountUSD).toBe(100);
-              });
-            });
+  it('keeps the form open and records nothing when the amount exceeds the balance', async () => {
+    const { container } = await renderDashboard();
+    await openRemitFor(container, 'NVDA');
+
+    fillRemittance(container, 5000);
+    submitRemittance(container);
+
+    await waitFor(() => {
+      expect(container.querySelector('.error-msg')).not.toBeNull();
+    });
+    expect(container.querySelector('.error-msg')!.textContent).toContain('898.38');
+    expect(container.querySelector('#remit-amount')).not.toBeNull();
+
+    const { store } = await import('../store');
+    expect(
+      store.getState().trade.gains.find((g) => g.sellTradeId === 't6')!.remittances,
+    ).toHaveLength(0);
+  });
+
+  it('closes the form and records the remittance when the amount fits', async () => {
+    const { container } = await renderDashboard();
+    await openRemitFor(container, 'NVDA');
+
+    fillRemittance(container, 100);
+    submitRemittance(container);
+
+    await waitFor(() => {
+      expect(container.querySelector('#remit-amount')).toBeNull();
+    });
+
+    const { store } = await import('../store');
+    const gain = store.getState().trade.gains.find((g) => g.sellTradeId === 't6')!;
+    expect(gain.remittances).toHaveLength(1);
+    expect(gain.remittances[0].amountUSD).toBe(100);
+  });
+});
 
 // ─── Requirement: the active tab is addressable in the URL ──────────────────
 
@@ -542,7 +756,9 @@ describe('active tab is addressable', () => {
 
     const tabs = container.querySelectorAll('.tab-btn');
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
-    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(i18next.t('dividend:tabDividends'));
+    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(
+      i18next.t('dividend:tabDividends'),
+    );
   });
 
   it('falls back to the trades tab for an unknown fragment', async () => {
@@ -551,7 +767,9 @@ describe('active tab is addressable', () => {
 
     const tabs = container.querySelectorAll('.tab-btn');
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
-    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(i18next.t('trade:tradeHistory'));
+    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(
+      i18next.t('trade:tradeHistory'),
+    );
   });
 
   it('writes the fragment when a tab is clicked', async () => {
@@ -570,7 +788,9 @@ describe('active tab is addressable', () => {
     });
 
     expect(container.querySelectorAll('.tab-btn')[1]).toHaveAttribute('aria-selected', 'true');
-    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(i18next.t('dividend:tabDividends'));
+    expect(container.querySelector('.trade-table-title h2')?.textContent).toContain(
+      i18next.t('dividend:tabDividends'),
+    );
   });
 });
 
@@ -579,8 +799,9 @@ describe('active tab is addressable', () => {
 describe('filing summary', () => {
   it('opens from the header, shows a readiness dot, and reports the year', async () => {
     const { container } = await renderDashboard();
-    const button = [...container.querySelectorAll('header button')]
-      .find(b => /สรุปเพื่อยื่น/.test(b.textContent ?? '')) as HTMLElement;
+    const button = [...container.querySelectorAll('header button')].find((b) =>
+      /สรุปเพื่อยื่น/.test(b.textContent ?? ''),
+    ) as HTMLElement;
 
     expect(button).toBeTruthy();
     expect(button.querySelector('.filing-status-dot')).not.toBeNull();
@@ -605,7 +826,7 @@ describe('display density toggle & semantic landmark', () => {
     expect(panel).not.toBeNull();
 
     const compactBtn = Array.from(panel.querySelectorAll('.mobile-sheet-seg-btn')).find(
-      b => b.textContent?.trim() === i18next.t('common:densityCompact'),
+      (b) => b.textContent?.trim() === i18next.t('common:densityCompact'),
     ) as HTMLButtonElement;
     expect(compactBtn).toBeDefined();
     expect(compactBtn).toHaveAttribute('aria-pressed', 'false');
@@ -645,7 +866,12 @@ describe('authenticated account controls and wait-for-server feedback', () => {
         data: {
           token: 'tok-123',
           expiresAt: '2099-01-01T00:00:00Z',
-          user: { userId: 'u1', email: 'alice@example.com', displayName: 'Alice Tax', role: 'USER' },
+          user: {
+            userId: 'u1',
+            email: 'alice@example.com',
+            displayName: 'Alice Tax',
+            role: 'USER',
+          },
         },
       }),
       authMe: jest.fn().mockResolvedValue({ ok: true, data: {} }),
@@ -738,12 +964,16 @@ describe('authenticated account controls and wait-for-server feedback', () => {
     const { store } = await import('../store');
     const { hydrateTrades } = await import('../store/tradeSlice');
 
-    let resolveDelete!: (value: { ok: false; error: { code: 'INTERNAL_ERROR'; message: string } }) => void;
-    const deletePromise = new Promise<{ ok: false; error: { code: 'INTERNAL_ERROR'; message: string } }>(
-      resolve => {
-        resolveDelete = resolve;
-      },
-    );
+    let resolveDelete!: (value: {
+      ok: false;
+      error: { code: 'INTERNAL_ERROR'; message: string };
+    }) => void;
+    const deletePromise = new Promise<{
+      ok: false;
+      error: { code: 'INTERNAL_ERROR'; message: string };
+    }>((resolve) => {
+      resolveDelete = resolve;
+    });
 
     setApiClient({
       call: jest.fn().mockResolvedValue({ ok: true, data: {} }),
@@ -806,17 +1036,20 @@ describe('authenticated account controls and wait-for-server feedback', () => {
     const deleteBtn = deleteBtns[deleteBtns.length - 1] as HTMLButtonElement;
     expect(deleteBtn).not.toBeNull();
     fireEvent.click(deleteBtn);
-    fireEvent.click(container.querySelector('.trade-form-modal .btn-danger') as HTMLButtonElement);
+    fireEvent.click(container.querySelector('.dialog-surface .btn-danger') as HTMLButtonElement);
 
     // Modal closes immediately (0ms), row is optimistically removed, and SyncStatusBadge shows syncing
-    expect(container.querySelector('.trade-form-modal')).toBeNull();
+    expect(container.querySelector('.dialog-surface')).toBeNull();
     expect(store.getState().trade.trades).toHaveLength(initialCount - 1);
     await waitFor(() => {
       expect(container.querySelector('.sync-status-badge.sync-status-syncing')).not.toBeNull();
     });
 
     await act(async () => {
-      resolveDelete({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'Sheet write failed' } });
+      resolveDelete({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Sheet write failed' },
+      });
     });
 
     await waitFor(() => {
@@ -862,7 +1095,9 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     });
   });
 
-  async function loginAsAlice(authLogout = jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } })) {
+  async function loginAsAlice(
+    authLogout = jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } }),
+  ) {
     const { setApiClient } = await import('../services/apiClient');
     const { store } = await import('../store');
     const { loginUser } = await import('../store/authSlice');
@@ -875,7 +1110,12 @@ describe('mobile compact header and MobileHeaderSheet', () => {
         data: {
           token: 'tok-mobile',
           expiresAt: '2099-01-01T00:00:00Z',
-          user: { userId: 'u1', email: 'alice@example.com', displayName: 'Alice Tax', role: 'USER' },
+          user: {
+            userId: 'u1',
+            email: 'alice@example.com',
+            displayName: 'Alice Tax',
+            role: 'USER',
+          },
         },
       }),
       authMe: jest.fn().mockResolvedValue({ ok: true, data: {} }),
@@ -975,8 +1215,8 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     const initialTheme = document.documentElement.getAttribute('data-theme');
     const targetThemeLabel =
       initialTheme === 'dark' ? i18next.t('common:themeLight') : i18next.t('common:themeDark');
-    const themeBtn = Array.from(sheet.querySelectorAll('.mobile-sheet-seg-btn')).find(
-      b => b.textContent?.includes(targetThemeLabel),
+    const themeBtn = Array.from(sheet.querySelectorAll('.mobile-sheet-seg-btn')).find((b) =>
+      b.textContent?.includes(targetThemeLabel),
     ) as HTMLButtonElement;
     expect(themeBtn).toBeDefined();
     fireEvent.click(themeBtn);
@@ -986,7 +1226,7 @@ describe('mobile compact header and MobileHeaderSheet', () => {
 
     // Language toggle (TH -> EN)
     const enBtn = Array.from(sheet.querySelectorAll('.mobile-sheet-seg-btn')).find(
-      b => b.textContent?.trim() === 'EN',
+      (b) => b.textContent?.trim() === 'EN',
     ) as HTMLButtonElement;
     expect(enBtn).toBeDefined();
     await act(async () => {
@@ -997,7 +1237,7 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     // Density toggle (comfortable -> compact)
     expect(document.documentElement.getAttribute('data-density')).toBe('comfortable');
     const compactBtn = Array.from(sheet.querySelectorAll('.mobile-sheet-seg-btn')).find(
-      b => b.textContent?.trim() === i18next.t('common:densityCompact'),
+      (b) => b.textContent?.trim() === i18next.t('common:densityCompact'),
     ) as HTMLButtonElement;
     expect(compactBtn).toBeDefined();
     fireEvent.click(compactBtn);
@@ -1047,7 +1287,9 @@ describe('mobile compact header and MobileHeaderSheet', () => {
     fireEvent.click(container.querySelector('.mobile-header-sheet')!);
     expect(container.querySelector('.mobile-header-sheet')).not.toBeNull();
 
-    fireEvent.click(container.querySelector('.mobile-sheet-header .btn-close') as HTMLButtonElement);
+    fireEvent.click(
+      container.querySelector('.mobile-sheet-header .btn-close') as HTMLButtonElement,
+    );
     expect(container.querySelector('.mobile-header-sheet')).toBeNull();
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
 
@@ -1067,11 +1309,12 @@ describe('mobile compact header and MobileHeaderSheet', () => {
   });
 
   it('enforces non-sticky header, unified .header-menu-btn across viewports, and mobile single-row layout under @media (max-width: 639px)', () => {
-    const indexCss = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
-    const appCss = fs.readFileSync(path.resolve(__dirname, '../App.css'), 'utf8');
+    const indexCss = fs.readFileSync(
+      path.resolve(__dirname, '../../apps/web/src/shared/styles/components.css'),
+      'utf8',
+    );
 
-    // Neither stylesheet makes .dashboard-header sticky or fixed
-    expect(appCss).not.toMatch(/position\s*:\s*(sticky|fixed)/i);
+    // Stylesheet does not make .dashboard-header sticky or fixed
     expect(indexCss).not.toMatch(/\.dashboard-header\s*\{[^}]*position\s*:\s*(sticky|fixed)/i);
 
     // Unified header menu button is visible across desktop, tablet, and mobile
@@ -1109,20 +1352,22 @@ describe('Dashboard dividend deletion confirmation', () => {
 
     // NVDA (d3) is the unremitted dividend seeded in DIVIDENDS
     const nvdaRow = Array.from(container.querySelectorAll('.trade-table tbody tr.trade-row')).find(
-      row => row.textContent?.includes('NVDA'),
+      (row) => row.textContent?.includes('NVDA'),
     ) as HTMLElement;
     expect(nvdaRow).toBeTruthy();
 
     fireEvent.click(within(nvdaRow).getByRole('button', { name: i18next.t('common:delete') }));
-    const overlays = container.querySelectorAll('.trade-form-overlay');
+    const overlays = container.querySelectorAll('.dialog-overlay');
     expect(overlays).toHaveLength(1);
 
-    fireEvent.click(within(overlays[0] as HTMLElement).getByRole('button', { name: i18next.t('common:delete') }));
+    fireEvent.click(
+      within(overlays[0] as HTMLElement).getByRole('button', { name: i18next.t('common:delete') }),
+    );
 
     // Confirming once must remove the dividend and NOT open a second ConfirmDialog
-    expect(container.querySelectorAll('.trade-form-overlay')).toHaveLength(0);
+    expect(container.querySelectorAll('.dialog-overlay')).toHaveLength(0);
     const remainingRows = Array.from(container.querySelectorAll('.trade-table tbody tr.trade-row'));
-    expect(remainingRows.some(row => row.textContent?.includes('NVDA'))).toBe(false);
+    expect(remainingRows.some((row) => row.textContent?.includes('NVDA'))).toBe(false);
   });
 });
 
@@ -1134,14 +1379,16 @@ describe('Dashboard — ProceedsJourneyCard tab scoping & global tax-year sync',
       store.dispatch(
         hydrateTrades({
           trades: TRADES,
-          remittances: GAINS.flatMap(g => g.remittances),
+          remittances: GAINS.flatMap((g) => g.remittances),
           saleMetadata: [],
         }),
       );
     });
     const { container } = await renderDashboard();
 
-    const journeyOnTrades = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
+    const journeyOnTrades = container.querySelector(
+      'details.proceeds-journey',
+    ) as HTMLDetailsElement;
     expect(journeyOnTrades).not.toBeNull();
     expect(journeyOnTrades.hasAttribute('open')).toBe(false);
     expect(journeyOnTrades.textContent).toContain('2026');
@@ -1155,7 +1402,9 @@ describe('Dashboard — ProceedsJourneyCard tab scoping & global tax-year sync',
     clickTab(container, 0);
     const yearSelect = container.querySelector('#global-tax-year') as HTMLSelectElement;
     fireEvent.change(yearSelect, { target: { value: '2025' } });
-    const updatedJourney = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
+    const updatedJourney = container.querySelector(
+      'details.proceeds-journey',
+    ) as HTMLDetailsElement;
     expect(updatedJourney).not.toBeNull();
     expect(updatedJourney.textContent).toContain('2025');
   });
@@ -1169,7 +1418,7 @@ describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5
       store.dispatch(
         hydrateTrades({
           trades: TRADES,
-          remittances: GAINS.flatMap(g => g.remittances),
+          remittances: GAINS.flatMap((g) => g.remittances),
           saleMetadata: [],
         }),
       );
@@ -1178,8 +1427,12 @@ describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5
     const initialCount = store.getState().trade.trades.length;
 
     // t1 is AAPL BUY consumed by t2 AAPL SELL (first row in TradeTable)
-    const rows = Array.from(container.querySelectorAll('.trade-table tbody tr:not(.trade-detail-row)'));
-    const aaplBuyRow = rows.find(r => r.textContent?.includes('AAPL') && r.classList.contains('row-buy')) as HTMLElement;
+    const rows = Array.from(
+      container.querySelectorAll('.trade-table tbody tr:not(.trade-detail-row)'),
+    );
+    const aaplBuyRow = rows.find(
+      (r) => r.textContent?.includes('AAPL') && r.classList.contains('row-buy'),
+    ) as HTMLElement;
     expect(aaplBuyRow).toBeTruthy();
 
     fireEvent.click(aaplBuyRow.querySelector('.btn-delete') as HTMLButtonElement);
@@ -1198,7 +1451,7 @@ describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5
       store.dispatch(
         hydrateTrades({
           trades: TRADES,
-          remittances: GAINS.flatMap(g => g.remittances),
+          remittances: GAINS.flatMap((g) => g.remittances),
           saleMetadata: [],
         }),
       );
@@ -1207,8 +1460,12 @@ describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5
     const initialCount = store.getState().trade.trades.length;
 
     // t2 is AAPL SELL with remittance r1
-    const rows = Array.from(container.querySelectorAll('.trade-table tbody tr:not(.trade-detail-row)'));
-    const aaplSellRow = rows.find(r => r.textContent?.includes('AAPL') && r.classList.contains('row-sell')) as HTMLElement;
+    const rows = Array.from(
+      container.querySelectorAll('.trade-table tbody tr:not(.trade-detail-row)'),
+    );
+    const aaplSellRow = rows.find(
+      (r) => r.textContent?.includes('AAPL') && r.classList.contains('row-sell'),
+    ) as HTMLElement;
     expect(aaplSellRow).toBeTruthy();
 
     fireEvent.click(aaplSellRow.querySelector('.btn-delete') as HTMLButtonElement);
@@ -1230,17 +1487,30 @@ describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5
     const buy = TRADES[0];
     const sell = TRADES[1];
     let resolveRemit!: (v: unknown) => void;
-    const remitDeferred = new Promise(res => { resolveRemit = res; });
+    const remitDeferred = new Promise((res) => {
+      resolveRemit = res;
+    });
     const authLogout = jest.fn().mockResolvedValue({ ok: true, data: { loggedOut: true } });
 
     setApiClient({
       authLogin: jest.fn().mockResolvedValue({
         ok: true,
-        data: { token: 'tok', expiresAt: '2099-01-01T00:00:00Z', user: { userId: 'u1', email: 'a@b.com', displayName: 'Alice', role: 'USER' } },
+        data: {
+          token: 'tok',
+          expiresAt: '2099-01-01T00:00:00Z',
+          user: { userId: 'u1', email: 'a@b.com', displayName: 'Alice', role: 'USER' },
+        },
       }),
       bootstrapLoadAll: jest.fn().mockResolvedValue({
         ok: true,
-        data: { trades: [buy, sell], remittances: [], saleMetadata: [], dividends: [], dividendRemits: [], yearLocks: {} },
+        data: {
+          trades: [buy, sell],
+          remittances: [],
+          saleMetadata: [],
+          dividends: [],
+          dividendRemits: [],
+          yearLocks: {},
+        },
       }),
       remittancesCreate: jest.fn().mockReturnValue(remitDeferred),
       authLogout,
@@ -1248,14 +1518,16 @@ describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5
 
     await act(async () => {
       await store.dispatch(loginUser({ email: 'a@b.com', password: 'password123' }));
-      store.dispatch(seedConfirmedSnapshot({
-        trades: [buy, sell],
-        remittances: [],
-        saleMetadata: [],
-        dividends: [],
-        dividendRemits: [],
-        yearLocks: {},
-      }));
+      store.dispatch(
+        seedConfirmedSnapshot({
+          trades: [buy, sell],
+          remittances: [],
+          saleMetadata: [],
+          dividends: [],
+          dividendRemits: [],
+          yearLocks: {},
+        }),
+      );
       store.dispatch(hydrateTrades({ trades: [buy, sell], remittances: [], saleMetadata: [] }));
     });
 
@@ -1269,7 +1541,9 @@ describe('Dashboard — pre-delete BUY FIFO & remitted-SELL toast guards (Task 5
 
     // Parent sell trade must be locked in pendingEntityKeys while remit.create is in-flight
     await waitFor(() => {
-      const keys = store.getState().sync.queue.flatMap(o => [o.entityKey, ...(o.relatedKeys ?? [])]);
+      const keys = store
+        .getState()
+        .sync.queue.flatMap((o) => [o.entityKey, ...(o.relatedKeys ?? [])]);
       expect(keys).toContain(`trade:${sell.id}`);
     });
 

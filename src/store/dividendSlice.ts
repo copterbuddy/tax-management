@@ -1,9 +1,9 @@
 // ─── Dividend Slice ──────────────────────────────────────────────────────────
 // Redux Toolkit slice for dividend CRUD + remittance + persistence adapter.
 // Separate from trade/gains — stored under its own localStorage key outside GAS,
-// and persisted to GAS Sheets via wait-for-server async thunks in GAS runtime.
+// and synced to GAS Sheets via optimistic CRUD + syncQueue in GAS runtime.
 
-import { createAction, createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { createSlice } from '@reduxjs/toolkit';
 import type { PayloadAction } from '@reduxjs/toolkit';
 import type { DividendRecord, DividendRemittance } from '../types/trade';
 import {
@@ -15,20 +15,9 @@ import {
 } from '../engine/dividendEngine';
 import { STORAGE_KEYS_DIVIDEND, MONEY_TOLERANCE_USD } from '../constants';
 import { dividendRecordSchema, safeParseArray } from '../validation/schemas';
-import { getApiClient, hasCustomApiClient, isGasRuntime } from '../services/apiClient';
-import {
-  isApiError,
-  type ApiError,
-  type RawDividendRecord,
-  type RawDividendRemittance,
-} from '../services/apiTypes';
-import { clearStoredToken } from '../services/tokenStorage';
-
-const unauthorizedAction = createAction<ApiError | undefined>('auth/unauthorized');
-
-function shouldUseRemoteApi(): boolean {
-  return isGasRuntime() || hasCustomApiClient();
-}
+import { isGasRuntime } from '../services/apiClient';
+import type { RawDividendRecord, RawDividendRemittance } from '../services/apiTypes';
+import { authUnauthorized } from '../../apps/web/src/shared/store/events';
 
 function repairDividendRecords(records: DividendRecord[]): {
   records: DividendRecord[];
@@ -73,8 +62,7 @@ function loadDividends(): DividendRecord[] {
     if (data) {
       const parsed: unknown = JSON.parse(data);
       const valid = safeParseArray(dividendRecordSchema, parsed) as DividendRecord[];
-      const { records, repaired } = repairDividendRecords(valid);
-      if (repaired) saveDividends(records);
+      const { records } = repairDividendRecords(valid);
       return records;
     }
   } catch (e) {
@@ -83,23 +71,12 @@ function loadDividends(): DividendRecord[] {
   return [];
 }
 
-function saveDividends(dividends: DividendRecord[]): void {
-  if (isGasRuntime()) return;
-  try {
-    localStorage.setItem(STORAGE_KEYS_DIVIDEND.DIVIDENDS, JSON.stringify(dividends));
-  } catch (e) {
-    console.error('Failed to save dividends:', e);
-  }
-}
-
 // ─── State ──────────────────────────────────────────────────────────────────
 
 export interface DividendState {
   records: DividendRecord[];
   displayYear: number;
   availableYears: number[];
-  saving: boolean;
-  apiError: ApiError | null;
 }
 
 export interface HydrateDividendsPayload {
@@ -120,8 +97,6 @@ function buildInitialState(): DividendState {
     records,
     displayYear,
     availableYears,
-    saving: false,
-    apiError: null,
   };
 }
 
@@ -241,7 +216,6 @@ function applyAddDividend(state: DividendState, record: DividendRecord): void {
   if (!state.availableYears.includes(state.displayYear)) {
     state.displayYear = state.availableYears[0] || new Date().getFullYear();
   }
-  saveDividends(state.records);
 }
 
 function applyUpdateDividend(state: DividendState, record: DividendRecord): void {
@@ -251,7 +225,6 @@ function applyUpdateDividend(state: DividendState, record: DividendRecord): void
     if (!normalized) return;
     state.records[index] = normalized;
     state.availableYears = getDividendYears(state.records);
-    saveDividends(state.records);
   }
 }
 
@@ -261,7 +234,6 @@ function applyDeleteDividend(state: DividendState, id: string): void {
   if (state.availableYears.length > 0 && !state.availableYears.includes(state.displayYear)) {
     state.displayYear = state.availableYears[0];
   }
-  saveDividends(state.records);
 }
 
 function applyAddDividendRemittanceToState(
@@ -273,7 +245,7 @@ function applyAddDividendRemittanceToState(
 
   const check = validateRemittance(state.records[index], remittance.amountUSD);
   if (!check.valid) {
-    console.error('Rejected dividend remittance:', check.message);
+    console.error('Rejected dividend remittance:', check.code);
     return;
   }
 
@@ -283,7 +255,6 @@ function applyAddDividendRemittanceToState(
     if (!state.availableYears.includes(state.displayYear)) {
       state.displayYear = state.availableYears[0] || new Date().getFullYear();
     }
-    saveDividends(state.records);
   } catch (e) {
     console.error('Failed to add dividend remittance:', e);
   }
@@ -299,8 +270,6 @@ function applySetDividendRemittanceDocRefToState(
 
   if (payload.docRef) remittance.docRef = payload.docRef;
   else delete remittance.docRef;
-
-  saveDividends(state.records);
 }
 
 function applyRemoveDividendRemittanceToState(
@@ -321,10 +290,12 @@ function applyRemoveDividendRemittanceToState(
     remittances: filteredRemits,
   };
   state.availableYears = getDividendYears(state.records);
-  saveDividends(state.records);
 }
 
-function applyImportDividendsToState(state: DividendState, incomingRecords: DividendRecord[]): void {
+function applyImportDividendsToState(
+  state: DividendState,
+  incomingRecords: DividendRecord[],
+): void {
   // A dividends file is a snapshot: never let it delete a remittance the app
   // already recorded against a record it still contains (spec: dividend-import-safety).
   const dedupedIncoming = Array.from(new Map(incomingRecords.map((r) => [r.id, r])).values());
@@ -332,7 +303,8 @@ function applyImportDividendsToState(state: DividendState, incomingRecords: Divi
   state.records = dedupedIncoming.map((incoming) => {
     const existing = stored.get(incoming.id);
     if (!existing) return normalizeDividendRemittances(incoming) ?? incoming;
-    if (existing.remittances.length === 0) return normalizeDividendRemittances(incoming, existing) ?? incoming;
+    if (existing.remittances.length === 0)
+      return normalizeDividendRemittances(incoming, existing) ?? incoming;
 
     const byId = new Map<string, DividendRemittance>();
     for (const r of existing.remittances) byId.set(r.id, r);
@@ -355,144 +327,19 @@ function applyImportDividendsToState(state: DividendState, incomingRecords: Divi
   if (state.availableYears.length > 0 && !state.availableYears.includes(state.displayYear)) {
     state.displayYear = state.availableYears[0];
   }
-  saveDividends(state.records);
 }
 
 function applyClearAllDividendsToState(state: DividendState): void {
   state.records = [];
   state.availableYears = [];
   state.displayYear = new Date().getFullYear();
-  saveDividends([]);
 }
 
 function resetDividendStateInMemory(state: DividendState): void {
   state.records = [];
   state.availableYears = [];
   state.displayYear = new Date().getFullYear();
-  state.saving = false;
-  state.apiError = null;
 }
-
-// ─── Async Persistence Thunks ───────────────────────────────────────────────
-
-function handleApiFailure(
-  error: ApiError,
-  dispatch: (action: unknown) => unknown,
-): ApiError {
-  if (error.code === 'UNAUTHORIZED') {
-    clearStoredToken();
-    dispatch(unauthorizedAction(error));
-  }
-  return error;
-}
-
-export const addDividendAsync = createAsyncThunk<
-  DividendRecord,
-  DividendRecord,
-  { rejectValue: ApiError }
->('dividend/addDividendAsync', async (record, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return record;
-  const res = await getApiClient().dividendsCreate(record);
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return record;
-});
-
-export const updateDividendAsync = createAsyncThunk<
-  DividendRecord,
-  DividendRecord,
-  { rejectValue: ApiError }
->('dividend/updateDividendAsync', async (record, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return record;
-  const res = await getApiClient().dividendsUpdate(record);
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return record;
-});
-
-export const deleteDividendAsync = createAsyncThunk<string, string, { rejectValue: ApiError }>(
-  'dividend/deleteDividendAsync',
-  async (id, { dispatch, rejectWithValue }) => {
-    if (!shouldUseRemoteApi()) return id;
-    const res = await getApiClient().dividendsDelete({ id });
-    if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-    return id;
-  },
-);
-
-export const importDividendsAsync = createAsyncThunk<
-  DividendRecord[],
-  DividendRecord[],
-  { rejectValue: ApiError }
->('dividend/importDividendsAsync', async (records, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return records;
-  const res = await getApiClient().dividendsImportBulk({ dividends: records });
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return records;
-});
-
-export const clearAllDividendsAsync = createAsyncThunk<void, void, { rejectValue: ApiError }>(
-  'dividend/clearAllDividendsAsync',
-  async (_arg, { dispatch, rejectWithValue }) => {
-    if (!shouldUseRemoteApi()) return;
-    const res = await getApiClient().dividendsClearAll();
-    if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  },
-);
-
-export const addDividendRemittanceAsync = createAsyncThunk<
-  DividendRemittance,
-  DividendRemittance,
-  { rejectValue: ApiError }
->(
-  'dividend/addDividendRemittanceAsync',
-  async (remittance, { dispatch, getState, rejectWithValue }) => {
-    if (!shouldUseRemoteApi()) return remittance;
-
-    const divState = (getState() as { dividend?: DividendState }).dividend;
-    const record = divState?.records.find((r) => r.id === remittance.dividendId);
-    if (record) {
-      const check = validateRemittance(record, remittance.amountUSD);
-      if (!check.valid) {
-        return rejectWithValue({
-          code: 'VALIDATION_ERROR',
-          message: check.message ?? 'Invalid dividend remittance amount',
-        });
-      }
-    }
-
-    const res = await getApiClient().dividendRemitsCreate(remittance);
-    if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-    return remittance;
-  },
-);
-
-export const removeDividendRemittanceAsync = createAsyncThunk<
-  { dividendId: string; remittanceId: string },
-  { dividendId: string; remittanceId: string },
-  { rejectValue: ApiError }
->('dividend/removeDividendRemittanceAsync', async (payload, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return payload;
-  const res = await getApiClient().dividendRemitsDelete({
-    id: payload.remittanceId,
-    dividendId: payload.dividendId,
-  });
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return payload;
-});
-
-export const setDividendRemittanceDocRefAsync = createAsyncThunk<
-  { dividendId: string; remittanceId: string; docRef?: string },
-  { dividendId: string; remittanceId: string; docRef?: string },
-  { rejectValue: ApiError }
->('dividend/setDividendRemittanceDocRefAsync', async (payload, { dispatch, rejectWithValue }) => {
-  if (!shouldUseRemoteApi()) return payload;
-  const res = await getApiClient().dividendRemitsSetDocRef({
-    id: payload.remittanceId,
-    dividendId: payload.dividendId,
-    docRef: payload.docRef,
-  });
-  if (isApiError(res)) return rejectWithValue(handleApiFailure(res.error, dispatch));
-  return payload;
-});
 
 // ─── Slice ──────────────────────────────────────────────────────────────────
 
@@ -522,19 +369,11 @@ export const dividendSlice = createSlice({
 
       state.records = records;
       state.availableYears = availableYears;
-      state.displayYear = action.payload.preserveYear
-        ? state.displayYear
-        : defaultDisplayYear;
-      state.saving = false;
-      state.apiError = null;
+      state.displayYear = action.payload.preserveYear ? state.displayYear : defaultDisplayYear;
     },
 
     resetDividendState: (state) => {
       resetDividendStateInMemory(state);
-    },
-
-    clearDividendApiError: (state) => {
-      state.apiError = null;
     },
 
     addDividend: (state, action: PayloadAction<DividendRecord>) => {
@@ -568,16 +407,13 @@ export const dividendSlice = createSlice({
     },
 
     repairRemittanceData: (state) => {
-      let repaired = false;
       state.records.forEach((record) => {
         record.remittances.forEach((remit) => {
           if (remit.reportableIncomeTHB !== remit.remitTHB) {
             remit.reportableIncomeTHB = remit.remitTHB;
-            repaired = true;
           }
         });
       });
-      if (repaired) saveDividends(state.records);
     },
 
     setDividendDisplayYear: (state, action: PayloadAction<number>) => {
@@ -593,145 +429,15 @@ export const dividendSlice = createSlice({
     },
   },
   extraReducers: (builder) => {
-    builder
-      .addCase(unauthorizedAction, (state) => {
-        resetDividendStateInMemory(state);
-      })
-      // addDividendAsync
-      .addCase(addDividendAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(addDividendAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyAddDividend(state, action.payload);
-      })
-      .addCase(addDividendAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to add dividend',
-        };
-      })
-      // updateDividendAsync
-      .addCase(updateDividendAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(updateDividendAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyUpdateDividend(state, action.payload);
-      })
-      .addCase(updateDividendAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to update dividend',
-        };
-      })
-      // deleteDividendAsync
-      .addCase(deleteDividendAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(deleteDividendAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyDeleteDividend(state, action.payload);
-      })
-      .addCase(deleteDividendAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to delete dividend',
-        };
-      })
-      // importDividendsAsync
-      .addCase(importDividendsAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(importDividendsAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyImportDividendsToState(state, action.payload);
-      })
-      .addCase(importDividendsAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to import dividends',
-        };
-      })
-      // clearAllDividendsAsync
-      .addCase(clearAllDividendsAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(clearAllDividendsAsync.fulfilled, (state) => {
-        state.saving = false;
-        applyClearAllDividendsToState(state);
-      })
-      .addCase(clearAllDividendsAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to clear dividends',
-        };
-      })
-      // addDividendRemittanceAsync
-      .addCase(addDividendRemittanceAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(addDividendRemittanceAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyAddDividendRemittanceToState(state, action.payload);
-      })
-      .addCase(addDividendRemittanceAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to add dividend remittance',
-        };
-      })
-      // removeDividendRemittanceAsync
-      .addCase(removeDividendRemittanceAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(removeDividendRemittanceAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applyRemoveDividendRemittanceToState(state, action.payload);
-      })
-      .addCase(removeDividendRemittanceAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to delete dividend remittance',
-        };
-      })
-      // setDividendRemittanceDocRefAsync
-      .addCase(setDividendRemittanceDocRefAsync.pending, (state) => {
-        state.saving = true;
-        state.apiError = null;
-      })
-      .addCase(setDividendRemittanceDocRefAsync.fulfilled, (state, action) => {
-        state.saving = false;
-        applySetDividendRemittanceDocRefToState(state, action.payload);
-      })
-      .addCase(setDividendRemittanceDocRefAsync.rejected, (state, action) => {
-        state.saving = false;
-        state.apiError = action.payload ?? {
-          code: 'INTERNAL_ERROR',
-          message: action.error.message ?? 'Failed to update dividend document reference',
-        };
-      });
+    builder.addCase(authUnauthorized, (state) => {
+      resetDividendStateInMemory(state);
+    });
   },
 });
 
 export const {
   hydrateDividends,
   resetDividendState,
-  clearDividendApiError,
   addDividend,
   updateDividend,
   deleteDividend,

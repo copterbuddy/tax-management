@@ -79,11 +79,7 @@ export interface PendingSyncOp<K extends SyncOpKind = SyncOpKind> {
   retryReason?: 'auto' | 'manual';
 }
 
-export type RollbackOutcomeKind =
-  | 'removed'
-  | 'restoredEdit'
-  | 'restoredDelete'
-  | 'restoredLock';
+export type RollbackOutcomeKind = 'removed' | 'restoredEdit' | 'restoredDelete' | 'restoredLock';
 
 export interface SyncFailureNotice {
   id: string;
@@ -147,7 +143,10 @@ export const syncSlice = createSlice({
       const incoming = action.payload;
       let matchIdx = -1;
       for (let i = state.queue.length - 1; i >= 0; i--) {
-        if (state.queue[i].kind === incoming.kind && state.queue[i].entityId === incoming.entityId) {
+        if (
+          state.queue[i].kind === incoming.kind &&
+          state.queue[i].entityId === incoming.entityId
+        ) {
           matchIdx = i;
           break;
         }
@@ -269,11 +268,9 @@ interface RootWithSync {
   sync?: SyncState;
 }
 
-export const selectPendingCount = (state: RootWithSync): number =>
-  state.sync?.queue.length ?? 0;
+export const selectPendingCount = (state: RootWithSync): number => state.sync?.queue.length ?? 0;
 
-export const selectBulkBusy = (state: RootWithSync): boolean =>
-  state.sync?.bulkBusy ?? false;
+export const selectBulkBusy = (state: RootWithSync): boolean => state.sync?.bulkBusy ?? false;
 
 export const selectLastSavedAt = (state: RootWithSync): number | null =>
   state.sync?.lastSavedAt ?? null;
@@ -285,22 +282,18 @@ const EMPTY_KEYS: string[] = [];
 export const selectSyncErrorQueue = (state: RootWithSync): SyncFailureNotice[] =>
   state.sync?.errorQueue ?? EMPTY_ERRORS;
 
-const selectSyncQueue = (state: RootWithSync): PendingSyncOp[] =>
-  state.sync?.queue ?? EMPTY_QUEUE;
+const selectSyncQueue = (state: RootWithSync): PendingSyncOp[] => state.sync?.queue ?? EMPTY_QUEUE;
 
-export const selectPendingEntityKeys = createSelector(
-  [selectSyncQueue],
-  (queue): string[] => {
-    if (queue.length === 0) return EMPTY_KEYS;
-    const keys = new Set<string>();
-    for (const op of queue) {
-      keys.add(op.entityKey);
-      if (op.relatedKeys) {
-        for (const rk of op.relatedKeys) keys.add(rk);
-      }
+export const selectPendingEntityKeys = createSelector([selectSyncQueue], (queue): string[] => {
+  if (queue.length === 0) return EMPTY_KEYS;
+  const keys = new Set<string>();
+  for (const op of queue) {
+    keys.add(op.entityKey);
+    if (op.relatedKeys) {
+      for (const rk of op.relatedKeys) keys.add(rk);
     }
-    return Array.from(keys);
-  },
-);
+  }
+  return Array.from(keys);
+});
 
 export default syncSlice.reducer;

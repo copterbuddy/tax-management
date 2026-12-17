@@ -3,7 +3,7 @@
 // OCP: Add a new field to the schema — TypeScript + Zod both enforce completeness.
 
 import { z } from 'zod';
-import { FLOAT_EPS, VALIDATION } from '../constants';
+import { FLOAT_EPS, MONEY_TOLERANCE_USD, VALIDATION } from '../constants';
 import { isValidCalendarDate } from '../utils/date';
 
 // ─── Shared Helpers & Primitives ───────────────────────────────────────────
@@ -11,7 +11,11 @@ import { isValidCalendarDate } from '../utils/date';
 export const isoCalendarDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)')
-  .refine(isValidCalendarDate, 'Invalid calendar date');
+  .refine(isValidCalendarDate, 'Invalid calendar date')
+  .refine(
+    (iso) => Number(iso.slice(0, 4)) >= VALIDATION.EARLIEST_YEAR,
+    `Date year must be ${VALIDATION.EARLIEST_YEAR} or later`,
+  );
 
 export const normalizedSymbolSchema = z
   .string()
@@ -20,7 +24,9 @@ export const normalizedSymbolSchema = z
   .pipe(z.string().min(1).max(VALIDATION.SYMBOL_MAX_LENGTH));
 
 export function isFxOutsideTypicalRange(fx: number): boolean {
-  return Number.isFinite(fx) && fx > 0 && (fx < VALIDATION.FX_RATE_MIN || fx > VALIDATION.FX_RATE_MAX);
+  return (
+    Number.isFinite(fx) && fx > 0 && (fx < VALIDATION.FX_RATE_MIN || fx > VALIDATION.FX_RATE_MAX)
+  );
 }
 
 export function isRemitDateOnOrAfterParent(remitDate: string, parentDate: string): boolean {
@@ -29,11 +35,7 @@ export function isRemitDateOnOrAfterParent(remitDate: string, parentDate: string
 
 // ─── Enums ─────────────────────────────────────────────────────────────────
 
-export const providerTypeSchema = z.enum([
-  'Dime',
-  'Liberator',
-  'FinansiaSyrus',
-] as const);
+export const providerTypeSchema = z.enum(['Dime', 'Liberator', 'FinansiaSyrus'] as const);
 
 export const tradeTypeSchema = z.enum(['BUY', 'SELL']);
 
@@ -87,7 +89,9 @@ export const documentLinkSchema = z
     if (!v || /\s/.test(v)) return false;
     try {
       const parsed = new URL(v);
-      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.length > 0;
+      return (
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.length > 0
+      );
     } catch {
       return false;
     }
@@ -159,6 +163,22 @@ export const dividendRecordSchema = z
     notes: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    const expectedWht = (data.grossAmountUSD * data.whtRate) / 100;
+    if (Math.abs(data.whtAmountUSD - expectedWht) > MONEY_TOLERANCE_USD + FLOAT_EPS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['whtAmountUSD'],
+        message: 'whtAmountUSD does not match grossAmountUSD * whtRate / 100',
+      });
+    }
+    const expectedNet = data.grossAmountUSD - data.whtAmountUSD;
+    if (Math.abs(data.netAmountUSD - expectedNet) > MONEY_TOLERANCE_USD + FLOAT_EPS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['netAmountUSD'],
+        message: 'netAmountUSD does not match grossAmountUSD - whtAmountUSD',
+      });
+    }
     for (let i = 0; i < data.remittances.length; i++) {
       if (!isRemitDateOnOrAfterParent(data.remittances[i].remitDate, data.date)) {
         ctx.addIssue({

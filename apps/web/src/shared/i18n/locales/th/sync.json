@@ -1,0 +1,10 @@
+{
+  "statusSynced": "ซิงค์แล้ว",
+  "statusSyncing": "กำลังซิงค์...",
+  "statusPending": "รอซิงค์",
+  "statusError": "ซิงค์ไม่สำเร็จ",
+  "retry": "ลองซิงค์ใหม่",
+  "discard": "ยกเลิกการเปลี่ยนแปลง",
+  "conflictTitle": "ข้อมูลขัดแย้งระหว่างซิงค์",
+  "errorDialogTitle": "เกิดข้อผิดพลาดในการซิงค์"
+}

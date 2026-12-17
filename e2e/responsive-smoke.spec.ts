@@ -16,7 +16,9 @@ test.describe('Responsive 3-tier E2E journeys (desktop 1280, tablet 768, mobile 
     await seedAppStorage(page, 'th');
   });
 
-  test('renders unified HeaderMenu, global tax-year sync, collapsed Outstanding Proceeds, and zero horizontal overflow across all 3 tabs', async ({ page }, testInfo) => {
+  test('renders unified HeaderMenu, global tax-year sync, collapsed Outstanding Proceeds, and zero horizontal overflow across all 3 tabs', async ({
+    page,
+  }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     const isTablet = testInfo.project.name === 'tablet';
 
@@ -90,7 +92,9 @@ test.describe('Responsive 3-tier E2E journeys (desktop 1280, tablet 768, mobile 
     await expect(menuPanel).toBeHidden();
   });
 
-  test('displays visible dividend remittance history & doc-ref dialog on desktop, tablet, and mobile', async ({ page }, testInfo) => {
+  test('displays visible dividend remittance history & doc-ref dialog on desktop, tablet, and mobile', async ({
+    page,
+  }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/#dividends');
 
@@ -128,7 +132,9 @@ test.describe('Responsive 3-tier E2E journeys (desktop 1280, tablet 768, mobile 
     }
   });
 
-  test('keeps remitted delete disabled and deletes unremitted dividends via BaseDialog confirm', async ({ page }, testInfo) => {
+  test('keeps remitted delete disabled and deletes unremitted dividends via BaseDialog confirm', async ({
+    page,
+  }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/#dividends');
 
@@ -163,11 +169,15 @@ test.describe('Responsive 3-tier E2E journeys (desktop 1280, tablet 768, mobile 
     if (isMobile) {
       await expect(page.locator('.trade-cards .trade-card', { hasText: 'NVDA' })).toHaveCount(0);
     } else {
-      await expect(page.locator('.trade-table tbody tr.trade-row', { hasText: 'NVDA' })).toHaveCount(0);
+      await expect(
+        page.locator('.trade-table tbody tr.trade-row', { hasText: 'NVDA' }),
+      ).toHaveCount(0);
     }
   });
 
-  test('expands trade fee breakdown and notes on desktop/tablet rows and mobile cards', async ({ page }, testInfo) => {
+  test('expands trade fee breakdown and notes on desktop/tablet rows and mobile cards', async ({
+    page,
+  }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
     await page.goto('/');
 
@@ -196,7 +206,9 @@ test.describe('Responsive 3-tier E2E journeys (desktop 1280, tablet 768, mobile 
 });
 
 test.describe('English locale & dark theme switch smoke', () => {
-  test('renders English labels and toggles dark theme cleanly without horizontal overflow', async ({ page }) => {
+  test('renders English labels and toggles dark theme cleanly without horizontal overflow', async ({
+    page,
+  }) => {
     await seedAppStorage(page, 'en');
     await page.goto('/');
 
@@ -219,7 +231,9 @@ test.describe('Sell-to-remittance tax visualization flows', () => {
     await seedAppStorage(page, 'th');
   });
 
-  test('supports collapsed ProceedsJourneyCard + FX simulator, TaxSplitBar + 4-step trace, and MonthlyRemittanceChart month filter without horizontal overflow', async ({ page }, testInfo) => {
+  test('supports collapsed ProceedsJourneyCard + FX simulator, TaxSplitBar + 4-step trace, and MonthlyRemittanceChart month filter without horizontal overflow', async ({
+    page,
+  }, testInfo) => {
     const isMobile = testInfo.project.name === 'mobile';
 
     // 1. Trades tab: collapsed ProceedsJourneyCard + FX simulator

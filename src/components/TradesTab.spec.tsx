@@ -36,7 +36,14 @@ const summary: TaxSummary = {
   unremittedUSD: 146.43,
   outstandingRows: [outstandingRow],
   providerBreakdown: [
-    { provider: 'Dime', taxableGainTHB: 14432.7, totalRemittedUSD: 1500, taxableGainUSD: 696.78, gainInRemittancesUSD: 696.78, sellCount: 1 },
+    {
+      provider: 'Dime',
+      taxableGainTHB: 14432.7,
+      totalRemittedUSD: 1500,
+      taxableGainUSD: 696.78,
+      gainInRemittancesUSD: 696.78,
+      sellCount: 1,
+    },
   ],
 };
 
@@ -62,7 +69,9 @@ function renderTab(overrides: Partial<Parameters<typeof TradesTab>[0]> = {}) {
 }
 
 beforeEach(async () => {
-  await act(async () => { await i18next.changeLanguage('th'); });
+  await act(async () => {
+    await i18next.changeLanguage('th');
+  });
 });
 
 // ─── Capital-gain summary belongs to this tab ───────────────────────────────
@@ -85,7 +94,14 @@ describe('TradesTab capital-gain summary', () => {
       ...summary,
       providerBreakdown: [
         ...summary.providerBreakdown,
-        { provider: 'Liberator' as const, taxableGainTHB: 5000, totalRemittedUSD: 600, taxableGainUSD: 250, gainInRemittancesUSD: 250, sellCount: 1 },
+        {
+          provider: 'Liberator' as const,
+          taxableGainTHB: 5000,
+          totalRemittedUSD: 600,
+          taxableGainUSD: 250,
+          gainInRemittancesUSD: 250,
+          sellCount: 1,
+        },
       ],
     };
     const { container } = renderTab({ summary: multiSummary });
@@ -149,7 +165,9 @@ describe('TradesTab outstanding proceeds list', () => {
   });
 
   it('hides the list when nothing is outstanding', () => {
-    const { container } = renderTab({ summary: { ...summary, unremittedUSD: 0, outstandingRows: [] } });
+    const { container } = renderTab({
+      summary: { ...summary, unremittedUSD: 0, outstandingRows: [] },
+    });
     expect(container.querySelector('.outstanding-proceeds')).toBeNull();
   });
 
@@ -194,58 +212,66 @@ describe('TradesTab global tax year delegation', () => {
   });
 });
 
-  // ─── Refused ledger write ───────────────────────────────────────────────────
+// ─── Refused ledger write ───────────────────────────────────────────────────
 
-  describe('TradesTab ledger error banner', () => {
-    const refusal = { code: 'reinvestedExceedsBalance' } as const;
+describe('TradesTab ledger error banner', () => {
+  const refusal = { code: 'reinvestedExceedsBalance' } as const;
 
-    it('renders the refusal message in Thai with a dismiss control', () => {
-      const onDismissLedgerError = jest.fn();
-      const { container } = renderTab({ ledgerError: refusal, onDismissLedgerError });
-      const banner = container.querySelector('.ledger-error')!;
-      expect(banner).not.toBeNull();
-      expect(banner.textContent).toContain(i18next.t('common:ledgerErrorReinvestedExceedsBalance'));
+  it('renders the refusal message in Thai with a dismiss control', () => {
+    const onDismissLedgerError = jest.fn();
+    const { container } = renderTab({ ledgerError: refusal, onDismissLedgerError });
+    const banner = container.querySelector('.ledger-error')!;
+    expect(banner).not.toBeNull();
+    expect(banner.textContent).toContain(i18next.t('common:ledgerErrorReinvestedExceedsBalance'));
 
-      fireEvent.click(banner.querySelector('button')!);
-      expect(onDismissLedgerError).toHaveBeenCalledTimes(1);
-    });
-
-    it('renders the refusal message in English after the language switch', async () => {
-      await act(async () => { await i18next.changeLanguage('en'); });
-      const { container } = renderTab({ ledgerError: refusal });
-      expect(container.querySelector('.ledger-error')!.textContent).toContain(
-        i18next.t('common:ledgerErrorReinvestedExceedsBalance'),
-      );
-    });
-
-    it('leaves every figure untouched while the banner is shown', () => {
-      const { container } = renderTab({ ledgerError: refusal });
-      expect(container.querySelectorAll('.kpi-grid:not(.kpi-provider-row) .kpi-card')).toHaveLength(4);
-      expect(container.querySelectorAll('.kpi-grid:not(.kpi-provider-row) .kpi-card')[3].textContent).toContain('146.43');
-      expect(container.querySelector('.outstanding-proceeds')!.textContent).toContain('146.43');
-    });
-
-    it('shows the banner even when no row is outstanding', () => {
-      const { container } = renderTab({
-        ledgerError: refusal,
-        summary: { ...summary, unremittedUSD: 0, outstandingRows: [] },
-      });
-      expect(container.querySelector('.outstanding-proceeds')).toBeNull();
-      expect(container.querySelector('.ledger-error')).not.toBeNull();
-    });
-
-    it('renders no banner without a refusal', () => {
-      const { container } = renderTab();
-      expect(container.querySelector('.ledger-error')).toBeNull();
-    });
+    fireEvent.click(banner.querySelector('button')!);
+    expect(onDismissLedgerError).toHaveBeenCalledTimes(1);
   });
+
+  it('renders the refusal message in English after the language switch', async () => {
+    await act(async () => {
+      await i18next.changeLanguage('en');
+    });
+    const { container } = renderTab({ ledgerError: refusal });
+    expect(container.querySelector('.ledger-error')!.textContent).toContain(
+      i18next.t('common:ledgerErrorReinvestedExceedsBalance'),
+    );
+  });
+
+  it('leaves every figure untouched while the banner is shown', () => {
+    const { container } = renderTab({ ledgerError: refusal });
+    expect(container.querySelectorAll('.kpi-grid:not(.kpi-provider-row) .kpi-card')).toHaveLength(
+      4,
+    );
+    expect(
+      container.querySelectorAll('.kpi-grid:not(.kpi-provider-row) .kpi-card')[3].textContent,
+    ).toContain('146.43');
+    expect(container.querySelector('.outstanding-proceeds')!.textContent).toContain('146.43');
+  });
+
+  it('shows the banner even when no row is outstanding', () => {
+    const { container } = renderTab({
+      ledgerError: refusal,
+      summary: { ...summary, unremittedUSD: 0, outstandingRows: [] },
+    });
+    expect(container.querySelector('.outstanding-proceeds')).toBeNull();
+    expect(container.querySelector('.ledger-error')).not.toBeNull();
+  });
+
+  it('renders no banner without a refusal', () => {
+    const { container } = renderTab();
+    expect(container.querySelector('.ledger-error')).toBeNull();
+  });
+});
 
 // ─── The card names assessable income, not tax ─────────────────────────────
 
 describe('TradesTab — assessable-income wording', () => {
   it('titles the first card as income and never as tax', () => {
     const { container } = renderTab();
-    const card = container.querySelectorAll('.kpi-grid:not(.kpi-provider-row) .kpi-card')[0] as HTMLElement;
+    const card = container.querySelectorAll(
+      '.kpi-grid:not(.kpi-provider-row) .kpi-card',
+    )[0] as HTMLElement;
     const title = card.querySelector('.kpi-title')?.textContent ?? '';
 
     expect(title).toContain('เงินได้ที่ต้องยื่น');
@@ -254,7 +280,9 @@ describe('TradesTab — assessable-income wording', () => {
 
   it('explains the exemption and the method in the tooltip', () => {
     const { container } = renderTab();
-    const card = container.querySelectorAll('.kpi-grid:not(.kpi-provider-row) .kpi-card')[0] as HTMLElement;
+    const card = container.querySelectorAll(
+      '.kpi-grid:not(.kpi-provider-row) .kpi-card',
+    )[0] as HTMLElement;
     fireEvent.click(card.querySelector('.tooltip-trigger') as HTMLElement);
     const tip = card.querySelector('.tooltip-content')?.textContent ?? '';
 
@@ -270,13 +298,21 @@ describe('TradesTab — ProceedsJourneyCard placement & engine delegation', () =
   it('renders details.proceeds-journey collapsed by default between .kpi-grid and .outstanding-proceeds', () => {
     const { container } = renderTab();
     const kpiGrid = container.querySelector('.kpi-grid:not(.kpi-provider-row)') as Element;
-    const journeyDetails = container.querySelector('details.proceeds-journey') as HTMLDetailsElement;
+    const journeyDetails = container.querySelector(
+      'details.proceeds-journey',
+    ) as HTMLDetailsElement;
     const outstanding = container.querySelector('details.outstanding-proceeds') as Element;
 
     expect(journeyDetails).not.toBeNull();
     expect(journeyDetails.hasAttribute('open')).toBe(false);
-    expect(Boolean(kpiGrid.compareDocumentPosition(journeyDetails) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-    expect(Boolean(journeyDetails.compareDocumentPosition(outstanding) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(
+      Boolean(kpiGrid.compareDocumentPosition(journeyDetails) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(
+      Boolean(
+        journeyDetails.compareDocumentPosition(outstanding) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
   });
 
   it('uses an explicit journey prop verbatim when provided', () => {
@@ -320,11 +356,44 @@ describe('TradesTab — ProceedsJourneyCard placement & engine delegation', () =
       ...summary,
       netGainUSD: -150,
       providerBreakdown: [
-        { provider: 'Dime' as const, taxableGainTHB: 0, totalRemittedUSD: 100, taxableGainUSD: 0, gainInRemittancesUSD: -150, sellCount: 1 },
+        {
+          provider: 'Dime' as const,
+          taxableGainTHB: 0,
+          totalRemittedUSD: 100,
+          taxableGainUSD: 0,
+          gainInRemittancesUSD: -150,
+          sellCount: 1,
+        },
       ],
     };
     const { container } = renderTab({ summary: negSummary });
     expect(container.textContent).toContain('-$150.00');
     expect(container.textContent).not.toContain('$-150.00');
+  });
+  it('renders formatted USD gain instead of literal {formatUsd(...)} placeholder (Task 4.1)', () => {
+    const multiSummary = {
+      ...summary,
+      providerBreakdown: [
+        {
+          provider: 'Dime' as const,
+          totalRemittedUSD: 1000,
+          taxableGainTHB: 17500,
+          taxableGainUSD: 500,
+          gainInRemittancesUSD: 500,
+          sellCount: 1,
+        },
+        {
+          provider: 'Liberator' as const,
+          totalRemittedUSD: 500,
+          taxableGainTHB: -3500,
+          taxableGainUSD: -150,
+          gainInRemittancesUSD: -150,
+          sellCount: 1,
+        },
+      ],
+    };
+    const { container } = renderTab({ summary: multiSummary });
+    expect(container.textContent).not.toContain('{formatUsd(');
+    expect(container.textContent).toContain('+$500.00');
   });
 });

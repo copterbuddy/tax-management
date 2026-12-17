@@ -23,7 +23,7 @@ export function TabNav({ activeTab, onSelect }: TabNavProps) {
 
   return (
     <div className="tab-nav" role="tablist">
-      {TAB_IDS.map(id => (
+      {TAB_IDS.map((id) => (
         <button
           key={id}
           type="button"
@@ -33,7 +33,7 @@ export function TabNav({ activeTab, onSelect }: TabNavProps) {
           onClick={() => onSelect(id)}
         >
           {TAB_META[id].icon}
-          <span>{t(TAB_META[id].labelKey)}</span>
+          <span>{t(TAB_META[id].labelKey as never)}</span>
         </button>
       ))}
     </div>

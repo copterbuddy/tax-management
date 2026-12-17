@@ -1,0 +1,10 @@
+{
+  "name": "@tax/gas-backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tax/contracts": "*",
+    "@tax/domain": "*"
+  }
+}

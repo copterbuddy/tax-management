@@ -1,15 +1,12 @@
 import { configureStore } from '@reduxjs/toolkit';
 import * as domain from '@tax/domain';
-import authReducer from '../../../../../src/store/authSlice';
-import tradeReducer from '../../../../../src/store/tradeSlice';
-import dividendReducer from '../../../../../src/store/dividendSlice';
-import filingReducer from '../../../../../src/store/filingSlice';
-import syncReducer, {
-  resetSyncState,
-  seedConfirmedSnapshot,
-} from '../../../../../src/store/syncSlice';
-import { resetApiClient, setApiClient } from '../../../../../src/services/apiClient';
-import type { ApiClient, ApiResponse, BootstrapData } from '../../../../../src/services/apiTypes';
+import { authReducer } from '@/features/auth';
+import { tradeReducer } from '@/features/trades';
+import { dividendReducer } from '@/features/dividends';
+import { filingReducer } from '@/features/filing';
+import { syncReducer, resetSyncState, seedConfirmedSnapshot } from '@/features/sync';
+import { resetApiClient, setApiClient } from '@/shared/api/apiClient';
+import type { ApiClient, ApiResponse, BootstrapData } from '@/shared/api/apiTypes';
 import { createPersistenceMiddleware } from '../../shared/store/persistenceMiddleware';
 import {
   SYNC_OP_REGISTRY,

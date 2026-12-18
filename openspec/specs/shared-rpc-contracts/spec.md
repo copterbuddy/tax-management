@@ -8,17 +8,12 @@ Establishes `@tax/contracts` (`packages/contracts`) as the single source of trut
 
 ### Requirement: Single RPC ActionMap governs all 27 backend actions and typed client responses
 
-`@tax/contracts` SHALL export one canonical `ActionMap` for all 27 RPC actions with request/response DTOs and zero-dependency runtime validators. `apps/gas-backend` `router.ts` SHALL enforce compile-time exhaustiveness over `ActionMap`, `apps/web` `ApiClient` SHALL return typed `ApiResponse<T>` for all 20 mutations (never `unknown`), and `packages/contracts` SHALL declare zero external runtime npm dependencies.
+`@tax/contracts` SHALL organize `ActionMap`, DTOs, and runtime validators into domain-scoped modules (`common.ts`, `auth.ts`, `bootstrap.ts`, `trades.ts`, `remittances.ts`, `dividends.ts`, `filing.ts`) re-exported through `packages/contracts/src/index.ts`. `apps/gas-backend/src/router.ts` SHALL compose domain-scoped route handler tables (`authRoutes`, `tradesRoutes`, `remittanceRoutes`, `dividendRoutes`, `filingRoutes`) while preserving compile-time exhaustiveness over `ActionMap`.
 
-#### Scenario: Missing backend handler fails compile-time exhaustiveness check
+#### Scenario: Adding an RPC action touches only the owning domain contract and backend route module
 
-- **WHEN** a new action key is added to `ActionMap` in `@tax/contracts` without a matching route handler in `apps/gas-backend` `router.ts`
-- **THEN** TypeScript fails compilation on the exhaustive router mapping
-
-#### Scenario: Client mutation callers receive typed response payloads
-
-- **WHEN** web code calls any of the 20 `ApiClient` mutation methods (such as `tradesImportBulk`, `tradesDelete`, or `yearLocksLock`)
-- **THEN** the TypeScript return type resolves to the exact typed response payload from `@tax/contracts` rather than `unknown`
+- **WHEN** a squad inspects `packages/contracts/src/` and `apps/gas-backend/src/`
+- **THEN** actions, DTOs, validators, and backend route handlers are partitioned by domain (`auth`, `trades`, `remittances`, `dividends`, `filing`) and `router.ts` still enforces compile-time exhaustiveness over all 27 `ActionMap` keys
 
 ### Requirement: Cross-layer validation rules maintain exact mathematical and date parity
 

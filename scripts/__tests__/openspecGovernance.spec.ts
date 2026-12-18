@@ -70,4 +70,30 @@ describe('OpenSpec governance & documentation truth (Task 15.1)', () => {
       expect(content).not.toMatch(/`README\.md`/i);
     }
   });
+
+  it('defines granular package and feature ownership in .github/CODEOWNERS without legacy root src/ in docs', () => {
+    const codeowners = fs.readFileSync(path.join(ROOT, '.github', 'CODEOWNERS'), 'utf8');
+    const requiredOwnerPaths = [
+      '/packages/domain/',
+      '/packages/contracts/',
+      '/apps/gas-backend/',
+      '/apps/web/src/app/',
+      '/apps/web/src/shared/',
+      '/apps/web/src/features/auth/',
+      '/apps/web/src/features/trades/',
+      '/apps/web/src/features/remittances/',
+      '/apps/web/src/features/dividends/',
+      '/apps/web/src/features/filing/',
+      '/apps/web/src/features/sync/',
+    ];
+    for (const p of requiredOwnerPaths) {
+      expect(codeowners).toContain(p);
+    }
+    expect(codeowners).not.toMatch(/^\/src\//m);
+
+    for (const docRel of ['README.md', 'openspec/config.yaml']) {
+      const doc = fs.readFileSync(path.join(ROOT, docRel), 'utf8');
+      expect(doc).not.toMatch(/`src\/`/);
+    }
+  });
 });

@@ -1,9 +1,6 @@
 import { validateDividendRemittance } from '@tax/domain';
-import type {
-  RawDividendRecord,
-  RawDividendRemittance,
-} from '../../../../../src/services/apiTypes';
-import type { DividendRecord, DividendRemittance } from '../../../../../src/types/trade';
+import type { RawDividendRecord, RawDividendRemittance } from '@/shared/api/apiTypes';
+import type { DividendRecord, DividendRemittance } from '@tax/domain';
 import {
   addDividend,
   addDividendRemittance,
@@ -11,7 +8,7 @@ import {
   removeDividendRemittance,
   setDividendRemittanceDocRef,
   updateDividend,
-} from '../../../../../src/store/dividendSlice';
+} from '@/features/dividends';
 import { approxEqual, type SyncOpHandler } from '../../shared/store/syncTypes';
 
 export function toRawDividend(record: DividendRecord): RawDividendRecord {

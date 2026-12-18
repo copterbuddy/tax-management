@@ -1,16 +1,16 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { computeDividendSummary, validateDividendRemittance } from '@tax/domain';
-import type { DividendRecord, DividendRemittance } from '../../../../../src/types/trade';
-import { useAppDispatch, useAppSelector } from '../../../../../src/store/hooks';
-import { makeEntityKey, selectPendingEntityKeys } from '../../../../../src/store/syncSlice';
+import type { DividendRecord, DividendRemittance } from '@tax/domain';
+import { useAppDispatch, useAppSelector } from '@/shared/store/hooks';
+import { makeEntityKey, selectPendingEntityKeys } from '@/features/sync';
 import { enqueueOptimisticOp } from '../../shared/store/syncRuntime';
-import { getAvailableSymbols } from '../../../../../src/utils/symbols';
-import { DividendTab } from '../../../../../src/components/DividendTab';
-import { DividendForm } from '../../../../../src/components/DividendForm';
-import { DividendRemitForm } from '../../../../../src/components/DividendRemitForm';
-import { ConfirmDialog } from '../../../../../src/components/ConfirmDialog';
-import type { ToastNotice } from '../../../../../src/components/Toast';
+import { getAvailableSymbols } from '@/shared/lib/symbols';
+import { DividendTab } from '@/features/dividends';
+import { DividendForm } from '@/features/dividends';
+import { DividendRemitForm } from '@/features/dividends';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
+import type { ToastNotice } from '@/shared/ui/Toast';
 
 export interface DividendsPageProps {
   onShowToast?: (message: string, variant?: ToastNotice['variant']) => void;

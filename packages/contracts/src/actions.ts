@@ -5,33 +5,33 @@ import type {
   TradeTransaction,
 } from '@tax/domain';
 import type {
-  ApiResponse,
-  AuthSessionResponse,
-  AuthUser,
-  BootstrapData,
+  AuthActionMap,
   ChangePasswordPayload,
-  ClearAllResponse,
-  DeleteResponse,
+  LoginPayload,
+  ResetPasswordPayload,
+  SignupPayload,
+} from './auth';
+import type { BootstrapActionMap } from './bootstrap';
+import type { ApiResponse } from './common';
+import type {
   DividendDeletePayload,
   DividendImportBulkPayload,
-  DividendImportBulkResponse,
   DividendRemitDeletePayload,
   DividendRemitSetDocRefPayload,
-  LoginPayload,
+  DividendsActionMap,
+} from './dividends';
+import type { FilingActionMap, YearLockPayload, YearUnlockPayload } from './filing';
+import type {
   RemittanceDeletePayload,
   RemittanceSetDocRefPayload,
-  ResetPasswordPayload,
+  RemittancesActionMap,
+} from './remittances';
+import type {
   SaleMetaUpsertPayload,
-  SaleMetadata,
-  SignupPayload,
   TradeDeletePayload,
   TradeImportBulkPayload,
-  TradeImportBulkResponse,
-  YearLockPayload,
-  YearLockResponse,
-  YearUnlockPayload,
-  YearUnlockResponse,
-} from './dto';
+  TradesActionMap,
+} from './trades';
 
 export const RPC_ACTIONS = {
   AUTH_SIGNUP: 'auth.signup',
@@ -71,38 +71,12 @@ export type ProtectedActionName = Exclude<RpcAction, PublicActionName>;
 
 export type ApiActionName = RpcAction;
 
-export interface ActionMap {
-  'auth.signup': { req: SignupPayload; res: AuthSessionResponse };
-  'auth.login': { req: LoginPayload; res: AuthSessionResponse };
-  'auth.me': { req: Record<string, never>; res: { user: AuthUser } };
-  'auth.logout': { req: Record<string, never>; res: { loggedOut: true } };
-  'auth.changePassword': { req: ChangePasswordPayload; res: { changed: true } };
-  'auth.resetPassword': { req: ResetPasswordPayload; res: { reset: true } };
-  'bootstrap.loadAll': { req: Record<string, never>; res: BootstrapData };
-  'trades.create': { req: TradeTransaction; res: TradeTransaction };
-  'trades.update': { req: TradeTransaction; res: TradeTransaction };
-  'trades.delete': { req: TradeDeletePayload; res: DeleteResponse };
-  'trades.importBulk': { req: TradeImportBulkPayload; res: TradeImportBulkResponse };
-  'trades.clearAll': { req: Record<string, never>; res: ClearAllResponse };
-  'remittances.create': { req: RemittanceRecord; res: RemittanceRecord };
-  'remittances.update': { req: RemittanceRecord; res: RemittanceRecord };
-  'remittances.delete': { req: RemittanceDeletePayload; res: DeleteResponse };
-  'remittances.setDocRef': { req: RemittanceSetDocRefPayload; res: RemittanceSetDocRefPayload };
-  'saleMeta.upsert': { req: SaleMetaUpsertPayload; res: SaleMetadata };
-  'dividends.create': { req: DividendRecord; res: DividendRecord };
-  'dividends.update': { req: DividendRecord; res: DividendRecord };
-  'dividends.delete': { req: DividendDeletePayload; res: DeleteResponse };
-  'dividends.importBulk': { req: DividendImportBulkPayload; res: DividendImportBulkResponse };
-  'dividends.clearAll': { req: Record<string, never>; res: ClearAllResponse };
-  'dividendRemits.create': { req: DividendRemittance; res: DividendRemittance };
-  'dividendRemits.delete': { req: DividendRemitDeletePayload; res: DeleteResponse };
-  'dividendRemits.setDocRef': {
-    req: DividendRemitSetDocRefPayload;
-    res: DividendRemitSetDocRefPayload;
-  };
-  'yearLocks.lock': { req: YearLockPayload; res: YearLockResponse };
-  'yearLocks.unlock': { req: YearUnlockPayload; res: YearUnlockResponse };
-}
+export type ActionMap = AuthActionMap &
+  BootstrapActionMap &
+  TradesActionMap &
+  RemittancesActionMap &
+  DividendsActionMap &
+  FilingActionMap;
 
 export interface ApiClient {
   call<TData = unknown, TPayload = unknown>(

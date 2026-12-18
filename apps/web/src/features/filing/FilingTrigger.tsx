@@ -6,12 +6,12 @@ import {
   computeDividendSummary,
   findFilingIssues,
 } from '@tax/domain';
-import { useAppDispatch, useAppSelector } from '../../../../../src/store/hooks';
-import { makeEntityKey, selectPendingEntityKeys } from '../../../../../src/store/syncSlice';
+import { useAppDispatch, useAppSelector } from '@/shared/store/hooks';
+import { makeEntityKey, selectPendingEntityKeys } from '@/features/sync';
 import { enqueueOptimisticOp } from '../../shared/store/syncRuntime';
-import { buildFilingCsv } from '../../../../../src/utils/filingCsv';
-import { FilingSummarySheet } from '../../../../../src/components/FilingSummarySheet';
-import { IconReceipt } from '../../../../../src/components/Icons';
+import { buildFilingCsv } from '@/shared/lib/filingCsv';
+import { FilingSummarySheet } from '@/features/filing';
+import { IconReceipt } from '@/shared/ui/Icons';
 
 export interface FilingTriggerProps {
   taxYear: number;

@@ -4,15 +4,15 @@ import {
   computeAllRealizedGains,
   validateTradeRemittance as validateRemittance,
 } from '@tax/domain';
-import type { SaleMetadata } from '../../../../../src/services/apiTypes';
-import type { RemittanceRecord } from '../../../../../src/types/trade';
+import type { SaleMetadata } from '@/shared/api/apiTypes';
+import type { RemittanceRecord } from '@tax/domain';
 import {
   addRemittance,
   deleteRemittance,
   setReinvestedAmount,
   setRemittanceDocRef,
   updateRemittance,
-} from '../../../../../src/store/tradeSlice';
+} from '@/features/trades';
 import { approxEqual, type SyncOpHandler } from '../../shared/store/syncTypes';
 
 const remitCreateHandler: SyncOpHandler<'remit.create'> = {

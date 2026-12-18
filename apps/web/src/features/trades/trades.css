@@ -1,0 +1,280 @@
+@layer components {
+  /* ═══════════════════════════════════════════════════════════════════════════
+   Trade Table
+   ═══════════════════════════════════════════════════════════════════════════ */
+  .trade-table-section {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: clip;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .trade-table-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .trade-table-title {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+
+  .trade-count {
+    font-size: var(--text-sm);
+    color: var(--color-text-tertiary);
+  }
+
+  .table-wrapper {
+    overflow-x: auto;
+  }
+
+  .trade-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+
+  .trade-table thead {
+    background: var(--color-table-header-bg);
+  }
+
+  .trade-table th {
+    padding: var(--space-3) var(--space-4);
+    text-align: left;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-tertiary);
+    border-bottom: 1px solid var(--color-border);
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .trade-table th.sortable {
+    cursor: pointer;
+    transition: color var(--duration-fast);
+  }
+  .trade-table th.sortable:hover {
+    color: var(--color-text-primary);
+  }
+
+  .trade-table td {
+    padding: 0.8125rem var(--space-4);
+    border-bottom: 1px solid var(--color-border-light);
+    vertical-align: middle;
+  }
+
+  .trade-table tbody tr {
+    background: transparent;
+    transition: background var(--duration-fast);
+  }
+  .trade-table tbody tr:hover {
+    background: var(--color-surface-hover);
+  }
+  .trade-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .trade-table .num {
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .trade-table tfoot .summary-row {
+    background: var(--color-primary-bg);
+    font-weight: 600;
+  }
+  .trade-table tfoot .summary-row td {
+    border-top: 2px solid var(--color-border);
+    border-bottom: none;
+  }
+
+  .symbol-badge {
+    font-weight: 600;
+    color: var(--color-text-primary);
+  }
+
+  .trade-type-badge {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .trade-type-badge.buy {
+    background: var(--color-success-bg);
+    color: var(--color-success);
+  }
+  .trade-type-badge.sell {
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+
+  .gain-cell {
+    min-width: 130px;
+  }
+
+  .gain-indicator {
+    font-weight: 600;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .gain-positive {
+    color: var(--color-success);
+  }
+  .gain-negative {
+    color: var(--color-danger);
+  }
+  .gain-na {
+    color: var(--color-text-tertiary);
+  }
+
+  .taxable-yes {
+    color: var(--color-success);
+  }
+  .taxable-no {
+    color: var(--color-danger);
+  }
+
+  /* A value computed from quantity × price because the optional slip gross amount is missing. */
+  .value-fallback {
+    color: var(--color-warning);
+  }
+
+  .actions-cell {
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  /* ── Responsive Column Visibility ──────────────────────────────────────────── */
+  @media (min-width: 640px) and (max-width: 899px) {
+    .col-tablet-hide {
+      display: none;
+    }
+  }
+
+  /* Hide table, show cards on mobile */
+  @media (min-width: 640px) {
+    .trade-cards {
+      display: none;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .trade-table {
+      display: none;
+    }
+    .trade-cards {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding: var(--space-4);
+    }
+    .mobile-remittance-history,
+    .mobile-trade-detail {
+      margin-top: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+      background: var(--color-table-header-bg);
+      border: 1px solid var(--color-border-light);
+      border-radius: var(--radius-sm);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+    .mobile-remittance-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding-bottom: var(--space-2);
+      border-bottom: 1px solid var(--color-border-light);
+      font-size: var(--text-xs);
+    }
+    .mobile-remittance-item:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+    .mobile-remittance-item-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2px;
+      font-weight: 600;
+    }
+  }
+
+  .trade-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-4);
+    transition: background var(--duration-fast);
+  }
+  .trade-card:hover {
+    background: var(--color-surface-hover);
+  }
+  .trade-card.card-buy {
+    border-left: 3px solid var(--color-success);
+  }
+  .trade-card.card-sell {
+    border-left: 3px solid var(--color-danger);
+  }
+
+  .trade-card-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--color-border-light);
+  }
+
+  .trade-card-provider {
+    font-size: var(--text-xs);
+    color: var(--color-text-tertiary);
+    margin-left: auto;
+  }
+
+  .trade-card-actions {
+    display: flex;
+    gap: var(--space-1);
+    margin-left: var(--space-2);
+  }
+
+  .trade-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .trade-card-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: var(--text-sm);
+  }
+
+  .card-label {
+    color: var(--color-text-tertiary);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .card-value {
+    color: var(--color-text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+}

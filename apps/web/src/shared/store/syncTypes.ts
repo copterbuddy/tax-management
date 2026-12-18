@@ -1,12 +1,12 @@
 import type { UnknownAction } from '@reduxjs/toolkit';
-import type { ApiClient, ApiResponse, BootstrapData } from '../../../../../src/services/apiTypes';
+import type { ApiClient, ApiResponse, BootstrapData } from '@/shared/api/apiTypes';
 import type {
   ConfirmedLedgerSnapshot,
   PendingSyncOp,
   RollbackOutcomeKind,
   SyncOpKind,
   SyncOpPayloadMap,
-} from '../../../../../src/store/syncSlice';
+} from '@/features/sync';
 
 export type OwningSlice = 'trade' | 'dividend' | 'filing';
 

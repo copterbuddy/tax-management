@@ -21,8 +21,7 @@ context: |
     types, and request/response contracts shared between `apps/web` and `apps/gas-backend`.
   - `apps/web`: React 19 + Redux Toolkit + Vite frontend organized into feature modules
     (`apps/web/src/features/{auth,trades,remittances,dividends,filing,sync}`), app shell
-    (`apps/web/src/app/`), shared UI/store/styles/i18n (`apps/web/src/shared/`), and
-    legacy compatibility re-exports in `src/`.
+    (`apps/web/src/app/`), and shared UI/store/styles/i18n (`apps/web/src/shared/`).
   - `apps/gas-backend`: Google Apps Script backend (`src/router.ts`, `src/sheetRepo.ts`,
     `src/services/*`, `src/crypto.ts`) bundled via `vite.gas.config.ts`.
 

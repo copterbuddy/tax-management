@@ -5,13 +5,13 @@ import {
   computeYearRemittanceBreakdowns,
   validateTradeRemittance as validateRemittance,
 } from '@tax/domain';
-import type { RemittanceRecord } from '../../../../../src/types/trade';
-import { useAppDispatch, useAppSelector } from '../../../../../src/store/hooks';
-import { makeEntityKey, selectPendingEntityKeys } from '../../../../../src/store/syncSlice';
+import type { RemittanceRecord } from '@tax/domain';
+import { useAppDispatch, useAppSelector } from '@/shared/store/hooks';
+import { makeEntityKey, selectPendingEntityKeys } from '@/features/sync';
 import { enqueueOptimisticOp } from '../../shared/store/syncRuntime';
-import { RemittanceLog } from '../../../../../src/components/RemittanceLog';
-import { RemitForm } from '../../../../../src/components/RemitForm';
-import { ConfirmDialog } from '../../../../../src/components/ConfirmDialog';
+import { RemittanceLog } from '@/features/remittances';
+import { RemitForm } from '@/features/remittances';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 
 export function RemittancesPage() {
   const dispatch = useAppDispatch();

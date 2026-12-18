@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
-import { useAppDispatch, useAppSelector } from '../../../../src/store/hooks';
-import { useActiveTab } from '../../../../src/hooks/useActiveTab';
-import { useDensity } from '../../../../src/hooks/useDensity';
-import { useTheme } from '../../../../src/hooks/useTheme';
-import { setSelectedTaxYear } from '../../../../src/store/tradeSlice';
-import { setDividendDisplayYear } from '../../../../src/store/dividendSlice';
+import { useAppDispatch, useAppSelector } from '@/shared/store/hooks';
+import { useActiveTab } from '@/shared/hooks/useActiveTab';
+import { useDensity } from '@/shared/hooks/useDensity';
+import { useTheme } from '@/shared/hooks/useTheme';
+import { setSelectedTaxYear } from '@/features/trades';
+import { setDividendDisplayYear } from '@/features/dividends';
 import {
   dismissSyncError,
   selectBulkBusy,
   selectLastSavedAt,
   selectPendingCount,
   selectSyncErrorQueue,
-} from '../../../../src/store/syncSlice';
+} from '@/features/sync';
 import {
   changeUserPassword,
   clearAuthError,
@@ -21,19 +21,16 @@ import {
   selectAuthError,
   selectAuthLoading,
   selectAuthUser,
-} from '../../../../src/store/authSlice';
-import { persistLanguage, formatApiError, type SupportedLang } from '../../../../src/i18n/index';
-import { getBuildInfo } from '../../../../src/buildInfo';
-import { TabNav } from '../../../../src/components/TabNav';
-import { IconMenu } from '../../../../src/components/Icons';
-import { Toast, type ToastNotice } from '../../../../src/components/Toast';
-import { SyncStatusBadge } from '../../../../src/components/SyncStatusBadge';
-import { SyncErrorDialog } from '../../../../src/components/SyncErrorDialog';
-import { HeaderMenu } from '../../../../src/components/MobileHeaderSheet';
-import {
-  ChangePasswordDialog,
-  type ChangePasswordInput,
-} from '../../../../src/components/ChangePasswordDialog';
+} from '@/features/auth';
+import { persistLanguage, formatApiError, type SupportedLang } from '@/shared/i18n';
+import { getBuildInfo } from '@/shared/config/buildInfo';
+import { TabNav } from '@/shared/ui/TabNav';
+import { IconMenu } from '@/shared/ui/Icons';
+import { Toast, type ToastNotice } from '@/shared/ui/Toast';
+import { SyncStatusBadge } from '@/features/sync';
+import { SyncErrorDialog } from '@/features/sync';
+import { HeaderMenu } from '@/app/MobileHeaderSheet';
+import { ChangePasswordDialog, type ChangePasswordInput } from '@/features/auth';
 import { drainSyncQueue, retryFailedSyncOp } from '../features/sync';
 import { TradesPage } from '../features/trades';
 import { DividendsPage } from '../features/dividends';

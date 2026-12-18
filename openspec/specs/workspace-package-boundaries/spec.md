@@ -8,25 +8,25 @@ Defines the lean 4-package npm workspace architecture (`packages/domain`, `packa
 
 ### Requirement: Repository is organized as a lean 4-package npm workspace with strict TypeScript references
 
-The repository SHALL use npm workspaces (`packages/domain`, `packages/contracts`, `apps/gas-backend`, `apps/web`) wired into root `tsconfig.json` project references with explicit `"strict": true` across every workspace plus `tsconfig.test.json` covering all specs, `e2e/`, and config `.ts` files, while continuing to bundle into GAS deploy artifacts without cross-root `../../` imports.
+The repository SHALL use npm workspaces (`packages/domain`, `packages/contracts`, `apps/gas-backend`, `apps/web`) with `apps/web/src/` as the sole web application source root (zero legacy root `src/` directory). `apps/web/tsconfig.json` SHALL typecheck `app/`, `features/`, and `shared/` directly without `exclude` workarounds, and `index.html` SHALL boot from `/apps/web/src/app/main.tsx`.
 
-#### Scenario: Root TypeScript check validates all workspaces, tests, and config files
+#### Scenario: Root TypeScript check validates all workspaces, tests, and config files without dual-root exclusions
 
 - **WHEN** an engineer or CI runs `npm run typecheck`
-- **THEN** TypeScript checks `@tax/domain`, `@tax/contracts`, `apps/gas-backend`, `apps/web`, and `tsconfig.test.json` with strict settings and exits non-zero on any type error in production, test, or E2E files
+- **THEN** `apps/web/tsconfig.json` compiles `apps/web/src/{app,features,shared}` directly without excluding `src/app` or `src/features`, and root `src/` does not exist
 
 #### Scenario: GAS bundle builds from workspace packages without cross-root relative imports
 
 - **WHEN** `GAS_SHEET_ID=test-sheet npm run build:gas` executes
-- **THEN** Vite bundles `apps/web` via `vite-plugin-singlefile` and `apps/gas-backend` via IIFE into gitignored `dist/gas/` containing `index.html`, `server.js` (exposing `doGet`, `api`, `setupSheets`), and `appsscript.json`
+- **THEN** Vite bundles `apps/web` from `/apps/web/src/app/main.tsx` via `vite-plugin-singlefile` and `apps/gas-backend` via IIFE into gitignored `dist/gas/`
 
 ### Requirement: Automated dependency boundary rules enforce unidirectional architecture
 
-The repository SHALL configure `dependency-cruiser` (`npm run check:arch`) to enforce unidirectional package dependencies (`apps/web -> @tax/contracts, @tax/domain`; `apps/gas-backend -> @tax/contracts, @tax/domain`; `@tax/contracts -> @tax/domain`; `@tax/domain -> zero internal dependencies`) and prevent cross-feature deep imports or layer violations inside `apps/web`.
+`dependency-cruiser` (`npm run check:arch`) SHALL enforce unidirectional package and Feature-Sliced Web boundaries (`app -> features/*, shared/*`; `features/<A> -> shared/*` and `features/<B>/index.ts` barrel only; `shared -> @tax/*` only) across 100% of web files with zero legacy `src/` exemptions.
 
 #### Scenario: Forbidden cross-layer or cross-feature import fails architecture check
 
-- **WHEN** a module in `packages/domain` imports `react`, `i18next`, or DOM/storage APIs, or an `apps/web/src/features/<A>` file deep-imports internal modules of `features/<B>`, or a presentational component imports `services/` or `localStorage` directly
+- **WHEN** any component, slice, or schema inside `apps/web/src/features/<A>` deep-imports internal modules of `features/<B>`, or `shared/` imports from `features/` or `app/`, or any module references deleted root `src/`
 - **THEN** `npm run check:arch` exits non-zero identifying the violating dependency edge
 
 ### Requirement: Local GAS RPC dev bridge enables interactive backend testing without clasp push

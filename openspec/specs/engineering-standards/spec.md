@@ -17,17 +17,12 @@ Modules under `packages/domain` (`@tax/domain`) SHALL contain pure calculation f
 
 ### Requirement: Redux state and localStorage I/O stay separated from presentational components
 
-`apps/web/src/` SHALL follow Feature-Sliced Architecture (`app/`, `shared/`, `features/*`) using `@/*` aliases and public feature barrels. Thin `AppShell` and self-contained feature pages (`TradesPage`, `DividendsPage`, `RemittancesPage`, `FilingTrigger`) SHALL connect Redux state without a monolithic `Dashboard.tsx`, while `localStorage` I/O executes in Redux `createListenerMiddleware` via `shared/lib/storage.ts`.
+`apps/web/src/` SHALL organize all web code into `app/`, `shared/`, and self-contained vertical feature slices `features/{auth,sync,trades,dividends,remittances,filing}/`. Each feature slice SHALL co-locate its own UI components, Redux slice, Zod schemas, hooks, styles, and unit/integration specs, exposing only a public `index.ts` barrel. Cross-cutting UI primitives (`BaseDialog`, `ConfirmDialog`, `DataTable`, `KpiCard`, `Toast`, `Tooltip`, `ErrorBoundary`, `TabNav`, `DeployBadge`, `Icons`) and infrastructure (`apiClient`, `tokenStorage`, `persistenceMiddleware`, `events`) SHALL live in `apps/web/src/shared/`.
 
-#### Scenario: Child tab and table components receive state via props
+#### Scenario: Squad modifies a vertical feature without touching shared or sibling feature files
 
-- **WHEN** `TradeTable`, `DividendTab`, `RemittanceLog`, or `FilingSummarySheet` renders inside its owning feature page (`TradesPage`, `DividendsPage`, `RemittancesPage`, `FilingTrigger`)
-- **THEN** it consumes domain data and action callbacks passed from its owning feature page container without a shared `Dashboard.tsx` God Container
-
-#### Scenario: Feature pages stay isolated and pure slice reducers perform zero storage I/O
-
-- **WHEN** a squad modifies `features/dividends` or dispatches a local-mode slice reducer
-- **THEN** `localStorage` writes occur exclusively in persistence listener middleware, `shared/ui/` and `shared/lib/format.ts` host shared primitives/formatters, and `npm run check:arch` confirms zero cross-feature deep imports or `components -> services` leakage
+- **WHEN** an engineer updates a form, table, Zod schema, Redux reducer, or test in `apps/web/src/features/dividends/`
+- **THEN** all owning components, slice logic, validation schemas, styles, and specs reside inside `apps/web/src/features/dividends/` without editing root `src/` or sibling feature internals
 
 ### Requirement: User inputs and stored data use Zod schema validation and i18n copy
 
@@ -45,17 +40,12 @@ All user-input forms (including `DocRefDialog`) SHALL validate via `react-hook-f
 
 ### Requirement: Responsive tables pair desktop and mobile layouts cleanly
 
-`apps/web/src/shared/styles/` SHALL define CSS `@layer` order, tokens, base styles, and compact density rules while primitives and features use colocated `*.module.css` without `src/index.css`/`App.css` monoliths or `.trade-*` coupling in `BaseDialog`/non-Trade tabs. Tabular views SHALL share a responsive `DataTable` kit with desktop/mobile functional parity, verified via Playwright computed-style assertions.
+`apps/web/src/shared/styles/` SHALL contain only `@layer` order, design tokens (`tokens.css`), base reset (`base.css`), and density rules (`density.css`), while component and feature styles live in co-located feature/component stylesheets without a global `components.css` monolith.
 
-#### Scenario: Narrow viewports switch trade and dividend lists to card layout
+#### Scenario: Feature and UI primitive styles are scoped via co-located stylesheets
 
-- **WHEN** the viewport narrows below the mobile breakpoint (`max-width: 639px` / `767px`)
-- **THEN** mobile card layouts from the shared `DataTable` kit render cleanly in place of desktop table columns with zero `.trade-*` class dependency on `BaseDialog` or non-Trade features
-
-#### Scenario: Mobile trade cards expand to show fee breakdown and notes
-
-- **WHEN** the user toggles the details control on a mobile trade card in `TradeTable`
-- **THEN** the card displays the trade's gross amount, fee breakdown (commission, VAT, exchange fee, TAF fee, rebate, total fees), and notes if present
+- **WHEN** `apps/web/src/shared/styles/` is inspected
+- **THEN** no monolithic `components.css` file exists, and feature/component styles are scoped in co-located stylesheets preserving desktop table and mobile card responsive parity
 
 ### Requirement: Automated Jest tests and lint checks gate changes
 

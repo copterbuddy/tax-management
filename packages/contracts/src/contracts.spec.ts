@@ -142,4 +142,19 @@ describe('@tax/contracts single source of truth (Task 7.1)', () => {
     ];
     expect(_checks).toHaveLength(20);
   });
+
+  it('splits contracts into domain modules (common, auth, bootstrap, trades, remittances, dividends, filing)', () => {
+    const expectedModules = [
+      'common.ts',
+      'auth.ts',
+      'bootstrap.ts',
+      'trades.ts',
+      'remittances.ts',
+      'dividends.ts',
+      'filing.ts',
+    ];
+    for (const file of expectedModules) {
+      expect(fs.existsSync(path.resolve(__dirname, file))).toBe(true);
+    }
+  });
 });

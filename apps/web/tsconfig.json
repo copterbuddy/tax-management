@@ -26,10 +26,6 @@
   "references": [{ "path": "../../packages/domain" }, { "path": "../../packages/contracts" }],
   "include": ["src", "src/**/*.json"],
   "exclude": [
-    "src/app",
-    "src/features",
-    "src/shared/store/syncTypes.ts",
-    "src/shared/store/syncRuntime.ts",
     "src/test-utils",
     "src/**/*.spec.ts",
     "src/**/*.spec.tsx",

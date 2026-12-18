@@ -1,6 +1,6 @@
 import { computeAllRealizedGains } from '@tax/domain';
-import type { TradeTransaction } from '../../../../../src/types/trade';
-import { addTrade, deleteTrade, updateTrade } from '../../../../../src/store/tradeSlice';
+import type { TradeTransaction } from '@tax/domain';
+import { addTrade, deleteTrade, updateTrade } from '@/features/trades';
 import { approxEqual, type SyncOpHandler } from '../../shared/store/syncTypes';
 
 const tradeCreateHandler: SyncOpHandler<'trade.create'> = {

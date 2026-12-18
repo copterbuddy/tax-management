@@ -6,13 +6,20 @@
 /openspec/ @copterbuddy
 /scripts/ @copterbuddy
 
-# Domain & Backend
-/src/engine/ @copterbuddy
-/gas-backend/ @copterbuddy
-/packages/ @copterbuddy
+# Shared Pure Packages
+/packages/domain/ @copterbuddy
+/packages/contracts/ @copterbuddy
+
+# GAS Backend
 /apps/gas-backend/ @copterbuddy
 
-# Frontend & E2E
-/src/ @copterbuddy
-/apps/web/ @copterbuddy
+# Feature-Sliced Web & E2E
+/apps/web/src/app/ @copterbuddy
+/apps/web/src/shared/ @copterbuddy
+/apps/web/src/features/auth/ @copterbuddy
+/apps/web/src/features/trades/ @copterbuddy
+/apps/web/src/features/remittances/ @copterbuddy
+/apps/web/src/features/dividends/ @copterbuddy
+/apps/web/src/features/filing/ @copterbuddy
+/apps/web/src/features/sync/ @copterbuddy
 /e2e/ @copterbuddy

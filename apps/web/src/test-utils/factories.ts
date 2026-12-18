@@ -1,15 +1,16 @@
+import '@/features/sync/syncEngine';
 import { configureStore } from '@reduxjs/toolkit';
-import authReducer from '../../../../src/store/authSlice';
-import tradeReducer from '../../../../src/store/tradeSlice';
-import dividendReducer from '../../../../src/store/dividendSlice';
-import filingReducer from '../../../../src/store/filingSlice';
-import syncReducer from '../../../../src/store/syncSlice';
+import { authReducer } from '@/features/auth';
+import { tradeReducer } from '@/features/trades';
+import { dividendReducer } from '@/features/dividends';
+import { filingReducer } from '@/features/filing';
+import { syncReducer } from '@/features/sync';
 import type {
   DividendRecord,
   DividendRemittance,
   RemittanceRecord,
   TradeTransaction,
-} from '../../../../src/types/trade';
+} from '@tax/domain';
 import { createPersistenceMiddleware } from '../shared/store/persistenceMiddleware';
 
 let idCounter = 0;

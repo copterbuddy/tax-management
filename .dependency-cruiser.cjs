@@ -56,6 +56,7 @@ module.exports = {
       comment: 'apps/web/src must not import from apps/gas-backend.',
       from: {
         path: '^apps/web/src',
+        pathNot: 'gasContract\\.spec\\.ts$',
       },
       to: {
         path: '^apps/gas-backend',

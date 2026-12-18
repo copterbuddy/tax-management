@@ -5,8 +5,12 @@
 
 import { ContractValidationError, type ActionMap, type RpcAction } from '@tax/contracts';
 import type { AuthService } from './authService';
-import { requireAuth } from './authzGuard';
 import type { LedgerService } from './ledgerService';
+import { createAuthRoutes } from './routes/authRoutes';
+import { createDividendRoutes } from './routes/dividendRoutes';
+import { createFilingRoutes } from './routes/filingRoutes';
+import { createRemittanceRoutes } from './routes/remittanceRoutes';
+import { createTradesRoutes } from './routes/tradesRoutes';
 import { ApiError, type ApiRequest, type ApiResponse } from './types';
 
 export interface RouterDeps {
@@ -50,107 +54,13 @@ function parseRequest(raw: unknown): ApiRequest {
 export function createApiRouter(deps: RouterDeps) {
   const { auth, ledger } = deps;
 
-  // Compile-time exhaustive dispatch table over every key of ActionMap
+  // Compile-time exhaustive dispatch table composed from domain route modules
   const handlers: { [K in RpcAction]: (req: ApiRequest) => ActionMap[K]['res'] } = {
-    'auth.signup': (req) => auth.signup(req.payload),
-    'auth.login': (req) => auth.login(req.payload),
-    'auth.resetPassword': (req) => auth.resetPassword(req.payload),
-    'auth.me': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return auth.me(ctx);
-    },
-    'auth.logout': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return auth.logout(ctx);
-    },
-    'auth.changePassword': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return auth.changePassword(ctx, req.payload);
-    },
-    'bootstrap.loadAll': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.bootstrapLoadAll(ctx);
-    },
-    'trades.create': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.createTrade(ctx, req.payload);
-    },
-    'trades.update': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.updateTrade(ctx, req.payload);
-    },
-    'trades.delete': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.deleteTrade(ctx, req.payload);
-    },
-    'trades.importBulk': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.importBulkTrades(ctx, req.payload);
-    },
-    'trades.clearAll': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.clearAllTrades(ctx);
-    },
-    'remittances.create': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.createRemittance(ctx, req.payload);
-    },
-    'remittances.update': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.updateRemittance(ctx, req.payload);
-    },
-    'remittances.delete': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.deleteRemittance(ctx, req.payload);
-    },
-    'remittances.setDocRef': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.setRemittanceDocRef(ctx, req.payload);
-    },
-    'saleMeta.upsert': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.upsertSaleMeta(ctx, req.payload);
-    },
-    'dividends.create': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.createDividend(ctx, req.payload);
-    },
-    'dividends.update': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.updateDividend(ctx, req.payload);
-    },
-    'dividends.delete': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.deleteDividend(ctx, req.payload);
-    },
-    'dividends.importBulk': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.importBulkDividends(ctx, req.payload);
-    },
-    'dividends.clearAll': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.clearAllDividends(ctx);
-    },
-    'dividendRemits.create': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.createDividendRemit(ctx, req.payload);
-    },
-    'dividendRemits.delete': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.deleteDividendRemit(ctx, req.payload);
-    },
-    'dividendRemits.setDocRef': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.setDividendRemitDocRef(ctx, req.payload);
-    },
-    'yearLocks.lock': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.lockYear(ctx, req.payload);
-    },
-    'yearLocks.unlock': (req) => {
-      const ctx = requireAuth(auth, req.token);
-      return ledger.unlockYear(ctx, req.payload);
-    },
+    ...createAuthRoutes(auth, ledger),
+    ...createTradesRoutes(auth, ledger),
+    ...createRemittanceRoutes(auth, ledger),
+    ...createDividendRoutes(auth, ledger),
+    ...createFilingRoutes(auth, ledger),
   };
 
   return function handleApiRequest(requestInput: unknown): ApiResponse {

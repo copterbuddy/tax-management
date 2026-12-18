@@ -8,12 +8,12 @@ Defines Day-1 developer onboarding documentation, consistent formatting/linting/
 
 ### Requirement: Repository provides complete Day-1 onboarding documentation and environment metadata
 
-The repository root SHALL provide canonical onboarding documentation, environment/editor configuration, `CODEOWNERS`, PR/issue templates, and Dependabot configuration, and root `package.json` SHALL declare `"name": "tax-management"`, `engines`, `packageManager`, and standardized `verify` / `typecheck` / `format` / `lint` / `check:arch` / `pretest:e2e` / `dev:gas-local` scripts.
+`.github/CODEOWNERS` SHALL assign explicit ownership entries per workspace package (`packages/domain/`, `packages/contracts/`, `apps/gas-backend/`) and per vertical web feature (`apps/web/src/features/{auth,trades,remittances,dividends,filing,sync}/`, `apps/web/src/shared/`, `apps/web/src/app/`), and `README.md` / `openspec/config.yaml` SHALL reference only the unified `apps/web/src/` layout (zero references to legacy `src/`).
 
-#### Scenario: New engineer clones repository and verifies toolchain from documented commands
+#### Scenario: CODEOWNERS and docs reflect single-root Feature-Sliced ownership
 
-- **WHEN** a Day-1 developer opens root `README.md` (supported by `CONTRIBUTING.md`, `SECURITY.md`, `.env.example`, `.editorconfig`, `.nvmrc`, `.vscode/extensions.json`, `.github/CODEOWNERS`, PR/issue templates, and `.github/dependabot.yml`), matches Node `22`, runs `npm ci`, and runs `npm run verify`
-- **THEN** formatting, linting, strict typechecking, architecture boundaries, unit/integration tests, and production build all execute via documented standard scripts without hidden prerequisites
+- **WHEN** a Day-1 engineer reads `README.md`, `openspec/config.yaml`, and `.github/CODEOWNERS`
+- **THEN** every documented web path points to `apps/web/src/` and `.github/CODEOWNERS` defines granular path rules for each package and vertical feature directory
 
 ### Requirement: Formatting, strict linting, and pre-commit hooks run automatically for every contributor
 

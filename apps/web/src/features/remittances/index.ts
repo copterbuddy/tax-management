@@ -1,2 +1,11 @@
 export { RemittancesPage } from './RemittancesPage';
+export { RemittanceLog } from './RemittanceLog';
+export { RemitForm } from './RemitForm';
+export { ProceedsJourneyCard } from './ProceedsJourneyCard';
+export { MonthlyRemittanceChart } from './MonthlyRemittanceChart';
+export { TaxSplitBar } from './TaxSplitBar';
+export { RemitTracePane } from './RemitTracePane';
+export { MarkReinvestedDialog } from './MarkReinvestedDialog';
+export { DocRefDialog } from './DocRefDialog';
 export { remittanceSyncHandlers } from './syncHandlers';
+export type { ReinvestedAmountInput } from './MarkReinvestedDialog';

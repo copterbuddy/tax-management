@@ -1,24 +1,30 @@
+// ─── i18next Setup ─────────────────────────────────────────────────────────
+// Proper multi-language support with namespace-split JSON resources.
+// OCP: Add a new language → add locale JSON files + update SupportedLang type.
+//      Add a new namespace → create JSON files + update namespaces array.
+
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { STORAGE_KEY_REGISTRY, readStorageString, writeStorageString } from '../lib/storage';
+import { STORAGE_KEYS } from '@/shared/config/constants';
 
+// Namespace JSON imports
 import thCommon from './locales/th/common.json';
 import thTrade from './locales/th/trade.json';
 import thRemittance from './locales/th/remittance.json';
 import thDividend from './locales/th/dividend.json';
 import thAuth from './locales/th/auth.json';
-import thFiling from './locales/th/filing.json';
-import thSync from './locales/th/sync.json';
 import enCommon from './locales/en/common.json';
 import enTrade from './locales/en/trade.json';
 import enRemittance from './locales/en/remittance.json';
 import enDividend from './locales/en/dividend.json';
 import enAuth from './locales/en/auth.json';
-import enFiling from './locales/en/filing.json';
-import enSync from './locales/en/sync.json';
+
+// ─── Types ─────────────────────────────────────────────────────────────────
 
 export type SupportedLang = 'th' | 'en';
 export const FALLBACK_LANG: SupportedLang = 'th';
+
+// ─── Resources ─────────────────────────────────────────────────────────────
 
 const resources = {
   th: {
@@ -27,8 +33,6 @@ const resources = {
     remittance: thRemittance,
     dividend: thDividend,
     auth: thAuth,
-    filing: thFiling,
-    sync: thSync,
   },
   en: {
     common: enCommon,
@@ -36,29 +40,35 @@ const resources = {
     remittance: enRemittance,
     dividend: enDividend,
     auth: enAuth,
-    filing: enFiling,
-    sync: enSync,
   },
 } as const;
 
+// ─── Language Detection ────────────────────────────────────────────────────
+
 function detectLanguage(): SupportedLang {
-  const stored = readStorageString(STORAGE_KEY_REGISTRY.LANGUAGE);
-  if (stored === 'th' || stored === 'en') return stored;
+  try {
+    const stored = localStorage.getItem(STORAGE_KEYS.LANGUAGE);
+    if (stored === 'th' || stored === 'en') return stored;
+  } catch {
+    // localStorage unavailable
+  }
   return FALLBACK_LANG;
 }
 
+// ─── Init ──────────────────────────────────────────────────────────────────
+
 const initialLang = detectLanguage();
 
-void i18next.use(initReactI18next).init({
+i18next.use(initReactI18next).init({
   resources,
   lng: initialLang,
   fallbackLng: FALLBACK_LANG,
-  ns: ['common', 'trade', 'remittance', 'dividend', 'auth', 'filing', 'sync'],
+  ns: ['common', 'trade', 'remittance', 'dividend', 'auth'],
   defaultNS: 'common',
   interpolation: {
-    escapeValue: false,
+    escapeValue: false, // React already escapes
   },
-  returnNull: false,
+  returnNull: false, // Return key name instead of null on missing key
 });
 
 if (typeof document !== 'undefined') {
@@ -71,27 +81,36 @@ i18next.on('languageChanged', (lng) => {
   }
 });
 
+// ─── Language Persistence ──────────────────────────────────────────────────
+
 export function persistLanguage(lang: SupportedLang): void {
-  writeStorageString(STORAGE_KEY_REGISTRY.LANGUAGE, lang);
+  try {
+    localStorage.setItem(STORAGE_KEYS.LANGUAGE, lang);
+  } catch {
+    // Silently fail — app still works
+  }
 }
 
 export function formatApiError(
   error: { code?: string; message?: string } | null | undefined,
-  t: (key: string) => string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  t: (key: any) => string,
 ): string {
   switch (error?.code) {
     case 'UNAUTHORIZED':
       return t('auth:errorUnauthorized');
-    case 'LOCK_TIMEOUT':
-      return t('auth:errorLockTimeout');
     case 'CONFLICT':
       return t('auth:errorConflict');
+    case 'NOT_FOUND':
+      return t('auth:errorNotFound');
+    case 'FORBIDDEN':
+      return t('auth:errorForbidden');
+    case 'LOCK_TIMEOUT':
+      return t('auth:errorLockTimeout');
     case 'VALIDATION_ERROR':
-      return error.message || t('auth:errorValidation');
-    case 'INTERNAL_ERROR':
-      return t('auth:errorInternal');
+      return t('auth:errorValidation');
     default:
-      return error?.message || t('auth:errorUnknown');
+      return t('auth:errorGeneric');
   }
 }
 

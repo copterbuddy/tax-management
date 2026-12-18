@@ -1,4 +1,4 @@
-import { lockYear, unlockYear } from '../../../../../src/store/filingSlice';
+import { lockYear, unlockYear } from '@/features/filing';
 import { approxEqual, type SyncOpHandler } from '../../shared/store/syncTypes';
 
 const yearLockLockHandler: SyncOpHandler<'yearLock.lock'> = {

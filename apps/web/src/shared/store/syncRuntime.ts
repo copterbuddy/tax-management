@@ -1,18 +1,14 @@
 import type { ThunkAction, UnknownAction } from '@reduxjs/toolkit';
-import {
-  getApiClient,
-  hasCustomApiClient,
-  isGasRuntime,
-} from '../../../../../src/services/apiClient';
+import { getApiClient, hasCustomApiClient, isGasRuntime } from '@/shared/api/apiClient';
 import {
   isApiError,
   type ApiError,
   type ApiResponse,
   type RawDividendRecord,
   type RawDividendRemittance,
-} from '../../../../../src/services/apiTypes';
-import { clearStoredToken } from '../../../../../src/services/tokenStorage';
-import type { DividendRecord, TradeTransaction } from '../../../../../src/types/trade';
+} from '@/shared/api/apiTypes';
+import { clearStoredToken } from '@/shared/api/tokenStorage';
+import type { DividendRecord, TradeTransaction } from '@tax/domain';
 import {
   clearLedgerError,
   hydrateTrades,
@@ -20,14 +16,14 @@ import {
   clearAllTrades,
   setLedgerError,
   type TradeState,
-} from '../../../../../src/store/tradeSlice';
+} from '@/features/trades';
 import {
   clearAllDividends,
   hydrateDividends,
   importDividends,
   type DividendState,
-} from '../../../../../src/store/dividendSlice';
-import { hydrateLocks, type FilingState } from '../../../../../src/store/filingSlice';
+} from '@/features/dividends';
+import { hydrateLocks, type FilingState } from '@/features/filing';
 import {
   completeOp,
   createEmptySnapshot,
@@ -44,7 +40,7 @@ import {
   type SyncOpKind,
   type SyncOpPayloadMap,
   type SyncState,
-} from '../../../../../src/store/syncSlice';
+} from '@/features/sync';
 import { authUnauthorized } from './events';
 import type { OwningSlice, SnapshotApplyResult, SyncOpHandler } from './syncTypes';
 

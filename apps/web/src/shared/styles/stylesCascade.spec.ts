@@ -4,14 +4,16 @@ import path from 'node:path';
 const ROOT = path.resolve(__dirname, '../../../../..');
 const STYLES_DIR = path.join(ROOT, 'apps/web/src/shared/styles');
 
-describe('shared/styles @layer architecture & dead CSS removal (Task 13.1)', () => {
-  it('organizes styles into tokens.css, base.css, density.css, and components.css with @layer order', () => {
+describe('shared/styles @layer architecture & CSS Module extraction (Task 4.1)', () => {
+  it('organizes global styles into tokens.css, base.css, and density.css without components.css monolith', () => {
     const indexCss = fs.readFileSync(path.join(STYLES_DIR, 'index.css'), 'utf8');
     expect(indexCss).toMatch(/@layer\s+tokens\s*,\s*base\s*,\s*components\s*,\s*utilities\s*;/);
+    expect(indexCss).not.toContain('components.css');
 
-    for (const file of ['tokens.css', 'base.css', 'density.css', 'components.css']) {
+    for (const file of ['tokens.css', 'base.css', 'density.css']) {
       expect(fs.existsSync(path.join(STYLES_DIR, file))).toBe(true);
     }
+    expect(fs.existsSync(path.join(STYLES_DIR, 'components.css'))).toBe(false);
 
     const tokensCss = fs.readFileSync(path.join(STYLES_DIR, 'tokens.css'), 'utf8');
     expect(tokensCss).toContain('--chart-principal');
@@ -29,7 +31,6 @@ describe('shared/styles @layer architecture & dead CSS removal (Task 13.1)', () 
       path.join(STYLES_DIR, 'tokens.css'),
       path.join(STYLES_DIR, 'base.css'),
       path.join(STYLES_DIR, 'density.css'),
-      path.join(STYLES_DIR, 'components.css'),
     ];
     for (const file of allCssFiles) {
       const content = fs.readFileSync(file, 'utf8');

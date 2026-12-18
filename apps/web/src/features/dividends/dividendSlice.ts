@@ -1,0 +1,453 @@
+// ─── Dividend Slice ──────────────────────────────────────────────────────────
+// Redux Toolkit slice for dividend CRUD + remittance + persistence adapter.
+// Separate from trade/gains — stored under its own localStorage key outside GAS,
+// and synced to GAS Sheets via optimistic CRUD + syncQueue in GAS runtime.
+
+import { createSlice } from '@reduxjs/toolkit';
+import type { PayloadAction } from '@reduxjs/toolkit';
+import type { DividendRecord, DividendRemittance } from '@tax/domain';
+import {
+  applyDividendRemittance,
+  calculateDividendTHB,
+  calculateWhtCredit,
+  getDividendYears,
+  validateDividendRemittance as validateRemittance,
+} from '@tax/domain';
+import { STORAGE_KEYS_DIVIDEND, MONEY_TOLERANCE_USD } from '@/shared/config/constants';
+import { dividendRecordSchema, safeParseArray } from '@/shared/validation/schemas';
+import { isGasRuntime } from '@/shared/api/apiClient';
+import type { RawDividendRecord, RawDividendRemittance } from '@/shared/api/apiTypes';
+import { authUnauthorized } from '@/shared/store/events';
+
+function repairDividendRecords(records: DividendRecord[]): {
+  records: DividendRecord[];
+  repaired: boolean;
+} {
+  let repaired = false;
+  const next = records.map((record) => {
+    let recordChanged = false;
+    const nextRemits = record.remittances.map((remit) => {
+      if (remit.reportableIncomeTHB !== remit.remitTHB) {
+        recordChanged = true;
+        return { ...remit, reportableIncomeTHB: remit.remitTHB };
+      }
+      return remit;
+    });
+    const totalRemittedUSD = nextRemits.reduce((sum, r) => sum + r.amountUSD, 0);
+    const clampedRemaining = Math.max(0, record.netAmountUSD - totalRemittedUSD);
+    if (
+      recordChanged ||
+      record.remainingToRemitUSD < 0 ||
+      Math.abs(record.remainingToRemitUSD - clampedRemaining) > 1e-9
+    ) {
+      repaired = true;
+      return {
+        ...record,
+        totalRemittedUSD,
+        remainingToRemitUSD: clampedRemaining,
+        remittances: nextRemits,
+      };
+    }
+    return record;
+  });
+  return { records: next, repaired };
+}
+
+// ─── Persistence ──────────────────────────────────────────────────────────
+
+function loadDividends(): DividendRecord[] {
+  if (isGasRuntime()) return [];
+  try {
+    const data = localStorage.getItem(STORAGE_KEYS_DIVIDEND.DIVIDENDS);
+    if (data) {
+      const parsed: unknown = JSON.parse(data);
+      const valid = safeParseArray(dividendRecordSchema, parsed) as DividendRecord[];
+      const { records } = repairDividendRecords(valid);
+      return records;
+    }
+  } catch (e) {
+    console.error('Failed to load dividends:', e);
+  }
+  return [];
+}
+
+// ─── State ──────────────────────────────────────────────────────────────────
+
+export interface DividendState {
+  records: DividendRecord[];
+  displayYear: number;
+  availableYears: number[];
+}
+
+export interface HydrateDividendsPayload {
+  dividends: RawDividendRecord[];
+  dividendRemits: RawDividendRemittance[];
+  preserveYear?: boolean;
+}
+
+function buildInitialState(): DividendState {
+  const records = loadDividends();
+  const availableYears = getDividendYears(records);
+  const currentYear = new Date().getFullYear();
+  const displayYear = availableYears.includes(currentYear)
+    ? currentYear
+    : availableYears[0] || currentYear;
+
+  return {
+    records,
+    displayYear,
+    availableYears,
+  };
+}
+
+// ─── Hydration & Mutation Helpers ───────────────────────────────────────────
+
+function rebuildDividendRecord(
+  raw: RawDividendRecord,
+  externalRemits: RawDividendRemittance[],
+): DividendRecord {
+  const whtAmountUSD =
+    typeof raw.whtAmountUSD === 'number'
+      ? raw.whtAmountUSD
+      : raw.grossAmountUSD * (raw.whtRate / 100);
+  const netAmountUSD =
+    typeof raw.netAmountUSD === 'number' ? raw.netAmountUSD : raw.grossAmountUSD - whtAmountUSD;
+  const snapshot = calculateDividendTHB(raw.grossAmountUSD, raw.whtRate, raw.dividendFxRate);
+
+  const byId = new Map<string, RawDividendRemittance>();
+  for (const r of raw.remittances ?? []) byId.set(r.id, r);
+  for (const r of externalRemits) byId.set(r.id, r);
+
+  const remittances: DividendRemittance[] = Array.from(byId.values())
+    .sort((a, b) => a.remitDate.localeCompare(b.remitDate))
+    .map((r) => {
+      const remitTHB = r.amountUSD * r.remitFxRate;
+      const reportableIncomeTHB = remitTHB;
+      const whtCreditTHB = calculateWhtCredit(
+        r.amountUSD,
+        netAmountUSD,
+        whtAmountUSD,
+        r.remitFxRate,
+      );
+      return {
+        id: r.id,
+        dividendId: r.dividendId,
+        amountUSD: r.amountUSD,
+        remitDate: r.remitDate,
+        remitFxRate: r.remitFxRate,
+        remitTHB,
+        reportableIncomeTHB,
+        whtCreditTHB,
+        ...(r.notes !== undefined ? { notes: r.notes } : {}),
+        ...(r.docRef ? { docRef: r.docRef } : {}),
+      };
+    });
+
+  const totalRemittedUSD = remittances.reduce((sum, r) => sum + r.amountUSD, 0);
+  const remainingToRemitUSD = Math.max(0, netAmountUSD - totalRemittedUSD);
+
+  return {
+    id: raw.id,
+    date: raw.date,
+    symbol: raw.symbol,
+    country: raw.country,
+    grossAmountUSD: raw.grossAmountUSD,
+    whtRate: raw.whtRate,
+    whtAmountUSD,
+    netAmountUSD,
+    dividendFxRate: raw.dividendFxRate,
+    grossAmountTHB: snapshot.grossAmountTHB,
+    whtAmountTHB: snapshot.whtAmountTHB,
+    netAmountTHB: snapshot.netAmountTHB,
+    totalRemittedUSD,
+    remainingToRemitUSD,
+    remittances,
+    ...(raw.notes !== undefined ? { notes: raw.notes } : {}),
+  };
+}
+
+/**
+ * Re-derives every remittance's THB figures from the parent's current WHT / net
+ * amounts (cumulatively, in date order) and carries over a stored `docRef` when the
+ * incoming copy omits it. Returns `null` when the remittances no longer fit the net amount.
+ */
+function normalizeDividendRemittances(
+  record: DividendRecord,
+  previous?: DividendRecord,
+): DividendRecord | null {
+  const prevDocs = new Map((previous?.remittances ?? []).map((r) => [r.id, r.docRef]));
+  const sorted = [...record.remittances].sort((a, b) => a.remitDate.localeCompare(b.remitDate));
+  let running = 0;
+  const remittances: DividendRemittance[] = [];
+  for (const r of sorted) {
+    const remainingBefore = Math.max(0, record.netAmountUSD - running);
+    const remitTHB = r.amountUSD * r.remitFxRate;
+    const whtCreditTHB = calculateWhtCredit(
+      r.amountUSD,
+      record.netAmountUSD,
+      record.whtAmountUSD,
+      r.remitFxRate,
+      remainingBefore,
+    );
+    const docRef = r.docRef ?? prevDocs.get(r.id);
+    const { docRef: _omit, ...rest } = r;
+    void _omit;
+    remittances.push({
+      ...rest,
+      remitTHB,
+      reportableIncomeTHB: remitTHB,
+      whtCreditTHB,
+      ...(docRef ? { docRef } : {}),
+    });
+    running += r.amountUSD;
+  }
+  if (running > record.netAmountUSD + MONEY_TOLERANCE_USD) return null;
+  return {
+    ...record,
+    remittances,
+    totalRemittedUSD: running,
+    remainingToRemitUSD: Math.max(0, record.netAmountUSD - running),
+  };
+}
+
+function applyAddDividend(state: DividendState, record: DividendRecord): void {
+  state.records.push(record);
+  state.availableYears = getDividendYears(state.records);
+  if (!state.availableYears.includes(state.displayYear)) {
+    state.displayYear = state.availableYears[0] || new Date().getFullYear();
+  }
+}
+
+function applyUpdateDividend(state: DividendState, record: DividendRecord): void {
+  const index = state.records.findIndex((r) => r.id === record.id);
+  if (index !== -1) {
+    const normalized = normalizeDividendRemittances(record, state.records[index]);
+    if (!normalized) return;
+    state.records[index] = normalized;
+    state.availableYears = getDividendYears(state.records);
+  }
+}
+
+function applyDeleteDividend(state: DividendState, id: string): void {
+  state.records = state.records.filter((r) => r.id !== id);
+  state.availableYears = getDividendYears(state.records);
+  if (state.availableYears.length > 0 && !state.availableYears.includes(state.displayYear)) {
+    state.displayYear = state.availableYears[0];
+  }
+}
+
+function applyAddDividendRemittanceToState(
+  state: DividendState,
+  remittance: DividendRemittance,
+): void {
+  const index = state.records.findIndex((r) => r.id === remittance.dividendId);
+  if (index === -1) return;
+
+  const check = validateRemittance(state.records[index], remittance.amountUSD);
+  if (!check.valid) {
+    console.error('Rejected dividend remittance:', check.code);
+    return;
+  }
+
+  try {
+    state.records[index] = applyDividendRemittance(state.records[index], remittance);
+    state.availableYears = getDividendYears(state.records);
+    if (!state.availableYears.includes(state.displayYear)) {
+      state.displayYear = state.availableYears[0] || new Date().getFullYear();
+    }
+  } catch (e) {
+    console.error('Failed to add dividend remittance:', e);
+  }
+}
+
+function applySetDividendRemittanceDocRefToState(
+  state: DividendState,
+  payload: { dividendId: string; remittanceId: string; docRef?: string },
+): void {
+  const record = state.records.find((r) => r.id === payload.dividendId);
+  const remittance = record?.remittances.find((r) => r.id === payload.remittanceId);
+  if (!record || !remittance) return;
+
+  if (payload.docRef) remittance.docRef = payload.docRef;
+  else delete remittance.docRef;
+}
+
+function applyRemoveDividendRemittanceToState(
+  state: DividendState,
+  payload: { dividendId: string; remittanceId: string },
+): void {
+  const index = state.records.findIndex((r) => r.id === payload.dividendId);
+  if (index === -1) return;
+
+  const record = state.records[index];
+  const filteredRemits = record.remittances.filter((r) => r.id !== payload.remittanceId);
+  const totalRemittedUSD = filteredRemits.reduce((sum, r) => sum + r.amountUSD, 0);
+
+  state.records[index] = {
+    ...record,
+    totalRemittedUSD,
+    remainingToRemitUSD: Math.max(0, record.netAmountUSD - totalRemittedUSD),
+    remittances: filteredRemits,
+  };
+  state.availableYears = getDividendYears(state.records);
+}
+
+function applyImportDividendsToState(
+  state: DividendState,
+  incomingRecords: DividendRecord[],
+): void {
+  // A dividends file is a snapshot: never let it delete a remittance the app
+  // already recorded against a record it still contains (spec: dividend-import-safety).
+  const dedupedIncoming = Array.from(new Map(incomingRecords.map((r) => [r.id, r])).values());
+  const stored = new Map(state.records.map((r) => [r.id, r]));
+  state.records = dedupedIncoming.map((incoming) => {
+    const existing = stored.get(incoming.id);
+    if (!existing) return normalizeDividendRemittances(incoming) ?? incoming;
+    if (existing.remittances.length === 0)
+      return normalizeDividendRemittances(incoming, existing) ?? incoming;
+
+    const byId = new Map<string, DividendRemittance>();
+    for (const r of existing.remittances) byId.set(r.id, r);
+    for (const r of incoming.remittances) byId.set(r.id, r); // the file wins on a shared id
+    const remittances = Array.from(byId.values()).sort((a, b) =>
+      a.remitDate.localeCompare(b.remitDate),
+    );
+    const totalRemittedUSD = remittances.reduce((sum, r) => sum + r.amountUSD, 0);
+
+    const merged: DividendRecord = {
+      ...incoming,
+      remittances,
+      totalRemittedUSD,
+      remainingToRemitUSD: Math.max(0, incoming.netAmountUSD - totalRemittedUSD),
+    };
+    // An import that would over-remit the new net amount never overwrites the stored record.
+    return normalizeDividendRemittances(merged, existing) ?? existing;
+  });
+  state.availableYears = getDividendYears(state.records);
+  if (state.availableYears.length > 0 && !state.availableYears.includes(state.displayYear)) {
+    state.displayYear = state.availableYears[0];
+  }
+}
+
+function applyClearAllDividendsToState(state: DividendState): void {
+  state.records = [];
+  state.availableYears = [];
+  state.displayYear = new Date().getFullYear();
+}
+
+function resetDividendStateInMemory(state: DividendState): void {
+  state.records = [];
+  state.availableYears = [];
+  state.displayYear = new Date().getFullYear();
+}
+
+// ─── Slice ──────────────────────────────────────────────────────────────────
+
+const initialState: DividendState = buildInitialState();
+
+export const dividendSlice = createSlice({
+  name: 'dividend',
+  initialState,
+  reducers: {
+    hydrateDividends: (state, action: PayloadAction<HydrateDividendsPayload>) => {
+      const remitsByDividend = new Map<string, RawDividendRemittance[]>();
+      for (const r of action.payload.dividendRemits) {
+        const list = remitsByDividend.get(r.dividendId) ?? [];
+        list.push(r);
+        remitsByDividend.set(r.dividendId, list);
+      }
+
+      const rebuilt = action.payload.dividends.map((d) =>
+        rebuildDividendRecord(d, remitsByDividend.get(d.id) ?? []),
+      );
+      const { records } = repairDividendRecords(rebuilt);
+      const availableYears = getDividendYears(records);
+      const currentYear = new Date().getFullYear();
+      const defaultDisplayYear = availableYears.includes(currentYear)
+        ? currentYear
+        : availableYears[0] || currentYear;
+
+      state.records = records;
+      state.availableYears = availableYears;
+      state.displayYear = action.payload.preserveYear ? state.displayYear : defaultDisplayYear;
+    },
+
+    resetDividendState: (state) => {
+      resetDividendStateInMemory(state);
+    },
+
+    addDividend: (state, action: PayloadAction<DividendRecord>) => {
+      applyAddDividend(state, action.payload);
+    },
+
+    updateDividend: (state, action: PayloadAction<DividendRecord>) => {
+      applyUpdateDividend(state, action.payload);
+    },
+
+    deleteDividend: (state, action: PayloadAction<string>) => {
+      applyDeleteDividend(state, action.payload);
+    },
+
+    addDividendRemittance: (state, action: PayloadAction<DividendRemittance>) => {
+      applyAddDividendRemittanceToState(state, action.payload);
+    },
+
+    setDividendRemittanceDocRef: (
+      state,
+      action: PayloadAction<{ dividendId: string; remittanceId: string; docRef?: string }>,
+    ) => {
+      applySetDividendRemittanceDocRefToState(state, action.payload);
+    },
+
+    removeDividendRemittance: (
+      state,
+      action: PayloadAction<{ dividendId: string; remittanceId: string }>,
+    ) => {
+      applyRemoveDividendRemittanceToState(state, action.payload);
+    },
+
+    repairRemittanceData: (state) => {
+      state.records.forEach((record) => {
+        record.remittances.forEach((remit) => {
+          if (remit.reportableIncomeTHB !== remit.remitTHB) {
+            remit.reportableIncomeTHB = remit.remitTHB;
+          }
+        });
+      });
+    },
+
+    setDividendDisplayYear: (state, action: PayloadAction<number>) => {
+      state.displayYear = action.payload;
+    },
+
+    importDividends: (state, action: PayloadAction<DividendRecord[]>) => {
+      applyImportDividendsToState(state, action.payload);
+    },
+
+    clearAllDividends: (state) => {
+      applyClearAllDividendsToState(state);
+    },
+  },
+  extraReducers: (builder) => {
+    builder.addCase(authUnauthorized, (state) => {
+      resetDividendStateInMemory(state);
+    });
+  },
+});
+
+export const {
+  hydrateDividends,
+  resetDividendState,
+  addDividend,
+  updateDividend,
+  deleteDividend,
+  addDividendRemittance,
+  setDividendRemittanceDocRef,
+  removeDividendRemittance,
+  setDividendDisplayYear,
+  importDividends,
+  clearAllDividends,
+  repairRemittanceData,
+} = dividendSlice.actions;
+
+export default dividendSlice.reducer;

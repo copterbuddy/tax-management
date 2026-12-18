@@ -101,4 +101,10 @@ describe('Repository hygiene and Day-1 governance', () => {
     expect(content).not.toContain('12C3xA897SyapFoMVfnqT4nQi90WYBdz0Q9c7PUvtTgQ');
     expect(content).not.toMatch(/Switch to `EMAIL_OTP`/);
   });
+
+  it('uses apps/web/src/ as the sole web source root with root src/ removed', () => {
+    expect(fs.existsSync(path.join(ROOT, 'src'))).toBe(false);
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    expect(html).toContain('/apps/web/src/app/main.tsx');
+  });
 });

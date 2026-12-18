@@ -1,4 +1,5 @@
-export { AuthGate } from '../../../../../src/components/AuthGate';
-export { AuthScreen } from '../../../../../src/components/AuthScreen';
-export { ChangePasswordDialog } from '../../../../../src/components/ChangePasswordDialog';
-export * from '../../../../../src/store/authSlice';
+export { AuthGate } from './AuthGate';
+export { AuthScreen } from './AuthScreen';
+export { ChangePasswordDialog, type ChangePasswordInput } from './ChangePasswordDialog';
+export * from './authSlice';
+export { default as authReducer } from './authSlice';

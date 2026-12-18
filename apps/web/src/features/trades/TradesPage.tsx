@@ -6,24 +6,17 @@ import {
   validateSellLots,
   validateTradeRemittance as validateRemittance,
 } from '@tax/domain';
-import type {
-  OutstandingProceedsRow,
-  RemittanceRecord,
-  TradeTransaction,
-} from '../../../../../src/types/trade';
-import { useAppDispatch, useAppSelector } from '../../../../../src/store/hooks';
-import { clearLedgerError } from '../../../../../src/store/tradeSlice';
-import { makeEntityKey, selectPendingEntityKeys } from '../../../../../src/store/syncSlice';
+import type { OutstandingProceedsRow, RemittanceRecord, TradeTransaction } from '@tax/domain';
+import { useAppDispatch, useAppSelector } from '@/shared/store/hooks';
+import { clearLedgerError } from '@/features/trades';
+import { makeEntityKey, selectPendingEntityKeys } from '@/features/sync';
 import { enqueueOptimisticOp } from '../../shared/store/syncRuntime';
-import { TradesTab } from '../../../../../src/components/TradesTab';
-import { TradeForm } from '../../../../../src/components/TradeForm';
-import { RemitForm } from '../../../../../src/components/RemitForm';
-import {
-  MarkReinvestedDialog,
-  type ReinvestedAmountInput,
-} from '../../../../../src/components/MarkReinvestedDialog';
-import { ConfirmDialog } from '../../../../../src/components/ConfirmDialog';
-import type { ToastNotice } from '../../../../../src/components/Toast';
+import { TradesTab } from '@/features/trades';
+import { TradeForm } from '@/features/trades';
+import { RemitForm } from '@/features/remittances';
+import { MarkReinvestedDialog, type ReinvestedAmountInput } from '@/features/remittances';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
+import type { ToastNotice } from '@/shared/ui/Toast';
 
 export interface TradesPageProps {
   onShowToast?: (message: string, variant?: ToastNotice['variant']) => void;

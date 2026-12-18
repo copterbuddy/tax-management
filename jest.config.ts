@@ -3,7 +3,7 @@ import type { Config } from 'jest';
 const sharedModuleNameMapper = {
   '^@tax/domain$': '<rootDir>/packages/domain/src/index.ts',
   '^@tax/contracts$': '<rootDir>/packages/contracts/src/index.ts',
-  '^@/(.*)$': ['<rootDir>/apps/web/src/$1', '<rootDir>/src/$1'],
+  '^@/(.*)$': '<rootDir>/apps/web/src/$1',
   '\\.css$': '<rootDir>/jest.cssMock.cjs',
 };
 
@@ -23,7 +23,7 @@ const sharedTransform = {
         paths: {
           '@tax/domain': ['./packages/domain/src/index.ts'],
           '@tax/contracts': ['./packages/contracts/src/index.ts'],
-          '@/*': ['./apps/web/src/*', './src/*'],
+          '@/*': ['./apps/web/src/*'],
         },
       },
     },
@@ -64,8 +64,6 @@ const config: Config = {
       moduleNameMapper: sharedModuleNameMapper,
       transform: sharedTransform,
       testMatch: [
-        '<rootDir>/src/**/*.spec.ts',
-        '<rootDir>/src/**/*.spec.tsx',
         '<rootDir>/apps/web/**/*.spec.ts',
         '<rootDir>/apps/web/**/*.spec.tsx',
         '<rootDir>/scripts/**/*.spec.ts',
@@ -77,13 +75,12 @@ const config: Config = {
     'packages/contracts/src/**/*.ts',
     'apps/gas-backend/src/**/*.ts',
     'apps/web/src/**/*.{ts,tsx}',
-    'src/**/*.{ts,tsx}',
     '!**/*.spec.{ts,tsx}',
     '!**/*.d.ts',
     '!**/test-helpers/**',
     '!**/test-utils/**',
-    '!src/main.tsx',
-    '!src/App.tsx',
+    '!apps/web/src/app/main.tsx',
+    '!apps/web/src/app/App.tsx',
   ],
   coverageThreshold: {
     global: {
